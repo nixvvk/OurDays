@@ -340,6 +340,46 @@ def trigger_reread_rounds(client) -> list[str]:
     return triggered
 
 
+def prepare_part2_template(mod, image: str, readers_vol: str, base_photos: list[dict],
+                           waiting_photos: list[dict], waiting_videos: list[dict],
+                           timeout_s: int) -> tuple[str, dict]:
+    """Seed one reusable pre-upgrade album volume (published + waiting photos + waiting videos in Preview 5 state)."""
+    tag = secrets.token_hex(4)
+    seed_vol = f"od-bench-seed-album-{tag}"
+    backup_vol = f"od-bench-seed-backup-{tag}"
+    mod.run(["docker", "volume", "create", seed_vol])
+    mod.run(["docker", "volume", "create", backup_vol])
+    try:
+        prep_info = _prepare_part2_volume(
+            mod, image, readers_vol, seed_vol, backup_vol, "4g", "3",
+            base_photos, waiting_photos, waiting_videos, timeout_s,
+        )
+        return seed_vol, prep_info
+    except BaseException:
+        mod.run(["docker", "volume", "rm", "-f", seed_vol], check=False)
+        raise
+    finally:
+        mod.run(["docker", "volume", "rm", "-f", backup_vol], check=False)
+
+
+def clone_volume(mod, image: str, src_vol: str, dst_vol: str) -> None:
+    copy_code = (
+        "import pathlib, shutil\n"
+        "src, dst = pathlib.Path('/src'), pathlib.Path('/dst')\n"
+        "for p in src.iterdir():\n"
+        "    target = dst / p.name\n"
+        "    if p.is_dir(): shutil.copytree(p, target, symlinks=True)\n"
+        "    else: shutil.copy2(p, target)\n"
+    )
+    res = mod.run([
+        "docker", "run", "--rm", "--entrypoint", "python",
+        "-v", f"{src_vol}:/src:ro", "-v", f"{dst_vol}:/dst",
+        image, "-c", copy_code,
+    ], check=False)
+    if res.returncode != 0:
+        raise RuntimeError(f"clone_volume failed ({res.returncode}): {(res.stderr or res.stdout)[-1000:]}")
+
+
 def _prepare_part2_volume(mod, image: str, readers_vol: str, album_vol: str, backup_vol: str,
                           memory: str, cpus: str, base_photos: list[dict], waiting_photos: list[dict],
                           waiting_videos: list[dict], timeout_s: int) -> dict:
@@ -381,15 +421,18 @@ def _prepare_part2_volume(mod, image: str, readers_vol: str, album_vol: str, bac
         mod.run(["docker", "rm", "-f", seed_container], check=False)
 
     prep = mod.run([
-        "docker", "run", "--rm", "-v", f"{album_vol}:/data/album",
-        image, "python", "-c", UPGRADE_PREP_SCRIPT, json.dumps(wait_db_ids),
-    ])
+        "docker", "run", "--rm", "--entrypoint", "python",
+        "-v", f"{album_vol}:/data/album",
+        image, "-c", UPGRADE_PREP_SCRIPT, json.dumps(wait_db_ids),
+    ], check=False)
+    if prep.returncode != 0:
+        raise RuntimeError(f"UPGRADE_PREP_SCRIPT failed ({prep.returncode}): {(prep.stderr or prep.stdout)[-1000:]}")
     return json.loads(prep.stdout)
 
 
 def run_part2(mod, image: str, readers_vol: str, memory: str, cpus: str,
               base_photos: list[dict], waiting_photos: list[dict], waiting_videos: list[dict],
-              timeout_s: int, *, restart_mid: bool = False) -> dict:
+              timeout_s: int, *, restart_mid: bool = False, template: tuple[str, dict] | None = None) -> dict:
     """Part 2 (and Part 4b when restart_mid=True): second reading of 300 waiting photos + 10 waiting videos."""
     tag = secrets.token_hex(4)
     album_vol = f"od-bench-p2-album-{tag}"
@@ -403,10 +446,14 @@ def run_part2(mod, image: str, readers_vol: str, memory: str, cpus: str,
     try:
         mod.run(["docker", "volume", "create", album_vol])
         mod.run(["docker", "volume", "create", backup_vol])
-        prep_info = _prepare_part2_volume(
-            mod, image, readers_vol, album_vol, backup_vol, memory, cpus,
-            base_photos, waiting_photos, waiting_videos, timeout_s,
-        )
+        if template is not None:
+            clone_volume(mod, image, template[0], album_vol)
+            prep_info = template[1]
+        else:
+            prep_info = _prepare_part2_volume(
+                mod, image, readers_vol, album_vol, backup_vol, memory, cpus,
+                base_photos, waiting_photos, waiting_videos, timeout_s,
+            )
         mod.say(f"  Seeded upgrade volume: {prep_info}")
 
         boot_s = start_album_container(mod, image, readers_vol, album_vol, backup_vol, container, port, memory, cpus)

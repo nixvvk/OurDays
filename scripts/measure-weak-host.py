@@ -717,15 +717,21 @@ def main(argv: list[str] | None = None) -> int:
             say(f"Building Docker image {image}...")
             run(["docker", "build", "-t", image, str(ROOT)], capture=False)
         results: list[dict] = []
+        part2_template: tuple[str, dict] | None = None
         try:
             prepare_readers(image, readers_vol)
+            if need_base:
+                say("Preparing shared pre-upgrade volume for Part 2 / Part 4b...")
+                part2_template = bench_parts.prepare_part2_template(
+                    sys.modules[__name__], image, readers_vol, base_photos, photos, videos, args.timeout,
+                )
             for mem in limits:
                 if "1" in selected:
                     results.append(run_part1(image, readers_vol, mem, args.cpus, photos, videos, args.timeout))
                 if "2" in selected:
                     results.append(bench_parts.run_part2(
                         sys.modules[__name__], image, readers_vol, mem, args.cpus,
-                        base_photos, photos, videos, args.timeout,
+                        base_photos, photos, videos, args.timeout, template=part2_template,
                     ))
                 if "3" in selected:
                     results.append(bench_parts.run_part3(
@@ -739,9 +745,11 @@ def main(argv: list[str] | None = None) -> int:
                     ))
                     results.append(bench_parts.run_part2(
                         sys.modules[__name__], image, readers_vol, mem, args.cpus,
-                        base_photos, photos, videos, args.timeout, restart_mid=True,
+                        base_photos, photos, videos, args.timeout, restart_mid=True, template=part2_template,
                     ))
         finally:
+            if part2_template is not None:
+                run(["docker", "volume", "rm", "-f", part2_template[0]], check=False)
             run(["docker", "volume", "rm", "-f", readers_vol], check=False)
             if built_image:
                 run(["docker", "image", "rm", "-f", image], check=False)
