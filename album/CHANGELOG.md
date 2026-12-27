@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-27 — Clearer first-install and welcome text
+
+- **What changed.** Added small text clarifications from the fresh-install walkthrough: setup-code format hint (`8 digits (spaces optional)`), translation fallback note on Welcome step 1, clearer "change later" notes and city placeholder on Welcome steps 2 and 3, explicit Mac/Windows app name in the pairing-code instruction, `(optional)` markers plus video/app note on `/upload.html`, and next-step / Python 3.15 reminder in `album/SETUP.md`. Updated English and Ukrainian copies together.
+- **What was checked.** `build_locales.py`, `node --test test_locales.cjs test_admin_tokens.cjs`, `unittest test_config test_admin_pages` (59 tests), and `scripts/check-docs.py` (51 pages, 0 problems).
+
 ## 2026-12-27 — A stranger beside the family does not hold a photo back
 
 - A waiting photo goes into the album by itself when the album is sure of at least one person of the family on it. Faces that it does not know, or cannot compare, stay without a name. Before, one such face kept the whole photo in Sort imports.

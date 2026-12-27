@@ -76,7 +76,6 @@ Date for selected photos with no capture date	Дата для вибраних �
 December	Грудень
 Deleted earlier — not added	Видалено раніше — не додається
 Deleted for good	Видалено назавжди
-Description	Опис
 Description / what to remember	Опис / що хочеться запам’ятати
 Uploads are unavailable. Ask your administrator to check the album service.	Завантаження недоступне. Попросіть адміністратора перевірити службу альбому.
 Duplicate — skipped	Дублікат — пропущено
@@ -222,13 +221,16 @@ These photos have no GPS coordinates.	Ці фотографії не мають 
 This batch is already in the album. Open the album or upload another batch.	Цю добірку вже додано. Відкрийте альбом або завантажте наступну.
 This event was grouped by date. The location is not yet known.	Подію згруповано за датами. Місце поки не визначене.
 This is a different photo worth keeping too	Це інший кадр, його теж варто зберегти
+Title (optional)	Назва (необов’язково)
+Place (optional)	Місце (необов’язково)
+Description (optional)	Опис (необов’язково)
 Title	Назва
 Transfer complete. The server is checking your photos.	Передавання завершено. Сервер перевіряє фотографії.
 Trip	Подорож
 Trips	Подорожі
 Try again	Спробувати ще раз
 Try another year, place or family selection.	Змініть рік, місце або вибір членів родини.
-Up to 300 photos per batch, up to 40 MB each. Add more batches for larger libraries. Originals stay in your photo library.	До 300 фотографій за раз, до 40 МБ кожна. Велику бібліотеку додавайте кількома добірками. Оригінали залишаються у вашій медіатеці.
+Up to 300 photos per batch, up to 40 MB each. Add more batches for larger libraries. Originals stay in your photo library. For videos or a whole photo library, use the Our Days Mac or Windows app.	До 300 фотографій за раз, до 40 МБ кожна. Велику бібліотеку додавайте кількома добірками. Оригінали залишаються у вашій медіатеці. Для відео або всієї медіатеки скористайтеся застосунком Our Days для Mac або Windows.
 Upload and check	Завантажити й перевірити
 Upload helper	Помічник завантаження
 Upload with a local assistant	Завантаження за допомогою локального асистента
