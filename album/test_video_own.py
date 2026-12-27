@@ -349,6 +349,19 @@ class Adding(Sure):
         self.assertEqual((self.state(video)[0], bool(self.where(video))), ('ready', False))
         return video
 
+    def test_hidden_import_stops_a_video_on_its_way(self):
+        video = self.on_its_way()
+        batch, = self.change_and_read('SELECT batch FROM video_files WHERE id=?', video)
+        self.change('INSERT INTO import_hidden VALUES(?,?,?)', batch, 'upload-other', 'receipt')
+        video_places.place_next(self.store)
+        self.assertEqual((self.state(video)[0], self.where(video)), ('similar', []))
+        self.assertEqual(self.word(video), 'hidden')
+        self.change('DELETE FROM import_hidden WHERE batch=?', batch)
+        self.compare({self.ids(video)[0]: self.member})
+        self.look()
+        video_places.place_next(self.store)
+        self.assertTrue(self.where(video))
+
     def test_a_permission_taken_away_on_the_way_holds_the_video(self):
         video = self.on_its_way()
         self.allow(self.member, state='off', enabled=0)

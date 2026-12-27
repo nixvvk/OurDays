@@ -563,7 +563,7 @@ async function hideImport(batch,button){
    toast(shared?`No photos to hide. Photos also in another import stay visible (${shared}).`:'There are no visible photos left to hide from this import.');
    return false;
   }
-  const details=[`To hide: ${count}. You can undo this step or restore them later from Hidden photos and videos.`,shared?`Photos also sent in another import will stay visible: ${shared}.`:''].filter(Boolean).join('\n\n');
+  const details=[`To hide: ${count}. You can undo this step or restore them later from Hidden photos and videos.`,preview.waiting?`Still waiting · ${Number(preview.waiting)}. These will stay in review until you add them yourself or undo hiding this import.`:'',shared?`Photos also sent in another import will stay visible: ${shared}.`:''].filter(Boolean).join('\n\n');
   const result=await askAdmin('history',`Hide this import (${count})?`,'Hide everything from this import',details,{danger:true,submit:()=>api('/api/admin/imports/hide',{batch,ticket:preview.ticket})});
   if(result){
    toast(`Photos hidden: ${result.count}`);
@@ -2152,7 +2152,8 @@ async function heldPage(offset,limit,category=heldKind){
 }
 async function heldStep(action,photos){
  const all=action==='dismiss-unsure';
- const n=action==='dismiss-copies'?held.counts.copy:action==='add-frames'?held.counts.frame:all?held.counts.unsure:photos.length;
+ if(action==='add-frames'){photos=held.frames?.slice();if(!photos?.length)return}
+ const n=action==='dismiss-copies'?held.counts.copy:action==='add-frames'?photos.length:all?held.counts.unsure:photos.length;
  if(action==='add-frames'){
   if(!await askAdmin('held',`Stack matching photos (${n})?`,'Add to stacks',
    'Each photo will go behind its match. The same covers will stay visible. You can undo this step.'))return;
@@ -2202,7 +2203,7 @@ async function addOldPhotos(chosen,fromQueue=false){
  return heldRun(async()=>{
   const r=await api('/api/admin/held/add-many',{photos,oldPhotos:true,...(documents?{documentPrints:true}:{})});
   for(const p of chosen){heldPeople.delete(p.id);heldSelected.delete(p.id)}
-  toast('Added to Old photos · '+r.added);
+  toast(heldAddResult(r,'Added to Old photos · '+r.added));
   await load();
  });
 }

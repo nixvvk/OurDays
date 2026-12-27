@@ -190,6 +190,46 @@ class WaitingPhotoTests(AdminBase):
   self.assertFalse(self.place())  # the decision is not tied to a face of this index
   self.assertTrue(self.place("INSERT INTO person_face_link(photo,face,saved) VALUES(?,?,'1')",self.key,face))
   self.assertEqual(self.system(),[(self.key,'ben',RULE)])
+ def hide_mixed(self):
+  import io
+  from test_admin_base import checked
+  from test_uploads import photo_at
+  from hosting import screening,people_input
+  store=self.server.uploads
+  finish=store.import_finish
+  def mixed(batch, payload):
+   self.batch=batch
+   store.screening.values=dict.fromkeys(screening.FIELDS,0.)
+   data=photo_at(89,'2019-08-03T11:00:00')
+   store.receive(batch,'f','extra.jpg',io.BytesIO(data),len(data))
+   checked(store,batch)
+   payload['photos'].append(dict(id='f',members=['ben']))
+   return finish(batch,payload)
+  with patch.object(store,'import_finish',mixed):
+   self.waiting()
+  status,preview=self.request('/api/admin/imports/preview',dict(batch=self.batch))
+  self.assertEqual((preview['count'],preview['waiting']),(1,3))
+  status,done=self.request('/api/admin/imports/hide',dict(batch=self.batch,ticket=preview['ticket']))
+  self.assertEqual(done['count'],1)
+  self.assertNotIn(self.key,people_input.awaiting(self.admin))
+  self.assertIn(self.key,people_input.awaiting(self.admin,held=True))
+  return done['undo']
+ def test_hidden_import_blocks_automatic_placement_until_undo(self):
+  undo=self.hide_mixed()
+  self.install()
+  self.assertFalse(self.place())
+  with self.server.uploads.connect() as db:
+   with self.assertRaises(ValueError):
+    self.server.uploads._place_held(db,{},self.key[7:],[],'',False,'',recognized=self.key[7:])
+  self.assertNotIn(self.key,self.admin.album_index())
+  self.assertEqual(self.request('/api/admin/imports/undo',dict(batch=self.batch,undo=undo))[0],200)
+  self.install()
+  self.assertTrue(self.place())
+  self.assertIn(self.key,self.admin.album_index())
+ def test_hidden_import_allows_individual_add(self):
+  self.hide_mixed()
+  self.assertEqual(self.request('/api/admin/held/add',dict(photo=self.key[7:],members=['ben']))[0],200)
+  self.assertIn(self.key,self.admin.album_index())
  def test_undated_waits(self):
   self.waiting(undated=True);self.assertFalse(self.place());self.assertEqual(self.system(),[])
  def test_decisions_and_look_alikes_wait(self):

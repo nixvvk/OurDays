@@ -563,7 +563,7 @@ async function hideImport(batch,button){
    toast(shared?`Немає фото для приховування. Фото, які також є в іншому імпорті, залишаться видимими (${shared}).`:'У цьому імпорті не залишилося видимих фото для приховування.');
    return false;
   }
-  const details=[`Буде приховано: ${count}. Цей крок можна скасувати або повернути фото пізніше на сторінці «Приховані фото й відео».`,shared?`Фото, які також надіслані в іншому імпорті, залишаться видимими: ${shared}.`:''].filter(Boolean).join('\n\n');
+  const details=[`Буде приховано: ${count}. Цей крок можна скасувати або повернути фото пізніше на сторінці «Приховані фото й відео».`,preview.waiting?`Ще чекають · ${Number(preview.waiting)}. Вони чекатимуть на перевірку, доки ви самі не додасте їх або не скасуєте приховування імпорту.`:'',shared?`Фото, які також надіслані в іншому імпорті, залишаться видимими: ${shared}.`:''].filter(Boolean).join('\n\n');
   const result=await askAdmin('history',`Приховати цей імпорт (${count})?`,'Приховати все з цього імпорту',details,{danger:true,submit:()=>api('/api/admin/imports/hide',{batch,ticket:preview.ticket})});
   if(result){
    toast(`Приховано фото: ${result.count}`);
@@ -2152,7 +2152,8 @@ async function heldPage(offset,limit,category=heldKind){
 }
 async function heldStep(action,photos){
  const all=action==='dismiss-unsure';
- const n=action==='dismiss-copies'?held.counts.copy:action==='add-frames'?held.counts.frame:all?held.counts.unsure:photos.length;
+ if(action==='add-frames'){photos=held.frames?.slice();if(!photos?.length)return}
+ const n=action==='dismiss-copies'?held.counts.copy:action==='add-frames'?photos.length:all?held.counts.unsure:photos.length;
  if(action==='add-frames'){
   if(!await askAdmin('held',`Додати до стосів схожі фото (${n})?`,'Додати до стосів',
    'Кожне фото опиниться за схожим знімком. Обкладинки залишаться без змін. Цей крок можна скасувати.'))return;
@@ -2202,7 +2203,7 @@ async function addOldPhotos(chosen,fromQueue=false){
  return heldRun(async()=>{
   const r=await api('/api/admin/held/add-many',{photos,oldPhotos:true,...(documents?{documentPrints:true}:{})});
   for(const p of chosen){heldPeople.delete(p.id);heldSelected.delete(p.id)}
-  toast('Додано до старих фото · '+r.added);
+  toast(heldAddResult(r,'Додано до старих фото · '+r.added));
   await load();
  });
 }

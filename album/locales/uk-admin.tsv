@@ -917,7 +917,7 @@ Hide the selected photos permanently (	Приховати вибрані фот�
 Hid photos from an import	Приховано фото з імпорту
 Returned photos from a hidden import	Повернуто фото з прихованого імпорту
 Imports	Імпорти
-See who sent each import. Hiding an import hides only its visible photos that were not also sent in another import.	Подивіться, хто надіслав кожен імпорт. Приховування імпорту приховує лише його видимі фото, яких не було в іншому імпорті.
+Hiding an import keeps waiting items from being added automatically. Copies in other imports stay visible.	Якщо приховати імпорт, фото й відео, що чекають на перевірку, не додаватимуться автоматично. Копії з інших імпортів залишаться видимими.
 Sent by a removed member	Надіслано видаленим учасником
 Sent by 	Надіслано: 
 Sender not recorded	Відправника не вказано
@@ -2085,3 +2085,6 @@ The album still asks about	Альбом ще питає вас, чи на фот
  well enough yet.	.
 It needs clear photos with that name in your photo library from 10 events.	Йому потрібні чіткі фото з цим іменем у вашій фототеці з 10 подій.
 If this other person is grown-up, say so under “Who is grown-up?” in Family.	Якщо ця друга людина доросла, позначте це в розділі «Родина» під питанням «Хто вже дорослий?».
+Still waiting ·	Ще чекають ·
+. These will stay in review until you add them yourself or undo hiding this import.	. Вони чекатимуть на перевірку, доки ви самі не додасте їх або не скасуєте приховування імпорту.
+Some suggested names changed. Still waiting	Деякі запропоновані імена змінилися. Ще чекають

@@ -7,13 +7,13 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs,quote,urlsplit,unquote
 if __package__:
- from . import admin_cookies,document_scan,downloads,error_log,held_names,home_rules,photo_shoots,photo_turns,privacy_scan,private_answers,space,stills,unreadable_files
+ from . import admin_cookies,document_scan,downloads,error_log,held_names,import_review,home_rules,photo_shoots,photo_turns,privacy_scan,private_answers,space,stills,unreadable_files
  from .database import _readonly_db,_writable_db,now,opened
  from .backup import (
   Backup,BACKUP_DATABASES,BACKUP_EVERY,BACKUP_FOLDER,BACKUP_MARK,BACKUP_README,BACKUP_RETRY,BACKUP_SILENCE,BAD_CATALOG,CHANGED_CATALOG,MISSING_SOURCE,OUTSIDE_ASSETS,PENDING_UPLOADS,
   archive_digests,backup_directory,backup_opener,backup_write,catalog_file,check_archive_copy,file_sha256,media_entry,media_list,missing_originals,same_file,selected_catalog,tree)
 else:
- import admin_cookies,document_scan,downloads,error_log,held_names,home_rules,photo_shoots,photo_turns,privacy_scan,private_answers,space,stills,unreadable_files
+ import admin_cookies,document_scan,downloads,error_log,held_names,import_review,home_rules,photo_shoots,photo_turns,privacy_scan,private_answers,space,stills,unreadable_files
  from database import _readonly_db,_writable_db,now,opened
  from backup import (
   Backup,BACKUP_DATABASES,BACKUP_EVERY,BACKUP_FOLDER,BACKUP_MARK,BACKUP_README,BACKUP_RETRY,BACKUP_SILENCE,BAD_CATALOG,CHANGED_CATALOG,MISSING_SOURCE,OUTSIDE_ASSETS,PENDING_UPLOADS,
@@ -2916,18 +2916,7 @@ class Admin:
    if not undo and existing:raise FileExistsError
    own={('upload-'+f):sha for f,sha in db.execute("SELECT id,sha FROM upload_files WHERE batch=? AND status='published'",(batch,))}
    films,shared=video_places.imported(db,batch)
-   if not undo:
-    hashes={}
-    for p,sha in own.items():
-     if sha:hashes.setdefault(sha,set()).add(p)
-    for sha,other in db.execute("""SELECT f.sha,json_extract(f.payload,'$.duplicateOf')
-      FROM upload_files f JOIN upload_batches b ON f.batch=b.id
-      WHERE f.batch<>? AND b.published=1 AND f.status IN ('published','duplicate')
-      AND NOT coalesce(json_extract(b.payload,'$.discarded'),0)""",(batch,)):
-     if sha in hashes:shared.update(hashes[sha])
-     if other:shared.add('upload-'+other.removeprefix('upload-'))
-    for raw, in db.execute('SELECT links FROM import_operations WHERE undone=0'):
-     shared.update(link[2] for link in json.loads(raw))
+   if not undo:shared.update(import_review.shared_copies(db,batch,own))
    own|=films
    events=self.store.events();purged=self.store.purged(db);hidden=purged.copy();live=set()
    for e in events:
@@ -2946,7 +2935,7 @@ class Admin:
     if undo:group.intersection_update(edit.get('hiddenPhotos',[]))
     if not group:continue
     plan[key]=(rev,sorted(group));changed.update(group)
-   summary={'count':len(changed),'shared':len(shared & visible)}
+   summary={'count':len(changed),'shared':len(shared & visible),'waiting':import_review.waiting_count(db,batch)}
    generation=db.execute("SELECT value FROM settings WHERE key='generation'").fetchone()
    digest=hashlib.sha256(json.dumps([generation,batch,summary,plan],sort_keys=True).encode()).hexdigest()
    # A score arriving mid-preview need not block a read. Hide recomputes
@@ -3184,7 +3173,7 @@ class Admin:
   # The importer may add people while an administrator has the page open.
   # Use the same snapshot as the suggestions without sending private profile fields.
   choices=[{'id':m['id'],'name':m['name']} for m in members]
-  return {'available':True,'members':choices,'sourceLanguage':settings['site']['sourceLanguage'],'exact':exact,'counts':counts,'total':len(items),'offset':offset,'page':limit,'category':category,'totals':totals,**({'recheck':checks,'resumeParts':parts} if checks is not None else {}),'compared':compared,'filtered':len(unsure),'ticket':self.held_ticket(waiting),'unsure':cards,'last':last}
+  return {'available':True,'members':choices,'sourceLanguage':settings['site']['sourceLanguage'],'exact':exact,'counts':counts,'frames':[i['id'] for i in items if i['group']=='frame'][:500],'total':len(items),'offset':offset,'page':limit,'category':category,'totals':totals,**({'recheck':checks,'resumeParts':parts} if checks is not None else {}),'compared':compared,'filtered':len(unsure),'ticket':self.held_ticket(waiting),'unsure':cards,'last':last}
  def held_decide(self,action,photos=None,ticket=None):
   """One step on the held list. 'dismiss-copies': set aside every held upload whose picture is already in the album.
   'add-frames': add every held frame of a moment the album shows behind the photo it repeats, as a stack.
@@ -3195,7 +3184,7 @@ class Admin:
   items=self.held_for_review(fresh=True);batch='held-'+datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S%f');result={'ok':True,'batch':batch}  # to the microsecond: each step is its own
   if action=='add-frames':
    with contextlib.closing(self.store.connect()) as db:active={i for stacks in self.active_stacks(db).values() for i in stacks}
-   result.update(uploads.held_add_behind([(i['id'],i['twin']) for i in items if i['group']=='frame'],batch,active));self.log('held-stack',str(result['added']),'','frame')
+   result.update(uploads.held_add_behind(import_review.matching_frames(items,photos),batch,active));self.log('held-stack',str(result['added']),'','frame')
   else:
    if action=='dismiss':
     if not isinstance(photos,list) or not photos or len(photos)>500 or any(not isinstance(i,str) or not re.fullmatch('[a-f0-9]{32}',i) for i in photos):raise ValueError('Invalid photo list')
@@ -3297,10 +3286,11 @@ class Admin:
      raise FileExistsError('Check the selected prints and their dates again.')
     if undated and not old_prints.unchanged(self,db,undated):
      raise FileExistsError('Refresh the undated photos before adding them.')
-  results=uploads.held_add_many(rows,batch,reviewed=reviewed,check_prints=check_prints)
+  results=uploads.held_add_many(rows,batch,reviewed=reviewed,check_prints=check_prints,admin=self)
+  if not results:return dict(ok=True,added=0,stayed=len(rows),events=0)
   self.held_forget(seen)
   self.held_cache=None;self.log('held-many',str(len(results)),'','unsure');private_answers.settle(self)
-  return {'ok':True,'batch':batch,'added':len(results),'events':len({r['eventId'] for r in results})}
+  return {'ok':True,'batch':batch,'added':len(results),'stayed':len(rows)-len(results),'events':len({r['eventId'] for r in results})}
  def name_old_photos(self,payload):
   ids=payload.get('photos')
   member=payload.get('member')
@@ -3325,7 +3315,7 @@ class Admin:
   if item and item['twin']:
    twin=self.album_index().get(item['twin'])
    if twin and str(twin[1].get('date',''))[:10]==item['date'][:10]:prefer=twin[0]['id']
-  done=uploads.held_add(photo,members,prefer,privacy_checked=privacy_checked is True,date=date,suggested=suggested);self.held_cache=None
+  done=uploads.held_add(photo,members,prefer,privacy_checked=privacy_checked is True,date=date,suggested=suggested,admin=self);self.held_cache=None
   event=next((e for e in self.store.events() if e['id']==done['eventId']),{})
   self.held_forget({photo})
   self.log('held-add','upload-'+photo,done['eventId'],'unsure');private_answers.settle(self)

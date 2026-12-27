@@ -40,7 +40,7 @@ Held photos are not in the album. The album pages, the TV and downloads do not l
 2. **Person:** presses the suggestion button, for example "Review uploads". **System:** opens "Sort imports" and loads the first page of waiting photos, with counts for each group.
 3. **Person:** clears the groups that need no thought.
    - "The same picture is already in the album: N" has "Set them aside". The service sets aside every held upload whose picture the album holds. Nothing in the album changes.
-   - "Another frame of a moment the album shows: N" has "Add them behind their photos". The service puts each frame behind the album photo it repeats (within a minute of it), with that photo's people and place. The album still shows the same photo; the frame opens from the series sign. Asks first.
+   - "Another frame of a moment the album shows: N" has "Add them behind their photos". The page sends the frame IDs it counted. The service rechecks them and puts each qualifying frame behind the album photo it repeats (within a minute of it), with that photo's people and place. The album still shows the same photo; the frame opens from the series sign. Asks first.
    - "Exact duplicates skipped" is a count only. There is nothing to decide.
 4. **Person:** works through "Before adding a photo", the cards of the remaining uploads. For each card the person checks the picture, then:
    - gives the missing "Capture date" if the card asks for one,
