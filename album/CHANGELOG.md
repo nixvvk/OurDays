@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-27 — The apps say what really happens to a video
+
+- Before sending, both apps promised that the family sees no video before an administrator adds it. That is no longer true with this version of the album: it adds a video by itself when it is sure of somebody of the family. The apps now say so, and keep the old sentence only for an older album. A check in each app ties the sentence to what the album announces.
+- Windows: one video that changed or disappeared after the preview no longer stops all the others, also after **Resume**. The app leaves it out and names it in the summary.
+- Windows: when the album is too old for scans or for photos without names, the People page says that the album needs an update, instead of hiding the choice.
+
+**Checked:** the checks of the Mac app here, the checks of the Windows app at GitHub. **Not checked:** nobody has used the Windows app by hand. The Windows correction was written by od-astra and read by ODlead; nobody else has read the new sentences.
+
 ## 2026-12-27 — A new album says everything once
 
 - An album that is not set up yet shows no **Add photos** in the header. **Set up album** is the one thing to do there.

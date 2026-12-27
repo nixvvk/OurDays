@@ -192,6 +192,17 @@ public partial class MainWindow
     private static string Size(long bytes) => bytes >= 1_000_000_000
         ? Strings.T($"{bytes / 1e9:N1} GB", $"{bytes / 1e9:N1} ГБ") : Strings.T($"{bytes / 1e6:N0} MB", $"{bytes / 1e6:N0} МБ");
 
+    internal bool AlbumAddsVideos => videoOffer?.Limits?.KeepOut == true;
+
+    // Said before anything is sent, so it has to be true for the album at the other end: only a newer one adds videos by itself.
+    internal static string VideosGoTo(long count, bool albumAdds) => albumAdds
+        ? Strings.T(
+            $"All {count:N0} videos go to the album. It adds a video by itself only when it is sure of somebody of your family in it. Your family does not see the others before an administrator adds them.",
+            $"До альбому потраплять усі відео ({count:N0}). Сам альбом додає відео, лише коли впевнено впізнає на ньому когось із вашої родини. Решту родина не побачить, доки їх не додасть адміністратор.")
+        : Strings.T(
+            $"People rules do not apply to videos: all {count:N0} go to the album. Your family does not see them before an administrator adds them there.",
+            $"Правила для людей не діють на відео: до альбому потраплять усі {count:N0}. Родина не побачить їх, доки адміністратор не додасть їх.");
+
     // On the last page, before and after the import.
     private void ShowVideos()
     {
@@ -215,9 +226,7 @@ public partial class MainWindow
             Strings.T($"Already handled: {preview.Known:N0} · Over 10 minutes: {choice.Long:N0}", $"Уже опрацьовано: {preview.Known:N0} · Понад 10 хвилин: {choice.Long:N0}"));
         if (preview.Ready > 0)
         {
-            VideoPeopleWarning.Text = Strings.T(
-                $"People rules do not apply to videos: all {preview.Ready:N0} go to the album. Your family does not see them before an administrator adds them there.",
-                $"Правила для людей не діють на відео: до альбому потраплять усі {preview.Ready:N0}. Родина не побачить їх, доки адміністратор не додасть їх.");
+            VideoPeopleWarning.Text = VideosGoTo(preview.Ready, limits.KeepOut);
             VideoPeopleWarning.Visibility = Visibility.Visible;
         }
         else

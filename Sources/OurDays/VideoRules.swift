@@ -123,6 +123,15 @@ struct VideoRules: View {
     }
 }
 
+/// Said before anything is sent, so it has to be true for the album at the other end: only a newer one adds videos by itself.
+func videosGoTo(_ count: Int, albumAdds: Bool) -> String {
+    albumAdds
+        ? previewText("All \(count) videos go to the album, also those of people you leave out. It adds a video by itself only when it is sure of somebody of your family in it. Your family does not see the others before an administrator adds them.",
+                      "До альбому потраплять усі відео (\(count)), також із людьми, яких ви не вибрали. Сам альбом додає відео, лише коли впевнено впізнає на ньому когось із вашої родини. Решту родина не побачить, доки їх не додасть адміністратор.")
+        : previewText("People rules do not apply to videos: all \(count) go to the album. Your family does not see them before an administrator adds them there.",
+                      "Правила для людей не діють на відео: до альбому потраплять усі \(count). Родина не побачить їх, доки адміністратор не додасть їх.")
+}
+
 struct VideoSummary: View {
     let preview: VideoPreview
     var files: FileVideos? = nil
@@ -147,8 +156,7 @@ struct VideoSummary: View {
             Text(previewText("Already handled: \(preview.known) · Over 10 minutes: \(preview.long)",
                              "Уже опрацьовано: \(preview.known) · Понад 10 хвилин: \(preview.long)"))
             if !items.isEmpty {
-                Label(previewText("People rules do not apply to videos: all \(items.count) go to the album. Your family does not see them before an administrator adds them there.",
-                                  "Правила для людей не діють на відео: до альбому потраплять усі \(items.count). Родина не побачить їх, доки адміністратор не додасть їх."),
+                Label(videosGoTo(items.count, albumAdds: preview.limits.keepOut == true),
                       systemImage: "info.circle").bold().fixedSize(horizontal: false, vertical: true)
             }
             if let model { VideoAppChoice(model: model, preview: preview) }
