@@ -1,0 +1,82 @@
+# Measures Preview 6 on a constrained Docker container (--cpus=1, --memory=2g and 1g)
+# with invented drawn-face photos and synthetic short videos only. Started by hand only (workflow_dispatch).
+name: Weak home computer check
+
+on:
+  workflow_dispatch:
+    inputs:
+      part:
+        description: 'Benchmark part to run (1: first import of 300 photos + 10 short videos).'
+        required: false
+        default: '1'
+        type: choice
+        options:
+          - '1'
+      memories:
+        description: 'Comma-separated Docker memory limits (--memory == --memory-swap, e.g. 2g,1g).'
+        required: false
+        default: '2g,1g'
+        type: string
+      cpus:
+        description: 'Docker --cpus limit.'
+        required: false
+        default: '1'
+        type: string
+      photos:
+        description: 'Number of invented named photos to import.'
+        required: false
+        default: '300'
+        type: string
+      videos:
+        description: 'Number of short synthetic videos to import.'
+        required: false
+        default: '10'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weak-host-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  weak-host:
+    name: Part ${{ inputs.part || '1' }} (${{ inputs.memories || '2g,1g' }}, ${{ inputs.cpus || '1' }} CPU)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Install host Pillow and FFmpeg for generating invented media
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          python -m pip install -r album/hosting/requirements.txt
+      - name: Unit-test measurement helpers
+        run: python -B scripts/test_measure_weak_host.py
+      - name: Run weak home computer benchmark
+        run: |
+          python -B scripts/measure-weak-host.py \
+            --part "${{ inputs.part || '1' }}" \
+            --memory "${{ inputs.memories || '2g,1g' }}" \
+            --cpus "${{ inputs.cpus || '1' }}" \
+            --photos "${{ inputs.photos || '300' }}" \
+            --videos "${{ inputs.videos || '10' }}" \
+            --out weak-host-report
+      - name: Publish summary
+        if: always()
+        run: |
+          if [ -f weak-host-report/report.md ]; then
+            cat weak-host-report/report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: weak-host-report-part-${{ inputs.part || '1' }}
+          path: weak-host-report/*
+          if-no-files-found: warn
