@@ -62,6 +62,19 @@ class Privacy(document_rounds.Documents):
     allow = 'keep'
     model = 'v1:' + ':'.join(screening.MODELS)
 
+    @property
+    def has_extra_head(self):
+        return bool(self.uploads and screening.has_scene_head(self.uploads.screening))
+
+    def _needs_refresh(self, photo, values, model):
+        return (self.has_extra_head and not screening.has_scene_scores(values)
+                and not values.get('scene_checked') and (photo, model) not in self._id_tried)
+
+    def _mark_checked(self, photo, values, model, had_head):
+        if had_head and not screening.has_scene_scores(values):
+            values['scene_checked'] = 1
+            self._id_tried.add((photo, model))
+
     def request(self, db):
         return super().request(db) if self.uploads.screening else ()
 
@@ -207,7 +220,16 @@ class Privacy(document_rounds.Documents):
     def rating(self, values, rule):
         thresholds = screening.limits(rule)
         decision = screening.classify(values, thresholds)
-        distances = [values[k]-thresholds[k] for k in screening.ZONES] + [values['context']-thresholds['context']]
+        if screening.has_scene_scores(values):
+            distances = (
+                [values[k]-thresholds[k] for k in screening.GENITALS]
+                + [values[k]-cut for k, cut in screening.DIRECT_EXTRA]
+                + [values[screening.ZONES[2]]-screening.breast_limit(thresholds)]
+            )
+            if screening.scene_confirmed(values):
+                distances.append(values['context']-thresholds['context'])
+        else:
+            distances = [values[k]-thresholds[k] for k in screening.ZONES] + [values['context']-thresholds['context']]
         if -.05 <= max(distances) < .10:
             kind = 'border'
         elif decision == 'hold':

@@ -72,6 +72,18 @@ Three ways past the rule for videos, found by od-astra before anybody used it:
 - The verification also ends when somebody calls a photo of the list safe, is not sure about it or brings it back.
 - The card "Private content" says in one sentence why automatic hiding is still on, or why it went off.
 
+## 2026-12-27 — Private photo check: outdoor and private-scene tables (draft)
+
+- **What changed.** Added two separate CLIP prompt tables (`outdoor.f32` and `private_scene.f32`, the `v3_no_bath_no_undressing` competition) in `album/privacy_worker.py` on the same vision vector, leaving `prompts.f32` byte-identical. Put all privacy hold limits in one block in `album/hosting/screening.py`: when both tables are present, hold when genitals, anus, or buttocks reach `0.25` (never weakened by Safe answers), breast reaches `0.55` (respecting learned Safe raises up to `0.70` and explicit Hide ceilings below `0.55`), or the scene score reaches the active `context` limit (`0.40` default, learned in `[0.35, 0.55]`) with `outdoor < 0.20` or `private_scene >= 0.50`.
+- **Existing albums & learning.** Albums without both tables keep the previous rule unchanged, and installed albums build the new tables on update. Waiting uploads scored before the update are re-read at most once per photo and reader (`scene_checked` persisted); published album photos are not re-read. Safe answers on outdoor photos already cleared by the new sign (or held by anus/buttocks/breast) do not loosen the indoor `context` limit. The numbers remain a draft pending owner approval.
+- **What was checked.** Full album Python test suite (`scripts/run-tests.py`), `album/test_private_outdoor.py`, live `privacy_worker.py --precompute` (verifying `prompts.f32` is byte-identical) and `--scores-v1` smoke test, `scripts/check-size.py`, `scripts/check-docs.py`, and old-vs-new evaluation on 350 openly licensed ordinary photos.
+
+## 2026-12-27 — Document check: B2* ID head, single-owner limits and counting command
+
+- **What changed.** Moved all document and screenshot starter limits into one block in `album/hosting/document_scores.py` (`screening.py`, `uploads.py` and `video_frames.py` defer to it). Added an optional separate CLIP identity/card head (`id_card.f32`) in `album/privacy_worker.py` on the same vision vector without changing `prompts.f32` or existing `paper`/`screen` scores, plus language-resilient secondary OCR cues (digits and multilingual ID terms including Portuguese and Ukrainian, working even when Tesseract has only `eng`) for the middle `paper` band. Added `scripts/count-documents.py` to count verdicts by deciding reason on a photo folder or album copy without printing any paths, filenames or text.
+- **Existing albums & learned rules.** Saved scores without `id_card` keep their previous starter decision; existing albums do not re-read published photos (only new uploads and waiting uploads get the new reading), and saved 21-weight household rules stay valid. The numbers in `document_scores.py` remain a proposal until owner approval.
+- **What was checked.** Full album Python test suite (`scripts/run-tests.py`), `album/test_document_b2.py`, `scripts/test_count_documents.py`, `scripts/check-size.py`, and end-to-end live runs with `scripts/count-documents.py --rule proposed` vs `--rule legacy`.
+
 ## 2026-12-27 — The check for intimate photos learns from Sort imports
 
 - **Safe to share** followed by adding the photo, and the two buttons of the review list, now teach the check like an answer in a private round. Several answers are needed, one click on many photos counts as three, and newer answers can correct an old one.
