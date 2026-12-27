@@ -282,6 +282,9 @@ class WholeWayTests(test_admin.AdminBase):
             generation = gen.prepare(admin.store.db, reader.path, source, result, gen.revision(db))
             db.execute("INSERT INTO settings VALUES('people.announced','[]','')")
             auto_name.prepare(admin.store, generation)(db)
+            # This fixture ran the face planner directly for the whole import. Finish its queued work too.
+            db.execute("""UPDATE processing_job SET state='done',cursor=total
+                          WHERE kind='index-new' AND module='faces' AND state='queued'""")
             db.commit()
             gen.activate(admin.people)
             db.execute('UPDATE people_generation SET ready=revision')

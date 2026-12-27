@@ -111,7 +111,7 @@ class WaitingPhotoTests(AdminBase):
   with opened(self.admin.store.db) as db:
    auto_name.prepare(self.admin.store,self.generation)(db)
    # This fixture installs the completed comparison in place of the photo worker.
-   db.execute("UPDATE processing_job SET state='done' WHERE module='faces' AND state='queued' AND kind='index-new'")
+   db.execute("UPDATE processing_job SET state='done',cursor=total WHERE module='faces' AND state='queued' AND kind='index-new'")
    db.commit()
   gen.activate(self.admin.people)
  def revision(self):
