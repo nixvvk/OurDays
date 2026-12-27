@@ -1,7 +1,7 @@
 """Automatic names earned by the exam on the photo library's own names (recognition/shared_exam.py).
 
 One row of person_audit per person, with a rule of its own that stays the same when the index is built again:
-total    occasions with a sure name of this person in the last exam (0: no exam yet)
+total    occasions with a sure name of this person in the last exam that passed or ended the permission (0: none yet)
 planned  1 while that exam allows new names
 state    passed: the names are shown · insufficient: not passed yet · paused: a name was wrong · off: switched off
 enabled  1 only together with 'passed'
