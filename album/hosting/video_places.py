@@ -31,7 +31,7 @@ def remember(db, batch, asked):
 def settle(db, batch, copies):
     """Take out what does not go into an event now. `copies` is what `video_twins.earlier` found.
     Returns the ids whose files are of no use any more."""
-    gone = []
+    gone, back = [], video_own.withdrawn(db, batch, photos.MEMBERS)
     for row in db.execute("SELECT * FROM video_files WHERE batch=? AND status='ready' ORDER BY rowid", (batch,)).fetchall():
         details = json.loads(row['details'])
         if 'asked' not in details:
@@ -48,13 +48,13 @@ def settle(db, batch, copies):
         elif 'held' in details:
             continue                                # an administrator allowed it: one decision is enough
         else:
-            if details['asked']['recognize']:
+            if details['asked']['recognize'] or row['id'] in back:
                 details['awaitPeople'] = True       # nobody has said who is in it
             if copies.get(row['id'], ('', '', False))[2]:
                 details['likeHidden'] = True        # somebody hid this video, so its copy does not appear by itself
             if not details.keys() & {'awaitPeople', 'likeHidden'}:
                 continue
-            if 'ownStep' in details:                # the album wanted to add it by itself, but a person has to look at a hidden copy
+            if 'ownStep' in details:                # the album wanted to add it by itself, but now a person has to look at it
                 video_own.restore(details)
                 db.execute('DELETE FROM video_system WHERE video=?', (row['id'],))
             status = 'similar'                      # it waits for an administrator, out of sight
@@ -102,6 +102,8 @@ def place(uploads, batch):
                 db.execute('BEGIN IMMEDIATE')
                 if [row['id'] for row in db.execute(ready, (batch,))] != [row['id'] for row in rows]:
                     raise ValueError('The videos of this import have changed. Finish it again.')
+                if video_own.withdrawn(db, batch, photos.MEMBERS):
+                    return                          # changed a moment ago: the next round lets them wait
                 before = {event['id']: event for event in uploads.events(db)}
                 told = uploads._into_events(db, spec, items, groups, before, inferred=inferred,
                                              on_trip={'upload-' + ident for ident in behind})     # the video it repeats is there

@@ -103,7 +103,9 @@ The album adds a waiting video when all of this is true:
 - the check of its pictures found nothing, it is not a document and not very small, and its date is a real one;
 - at least one person of the family is surely recognised in it. With "At least two" in the import app, two are. The names must fit their age on that day, and nobody has rejected them for this video;
 - automatic naming is on for these people, and **Got it** was pressed the first time, as for photos;
-- nobody who must stay out is in it. An app that sends its list of people to keep out settles this. With somebody on that list, a video in which the album cannot rule this person out waits. For videos without a list, **Videos to check** asks once for each import.
+- nobody who must stay out is in it. An app that sends its list of people to keep out settles this. With somebody on that list, a video in which the album cannot rule this person out waits. For videos without a list, **Videos to check** asks once for each import. The answer counts for the imports in the question, not for one that arrives later.
+
+The album asks itself all of this a second time at the moment when the video would appear. If somebody has taken a permission away or changed an answer in between, the video waits again.
 
 Strangers do not hold a video back. A face that is very small, blurred or turned away cannot be compared, so it cannot hold a video back either. Watch such a video yourself when it matters.
 

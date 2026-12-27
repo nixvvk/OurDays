@@ -108,13 +108,13 @@ test('a video in the list plays, and its way back speaks of a video',async()=>{
   assert.deepEqual(ctx.calls[1],['/api/admin/people/auto-name/back',{photo:'upload-v'}]);assert.deepEqual(ctx.said,[words]);
  }
 });
-const ask=(more={})=>({batch:'b1',sender:{name:'Anna <x>'},videos:3,since:'2026-07-01T10:00:00+00:00',until:'2026-07-03T10:00:00+00:00',answered:false,...more});
+const ask=(more={})=>({batches:['b1','b2'],sender:{name:'Anna <x>'},videos:3,since:'2026-07-01T10:00:00+00:00',until:'2026-07-03T10:00:00+00:00',answered:false,...more});
 const own=(more={})=>({reader:true,waits:{},asks:[],...more});
 for(const lang of ['en','uk'])test(lang+' the album asks once for each import who has to stay out',()=>{
  const {Own}=page({lang}),html=Own.films(own({waits:{ask:3},asks:[ask()]}));
  assert.ok(html.includes(lang==='uk'?'Чи є хтось, кого не має бути на цих відео?':'Is there anybody who must stay out of these videos?'));
  assert.ok(html.includes('Anna &lt;x> · 2026-07-01 – 2026-07-03'));assert.ok(html.includes(': 3. '));
- assert.deepEqual([...html.matchAll(/data-keep-out="(\w+)" data-import="(\w+)"/g)].map(m=>m.slice(1)),[['nobody','b1'],['somebody','b1']]);
+ assert.deepEqual([...html.matchAll(/data-keep-out="(\w+)" data-imports="([\w ]+)"/g)].map(m=>m.slice(1)),[['nobody','b1 b2'],['somebody','b1 b2']]);
  const later=Own.films(own({waits:{left:3},asks:[ask({answered:true,sender:null,until:'2026-07-01T12:00:00+00:00'})]}));
  assert.deepEqual([...later.matchAll(/data-keep-out="(\w+)"/g)].map(m=>m[1]),['nobody'],'the answer can be changed');
  assert.ok(later.includes('<small>2026-07-01</small>'));
@@ -133,8 +133,8 @@ for(const lang of ['en','uk'])test(lang+' it says how far the album is and why t
  assert.equal(Own.films(own({reader:false,waits:{reading:4}})),'','without face recognition the album looks at nothing');
 });
 test('the answer is sent for this import and the page is read again',async()=>{
- const ctx=page({answers:[{ok:true}]});await ctx.Own.answered({keepOut:'nobody',import:'b1'});
- assert.deepEqual(ctx.calls,[['/api/admin/videos/keep-out',{import:'b1',answer:'nobody'}]]);
+ const ctx=page({answers:[{ok:true}]});await ctx.Own.answered({keepOut:'nobody',imports:'b1 b2'});
+ assert.deepEqual(ctx.calls,[['/api/admin/videos/keep-out',{imports:['b1','b2'],answer:'nobody'}]]);
  assert.deepEqual(ctx.said,['The album adds the videos it is sure about in a moment.']);assert.equal(ctx.loads,1);
  const gone=page({answers:[Error('gone')]});await assert.rejects(gone.Own.answered({keepOut:'somebody',import:'b1'}));assert.equal(gone.loads,1,'an old page is read again');
 });

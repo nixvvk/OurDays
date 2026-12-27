@@ -80,10 +80,10 @@ const OwnAdds=(()=>{
  function question(ask){
   const from=[senderLabel(ask.sender),fmt(ask.since.slice(0,10))+(ask.until.slice(0,10)===ask.since.slice(0,10)?'':' – '+fmt(ask.until.slice(0,10)))].filter(Boolean).map(esc).join(' · ');
   return ask.answered?`<div class="held-group"><p><strong>${'Відео, що чекають, бо ви сказали, що когось на них не має бути'} · ${Number(ask.videos)}</strong><small>${from}</small></p>
-   <button type="button" class="text-button" data-keep-out="nobody" data-import="${esc(ask.batch)}">Немає нікого такого, додати їх</button></div>`:
+   <button type="button" class="text-button" data-keep-out="nobody" data-imports="${esc(ask.batches.join(' '))}">Немає нікого такого, додати їх</button></div>`:
    `<div class="held-group"><p><strong>${'Чи є хтось, кого не має бути на цих відео?'}</strong><small>${from}</small>
    <small>${'На стількох із них альбом певно впізнав когось із вашої родини'}: ${Number(ask.videos)}. ${'Застосунок, який їх надіслав, не повідомив, кого ви не хочете бачити в альбомі. Доки ви не відповісте, вони чекають.'}</small></p>
-   <div class="task-links"><button type="button" class="held-pairs" data-keep-out="nobody" data-import="${esc(ask.batch)}">Нікого, додати ті, де альбом певен</button> <button type="button" class="text-button" data-keep-out="somebody" data-import="${esc(ask.batch)}">Хтось є, нехай чекають</button></div></div>`;
+   <div class="task-links"><button type="button" class="held-pairs" data-keep-out="nobody" data-imports="${esc(ask.batches.join(' '))}">Нікого, додати ті, де альбом певен</button> <button type="button" class="text-button" data-keep-out="somebody" data-imports="${esc(ask.batches.join(' '))}">Хтось є, нехай чекають</button></div></div>`;
  }
  function films(own){
   if(!own)return '';
@@ -93,7 +93,7 @@ const OwnAdds=(()=>{
    (rows.length?`<details><summary>Чому чекають інші відео</summary><ul class="muted">${rows.map(([key,words])=>`<li>${words}: ${n(key)}</li>`).join('')}</ul></details>`:''));
  }
  const answered=data=>heldRun(async()=>{
-  try{await api('/api/admin/videos/keep-out',{import:data.import,answer:data.keepOut});toast(data.keepOut==='nobody'?'За мить альбом додасть відео, в яких він певен.':'Ці відео чекають на вас.')}
+  try{await api('/api/admin/videos/keep-out',{imports:data.imports.split(' '),answer:data.keepOut});toast(data.keepOut==='nobody'?'За мить альбом додасть відео, в яких він певен.':'Ці відео чекають на вас.')}
   finally{await load()}
  });
  return {

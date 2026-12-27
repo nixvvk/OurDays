@@ -80,10 +80,10 @@ const OwnAdds=(()=>{
  function question(ask){
   const from=[senderLabel(ask.sender),fmt(ask.since.slice(0,10))+(ask.until.slice(0,10)===ask.since.slice(0,10)?'':' – '+fmt(ask.until.slice(0,10)))].filter(Boolean).map(esc).join(' · ');
   return ask.answered?`<div class="held-group"><p><strong>${'Videos that wait because you said that somebody must stay out'} · ${Number(ask.videos)}</strong><small>${from}</small></p>
-   <button type="button" class="text-button" data-keep-out="nobody" data-import="${esc(ask.batch)}">Nobody must stay out, add them</button></div>`:
+   <button type="button" class="text-button" data-keep-out="nobody" data-imports="${esc(ask.batches.join(' '))}">Nobody must stay out, add them</button></div>`:
    `<div class="held-group"><p><strong>${'Is there anybody who must stay out of these videos?'}</strong><small>${from}</small>
    <small>${'The album is sure of somebody in your family in this many of them'}: ${Number(ask.videos)}. ${'The app that sent them did not say whom you keep out. Until you answer, they wait.'}</small></p>
-   <div class="task-links"><button type="button" class="held-pairs" data-keep-out="nobody" data-import="${esc(ask.batch)}">Nobody, add the ones you are sure about</button> <button type="button" class="text-button" data-keep-out="somebody" data-import="${esc(ask.batch)}">Somebody must stay out, let them wait</button></div></div>`;
+   <div class="task-links"><button type="button" class="held-pairs" data-keep-out="nobody" data-imports="${esc(ask.batches.join(' '))}">Nobody, add the ones you are sure about</button> <button type="button" class="text-button" data-keep-out="somebody" data-imports="${esc(ask.batches.join(' '))}">Somebody must stay out, let them wait</button></div></div>`;
  }
  function films(own){
   if(!own)return '';
@@ -93,7 +93,7 @@ const OwnAdds=(()=>{
    (rows.length?`<details><summary>Why the other videos wait</summary><ul class="muted">${rows.map(([key,words])=>`<li>${words}: ${n(key)}</li>`).join('')}</ul></details>`:''));
  }
  const answered=data=>heldRun(async()=>{
-  try{await api('/api/admin/videos/keep-out',{import:data.import,answer:data.keepOut});toast(data.keepOut==='nobody'?'The album adds the videos it is sure about in a moment.':'These videos wait for you.')}
+  try{await api('/api/admin/videos/keep-out',{imports:data.imports.split(' '),answer:data.keepOut});toast(data.keepOut==='nobody'?'The album adds the videos it is sure about in a moment.':'These videos wait for you.')}
   finally{await load()}
  });
  return {

@@ -245,7 +245,7 @@ def route(handler, admin, method, path, payload, headers):
         admin.log('held-dismiss', str(taken), '', 'video')
         return handler.reply(200, {'ok': True, 'batch': step, 'videos': taken}, headers)
     if method == 'POST' and path == '/api/admin/videos/keep-out':
-        covered = video_own.answer(uploads, payload.get('import'), payload.get('answer'))
+        covered = video_own.answer(uploads, payload.get('imports'), payload.get('answer'))
         admin.log('video-keep-out', str(covered), '', payload['answer'])
         return handler.reply(200, {'ok': True}, headers)
     if method == 'POST' and path == '/api/admin/videos/decide':

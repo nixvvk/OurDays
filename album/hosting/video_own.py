@@ -235,6 +235,29 @@ def give(db, video, names):
     db.executemany('INSERT OR IGNORE INTO video_system VALUES(?,?,?,?)', ((video, member, face, stamp['at']) for face, member in names if member not in named))
 
 
+def withdrawn(db, batch, people):
+    """The videos of `give` that the album would not add any more, although they are on their way into an event. Between the
+    two steps somebody can take a permission away, forget a person or change an answer. Called in the writing transaction."""
+    rows = [(ident, json.loads(raw)) for ident, raw in db.execute(
+        "SELECT id,details FROM video_files WHERE batch=? AND status='ready' AND json_type(details,'$.ownStep')='object'", (batch,))]
+    if not rows:
+        return set()
+    given = {ident: {member for member, in db.execute('SELECT member FROM video_system WHERE video=?', (ident,))} for ident, _ in rows}
+    may = library_names.allowed(db) & set(people)
+    # `judge` looks at waiting videos, so they wait again for the moment of the question.
+    db.execute('SAVEPOINT own_again')
+    try:
+        for ident, details in rows:
+            restore(details)
+            db.execute("UPDATE video_files SET status='similar',details=? WHERE id=?", (json.dumps(details), ident))
+        words = judge(db, set(given), people)
+    finally:
+        db.execute('ROLLBACK TO own_again')
+        db.execute('RELEASE own_again')
+    return {ident for ident, names in given.items()
+            if ident not in words or words[ident][0] != 'go' or not names <= {member for _, member in words[ident][1]} & may}
+
+
 def named(db):
     """{face: (video, member)} for the names that the album gave and that count now: the person has the permission, and
     nobody has said something else about the face. A face that was deleted with a forgotten person takes no name along."""
@@ -330,25 +353,26 @@ def imports(db, verdicts, senders):
         if video in waits:
             sent = json.loads(sent)
             row = found.setdefault((sent.get('source'), sent.get('library'), sent.get('sender'), waits[video]),
-                                   dict(videos=0, since=created, sender=senders(sent), answered=waits[video] == 'left'))
-            row.update(videos=row['videos'] + 1, until=created, batch=batch)
+                                   dict(videos=0, since=created, sender=senders(sent), answered=waits[video] == 'left', batches=[]))
+            row.update(videos=row['videos'] + 1, until=created)
+            if batch not in row['batches']:
+                row['batches'].append(batch)
     return list(found.values())
 
 
-def answer(store, batch, said):
-    """Keep the answer for all videos of this library and sender that had arrived when the page was read. A later import
-    without a list is a new question. Returns how many imports it covers."""
-    if said not in ('nobody', 'somebody') or not isinstance(batch, str):
+def answer(store, batches, said):
+    """Keep the answer for the imports that the question on the page was about, and for no other one: an import that was still
+    arriving is a new question, and so is one with another answer. Returns how many imports it covers."""
+    if said not in ('nobody', 'somebody') or not isinstance(batches, list) or not all(isinstance(batch, str) for batch in batches):
         raise ValueError('Invalid request')
     with store.lock, closing(store.connect()) as db, db:
         db.execute('BEGIN IMMEDIATE')
-        row = db.execute(f"SELECT b.rowid,json_extract(b.payload,'$.import') {SENT} AND b.id=?", (batch,)).fetchone()
-        if not row:
+        found = db.execute(f"""UPDATE upload_batches SET payload=json_set(payload,'$.import.keepOutAnswer',?)
+            WHERE id IN (SELECT b.id {SENT}) AND id IN (SELECT value FROM json_each(?))""", (said, json.dumps(batches))).rowcount
+        if not found:
             raise LookupError('This import is no longer in the list. Refresh the page.')
-        sent = json.loads(row[1])
-        return db.execute(f"""UPDATE upload_batches SET payload=json_set(payload,'$.import.keepOutAnswer',?) WHERE rowid<=? AND id IN (SELECT b.id {SENT}
-            AND json_extract(b.payload,'$.import.source') IS ? AND json_extract(b.payload,'$.import.library') IS ? AND json_extract(b.payload,'$.import.sender') IS ?)""",
-                          (said, row[0], sent.get('source'), sent.get('library'), sent.get('sender'))).rowcount
+        return found
+
 
 
 def main():

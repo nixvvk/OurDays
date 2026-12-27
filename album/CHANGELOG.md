@@ -2,6 +2,16 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-27 — A video that should wait does not slip into the album
+
+Three ways past the rule for videos, found by od-astra before anybody used it:
+
+- The answer to "Is there anybody who must stay out?" counted for older imports too, also for one with the opposite answer. It now counts only for the imports that the question showed.
+- An import that was still arriving when the page was read took over that answer. It is now a new question.
+- Between the decision and the moment a video appears, somebody could switch automatic naming off, and the video appeared all the same. The album now asks its whole rule again in the step that shows the video. If the answer has changed, the video waits.
+
+**Checked:** od-astra's cases are tests now, and the tests for the last point fail on the old code. **Not checked:** real videos with real faces. Written by ODlead; nobody else has read this correction yet.
+
 ## 2026-12-27 — The apps say what really happens to a video
 
 - Before sending, both apps promised that the family sees no video before an administrator adds it. That is no longer true with this version of the album: it adds a video by itself when it is sure of somebody of the family. The apps now say so, and keep the old sentence only for an older album. A check in each app ties the sentence to what the album announces.

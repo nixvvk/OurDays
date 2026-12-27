@@ -64,6 +64,10 @@ class Sure(Comparing):
     def word(self, video):
         return self.words()[video]
 
+    def change_and_read(self, sql, *values):
+        with closing(self.store.connect()) as db:
+            return db.execute(sql, values).fetchone()
+
 
 class Judge(Sure):
     def test_a_sure_face_goes_in_and_everything_else_has_its_reason(self):
@@ -333,9 +337,49 @@ class Adding(Sure):
         self.assertFalse(self.look())
         with patch.object(video_own, 'judge', side_effect=AssertionError('nothing has changed')):
             self.assertFalse(self.look())
-        status, _ = self.admin('/api/admin/videos/keep-out', {'import': self.waiting()['own']['asks'][0]['batch'], 'answer': 'nobody'})
+        status, _ = self.admin('/api/admin/videos/keep-out', {'imports': self.waiting()['own']['asks'][0]['batches'], 'answer': 'nobody'})
         self.assertEqual(status, 200)
         self.assertTrue(self.look())
+
+    def on_its_way(self):
+        """A video that the album has decided to add, and that no event shows yet."""
+        video = self.waits()
+        self.compare({self.ids(video)[0]: self.member})
+        self.assertTrue(video_own.step(self.store, self.server.admin))
+        self.assertEqual((self.state(video)[0], bool(self.where(video))), ('ready', False))
+        return video
+
+    def test_a_permission_taken_away_on_the_way_holds_the_video(self):
+        video = self.on_its_way()
+        self.allow(self.member, state='off', enabled=0)
+        video_places.place_next(self.store)
+        self.assertEqual((self.state(video)[0], bool(self.where(video))), ('similar', False))
+        self.assertEqual(self.word(video), 'exam')
+        self.assertEqual(self.change_and_read('SELECT count(*) FROM video_system')[0], 0)
+        self.allow(self.member)
+        self.compare({self.ids(video)[0]: self.member})
+        self.look()
+        video_places.place_next(self.store)
+        self.assertTrue(self.where(video), 'it goes in when the permission is back')
+
+    def test_a_permission_taken_away_at_the_last_moment_holds_the_video(self):
+        video, groups = self.on_its_way(), self.store.auto_groups
+
+        def late(*args, **more):
+            self.allow(self.member, state='off', enabled=0)
+            return groups(*args, **more)
+        with patch.object(self.store, 'auto_groups', late):
+            video_places.place_next(self.store)
+        self.assertFalse(self.where(video))
+        video_places.place_next(self.store)
+        self.assertEqual((self.state(video)[0], bool(self.where(video))), ('similar', False))
+
+    def test_the_second_look_keeps_a_good_video_and_its_step(self):
+        video = self.on_its_way()
+        before = json.loads(self.change_and_read('SELECT details FROM video_files WHERE id=?', video)[0])['ownStep']
+        video_places.place_next(self.store)
+        self.assertTrue(self.where(video))
+        self.assertEqual(json.loads(self.change_and_read('SELECT details FROM video_files WHERE id=?', video)[0])['ownStep'], before)
 
     def test_a_few_at_a_time_and_nothing_before_got_it(self):
         videos = [self.waits(f'v-{n}') for n in range(3)]
@@ -491,25 +535,51 @@ class Asking(Sure):
         first, second = own['asks']
         keep_out = '/api/admin/videos/keep-out'
         later = self.sent_by('v-5', 'one')                   # after the page was read
-        self.assertEqual(self.admin(keep_out, {'import': second['batch'], 'answer': 'somebody'})[0], 200)
-        self.assertEqual(self.admin(keep_out, {'import': first['batch'], 'answer': 'nobody'})[0], 200)
+        self.assertEqual(self.admin(keep_out, {'imports': second['batches'], 'answer': 'somebody'})[0], 200)
+        self.assertEqual(self.admin(keep_out, {'imports': first['batches'], 'answer': 'nobody'})[0], 200)
         self.compare(self.known)
         self.assertEqual({video: self.word(video) for video in (one, two, other, unsure, later)},
                          {one: 'go', two: 'go', other: 'left', unsure: 'nobody', later: 'ask'})
         self.assertEqual(sorted((ask['videos'], ask['answered']) for ask in self.waiting()['own']['asks']), [(1, False), (1, True)])
-        self.assertEqual(self.admin(keep_out, {'import': second['batch'], 'answer': 'nobody'})[0], 200, 'the answer can be changed')
+        self.assertEqual(self.admin(keep_out, {'imports': second['batches'], 'answer': 'nobody'})[0], 200, 'the answer can be changed')
         self.assertEqual(self.word(other), 'go')
+
+    def test_an_answer_does_not_touch_an_import_with_another_answer(self):
+        self.known = {}
+        path = '/api/admin/videos/keep-out'
+        old = self.sent_by('v-1', 'one')
+        self.compare(self.known)
+        self.assertEqual(self.admin(path, {'imports': self.waiting()['own']['asks'][0]['batches'], 'answer': 'somebody'})[0], 200)
+        new = self.sent_by('v-2', 'one')
+        self.compare(self.known)
+        pending, = [ask for ask in self.waiting()['own']['asks'] if not ask['answered']]
+        self.assertEqual((pending['videos'], len(pending['batches'])), (1, 1))
+        self.assertEqual(self.admin(path, {'imports': pending['batches'], 'answer': 'nobody'})[0], 200)
+        self.assertEqual((self.word(old), self.word(new)), ('left', 'go'))
+        video_own.step(self.store, self.server.admin)
+        video_places.place_next(self.store)
+        self.assertEqual((bool(self.where(old)), bool(self.where(new))), (False, True))
+
+    def test_an_import_that_was_still_arriving_is_a_new_question(self):
+        self.known = {}
+        batch = self.new_batch(library='one')                 # begun first, finished last
+        first = self.sent_by('v-1', 'one')
+        self.compare(self.known)
+        question, = self.waiting()['own']['asks']
+        later = self.ready('v-2', where=HOME, batch=batch)
+        self.finish('v-2', batch=batch, members=[], recognize=True)
+        self.read(later, (1, 0, 9000))
+        self.known[self.ids(later)[0]] = self.member
+        self.compare(self.known)
+        self.assertEqual(self.admin('/api/admin/videos/keep-out', {'imports': question['batches'], 'answer': 'nobody'})[0], 200)
+        self.assertEqual((self.word(first), self.word(later)), ('go', 'ask'))
 
     def test_wrong_answers(self):
         video = self.waits(sent=dict(keepOut=[]))
         batch, = self.change_and_read('SELECT batch FROM video_files WHERE id=?', video)
-        for payload, status in (({'import': batch, 'answer': 'nobody'}, 404), ({'import': 'x' * 32, 'answer': 'nobody'}, 404),
-                                ({'import': batch, 'answer': 'perhaps'}, 400), ({'import': 3, 'answer': 'nobody'}, 400)):
+        for payload, status in (({'imports': [batch], 'answer': 'nobody'}, 404), ({'imports': ['x' * 32], 'answer': 'nobody'}, 404), ({'imports': [], 'answer': 'nobody'}, 404),
+                                ({'imports': [batch], 'answer': 'perhaps'}, 400), ({'imports': [3], 'answer': 'nobody'}, 400), ({'imports': batch, 'answer': 'nobody'}, 400)):
             self.assertEqual(self.admin('/api/admin/videos/keep-out', payload)[0], status, payload)
-
-    def change_and_read(self, sql, *values):
-        with closing(self.store.connect()) as db:
-            return db.execute(sql, values).fetchone()
 
 
 class DryRun(Sure):

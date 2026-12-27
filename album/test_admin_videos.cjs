@@ -479,11 +479,11 @@ for(const lang of ['en','uk'])test(lang+' "Is everything ready?" gives the reaso
  assert.equal(list.children.at(-1).dataset.readyId,'faces','an older service does not send it');
 });
 test('the question about people to keep out is above the videos and is answered there',async()=>{
- const p=page('en',[held()]);p.answer.own={reader:true,waits:{ask:2,comparing:1},asks:[{batch:'b1',sender:null,videos:2,since:'2026-07-01',until:'2026-07-01',answered:false}]};
+ const p=page('en',[held()]);p.answer.own={reader:true,waits:{ask:2,comparing:1},asks:[{batches:['b1'],sender:null,videos:2,since:'2026-07-01',until:'2026-07-01',answered:false}]};
  await p.ctx.HeldVideos.load();
  const html=p.box.innerHTML;assert.ok(html.indexOf('Is there anybody')>0&&html.indexOf('Is there anybody')<html.indexOf('<article'));
  assert.ok(html.includes('Videos the album still looks at by itself: 1'));
- await press(p.box,{keepOut:'nobody',import:'b1'});
- assert.deepEqual(JSON.parse(JSON.stringify(p.sent)),[['/api/admin/videos/keep-out',{import:'b1',answer:'nobody'}]]);
+ await press(p.box,{keepOut:'nobody',imports:'b1'});
+ assert.deepEqual(JSON.parse(JSON.stringify(p.sent)),[['/api/admin/videos/keep-out',{imports:['b1'],answer:'nobody'}]]);
  assert.equal(p.asked.length,2);
 });
