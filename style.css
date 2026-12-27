@@ -642,4 +642,5 @@ footer{flex-wrap:wrap}
 .notes section+section{border-top:1px solid var(--rule)}
 .rules h2{margin-bottom:.55em}
 #code-signing,#python-installers{scroll-margin-top:6rem}
+#mac-sha256{overflow-wrap:anywhere}
 #try-demo p+p{margin-top:.7rem}
