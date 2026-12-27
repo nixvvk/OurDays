@@ -65,6 +65,11 @@ class DocumentB2Tests(unittest.TestCase):
         polaroid = base_scores(paper=.02, screen=.86, id_card=.01, clock=0)
         self.assertEqual(ds.verdict(android, {}), 'screenshot')
         self.assertEqual(ds.verdict(polaroid, {}), 'question')
+        # Screenshot without clock/bar holds when screen >= SCREEN_TEXT_HOLD and words_all >= SCREEN_TEXT_WORDS:
+        # test both sides of both limits.
+        self.assertEqual(ds.verdict(base_scores(paper=.02, screen=.40, id_card=.01, clock=0, words_all=30), {}), 'screenshot')
+        self.assertEqual(ds.verdict(base_scores(paper=.02, screen=.39, id_card=.01, clock=0, words_all=30), {}), 'question')
+        self.assertEqual(ds.verdict(base_scores(paper=.02, screen=.40, id_card=.01, clock=0, words_all=29), {}), 'question')
 
     def test_saved_score_without_id_head_keeps_previous_decision(self):
         # Legacy cached score (no 'id_card' key) must preserve the old paper>=0.50 / screen>=0.80 verdict.

@@ -34,6 +34,8 @@ PAPER_HOLD = .98          # High-confidence CLIP paper hold without needing OCR 
 PAPER_MID = .40           # Middle CLIP paper band where a second OCR sign (mid_ocr_match) holds.
 SCREEN_HOLD = .93         # CLIP screenshot hold without clock/bar/marker.
 SCREEN_CLOCK_HOLD = .50   # CLIP screenshot hold when a top phone clock is also read.
+SCREEN_TEXT_HOLD = .40    # CLIP screenshot hold when SCREEN_TEXT_WORDS OCR tokens are also read.
+SCREEN_TEXT_WORDS = 30    # All-token OCR words paired with SCREEN_TEXT_HOLD.
 MID_OCR_WORDS = 18        # Generic OCR words (with MID_OCR_LINES) in the middle paper band.
 MID_OCR_LINES = 3         # Generic OCR lines (with MID_OCR_WORDS) in the middle paper band.
 MID_OCR_DIGIT_WORDS = 6   # All-token OCR words paired with a single structured digit group.
@@ -357,7 +359,9 @@ def probabilities(s, model):
                    .88 if paper_hit else 0,
                    .24*min(1, s.get('lines', 0)/12) + .23*min(1, s.get('words', 0)/60),
                    max(paper, id_score) if paper_hit else min(max(paper, id_score), HOLD_CUTOFF - .01))
-        screen_hit = screen >= SCREEN_HOLD or (bool(s.get('clock')) and screen >= SCREEN_CLOCK_HOLD)
+        screen_hit = (screen >= SCREEN_HOLD
+                      or (bool(s.get('clock')) and screen >= SCREEN_CLOCK_HOLD)
+                      or (screen >= SCREEN_TEXT_HOLD and s.get('words_all', 0) >= SCREEN_TEXT_WORDS))
         capture = max(floor,
                       .88 if screen_hit else 0,
                       .32 if s.get('clock') else 0,

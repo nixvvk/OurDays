@@ -200,6 +200,11 @@ def classify_reason(features, page, capture, verdict):
     clock_cut = getattr(document_scores, "SCREEN_CLOCK_HOLD", None)
     if "id_card" in features and clock_cut is not None and features.get("clock") and screen >= clock_cut:
         cap_trigs.append("clock+screen")
+    text_cut = getattr(document_scores, "SCREEN_TEXT_HOLD", None)
+    text_words = getattr(document_scores, "SCREEN_TEXT_WORDS", None)
+    if ("id_card" in features and text_cut is not None and text_words is not None
+            and screen >= text_cut and features.get("words_all", 0) >= text_words):
+        cap_trigs.append("screen+text")
 
     if verdict == "document":
         primary = page_trigs[0] if page_trigs else "page_other"
