@@ -19,6 +19,8 @@ from test_video_places import HOME
 
 class Sure(Comparing):
     def setUp(self):
+        # The tests take each step themselves. The album's own thread would take some of them first on a slow computer.
+        self.enterContext(patch.object(uploads.UploadStore, 'background', lambda store: None))
         super().setUp()
         self.allow(self.member)
         self.read_news()
@@ -715,8 +717,6 @@ class DryRun(Sure):
 
     def test_it_counts_and_writes_the_ids_and_changes_nothing(self):
         sure, asked, other = self.waits('v-1'), self.waits('v-2', sent={}), self.waits('v-3', faces=())
-        # Without its reader the album's own background thread does not place the sure video in between.
-        self.live.reader = None
         self.compare({self.ids(video)[0]: self.member for video in (sure, asked)})
         with closing(self.store.connect()) as db:
             before = list(db.iterdump())
