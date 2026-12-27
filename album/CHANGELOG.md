@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-27 — An answer in "Photos to decide" moves only its own photo
+
+- **Why.** An answer planned the whole album anew. When any other event would have come out differently, the page said "Other photos would move too", and no button worked.
+- **Now** an answer moves exactly the chosen photo in the events as they are stored. Other events cannot block it, and they stay as they are.
+- **A photo that cannot be placed** stays in the list, and the page names its day and the reason. The others go in.
+- **Undo** also works for a photo that an answer put into a home week.
+- **Not checked.** How long an answer takes in a very large album.
+
 ## 2026-12-27 — Any waiting picture can go to Old photos
 
 - **Why.** Old prints that somebody photographed again with a phone carry a wrong day: a guessed one, or the day of the second photograph. The button **Add to Old photos** was missing on many of them, so a whole group could not be moved at once, and the page asked for a capture date that nobody knows.

@@ -955,6 +955,10 @@ async function answerTrip(body,undo=false,again=false){
   toast(undo?'Вибір події скасовано.':body.choice==='later'?'Відкладено.':
    'Фото розподілено · '+result.changed+(result.skipped?' · Ще вирішити · '+result.skipped:''));
   await loadTripQueue(list.offset);
+  // The days of the photos that stayed, with the reason of each.
+  const left=new Map(),alert=box.querySelector('[role=alert]');
+  for(const p of result.problems||[])left.set(p.error,(left.get(p.error)||new Set()).add(p.date?fmt(p.date):'?'));
+  if(left.size&&alert)alert.textContent=[...left].map(([why,days])=>[...days].join(', ')+': '+Locale.error(why)).join(' ');
  }catch(err){
   if(version!==navigation||id!==tripLoading)return;
   if(err.status===409){
@@ -966,8 +970,7 @@ async function answerTrip(body,undo=false,again=false){
    }
    toast('Альбом змінився. Показано актуальний список.');
   }else{
-   status.textContent=err.body?.error?.startsWith('Other photos would move too')?
-    'Перемістяться й інші фото. Спочатку перегляньте зміни групування.':err.message;
+   status.textContent=err.message;
    status.scrollIntoView({block:'nearest'});
   }
  }finally{box.inert=false}
