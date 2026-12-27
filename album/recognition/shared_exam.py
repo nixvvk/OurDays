@@ -39,31 +39,38 @@ class Answers:
     confused: dict = field(default_factory=lambda: defaultdict(set))    # (group?, looks like a wrong label?, pair)
     alike: dict = field(default_factory=lambda: defaultdict(set))       # (person, who was named without them)
     asked: dict = field(default_factory=lambda: defaultdict(set))       # (group?, person) -> occasions with a clear answer
-    doubtful: set = field(default_factory=set)                          # photos to ask the family about
+    doubtful: dict = field(default_factory=dict)    # (photo, face) -> (name of the library, who it looks like): to ask the family
 
 
-def clear_groups(photos, faces, members):
+def clear_groups(photos, faces, members, refused=()):
     """{photo: names} where each face has exactly one name, so that a name from outside is wrong.
 
     A wrong name can still be the name of somebody else on the photo, and nobody would notice. So at least as many people
-    of the family have to be missing as there are others on the photo."""
+    of the family have to be missing as there are others on the photo. refused: (photo, person) where somebody said that
+    this is not the person, so the names no longer say who is there."""
     count = Counter(p for p, _ in faces)
     result = {}
     for p, photo in photos.items():
         names = set(photo['names'])
         if (2 <= len(names) == count[p] and names <= set(members) and not photo.get('suggested') and photo['year'] > 0
+                and not any((p, m) in refused for m in names)
                 and len(members)-len(names) >= len(names)-1 and all(faces[p, i]['strong'] for i in range(count[p]))):
             result[p] = names
     return result
 
 
-def ask(photos, faces, labels, members, limits, born):
+def ask(photos, faces, labels, members, limits, born, refused=()):
     """Every clear photo is a question once, answered from examples of other occasions only, as in library_exam.examine.
-    Takes the same input."""
+    Takes the same input, and `refused` as in clear_groups."""
+    alone = Counter(p for p, _ in faces)
     single = {p: m for (p, i), (m, source) in labels.items()
-              if source == 'single' and m in members and faces[p, i]['strong'] and photos[p]['year'] > 0}
+              if m in members and faces[p, i]['strong'] and photos[p]['year'] > 0
+              # A name of the library that somebody confirmed stays a question for the album, and is no longer in doubt.
+              and (source == 'single' or source == 'parent' and alone[p] == 1 and photos[p]['names'] == [m]
+                   and not photos[p].get('suggested'))}
+    confirmed = {key for key, (_, source) in labels.items() if source == 'parent'}
     known = sorted(set(single.values()))
-    groups = clear_groups(photos, faces, known)
+    groups = clear_groups(photos, faces, known, refused)
     codes = {m: n for n, m in enumerate(known, 1)}
     ids = {p: number('photo', p) for p in [*single, *groups]}
     split = evaluation.split([evaluation.Case(key, key, number('event', photos[p]['event']), 1, tuple(
@@ -110,14 +117,14 @@ def ask(photos, faces, labels, members, limits, born):
             names = {m for m in given if m}
             for m in truth:
                 result.asked[group, m].add(b)
-            for m, ranking in zip(given, rankings):
+            for i, (m, ranking) in enumerate(zip(given, rankings)):
                 if m and m not in truth:
                     missing = truth-names
-                    doubt = label(ranking, missing)
+                    doubt = len(missing) == 1 and (p, i) not in confirmed and label(ranking, missing)
                     result.named[group, m].add(b)
                     result.wrong[group, m].add(b)
                     if doubt:
-                        result.doubtful.add(p)
+                        result.doubtful[p, i] = (*missing, m)
                     if len(missing) == 1:
                         result.confused[group, doubt, frozenset((m, *missing))].add(b)
                     else:
@@ -166,5 +173,7 @@ def decide(answers, members, variant):
         others = sum(len(asked[o]) >= OWN for o in members if o != m)
         why = ('confused' if m in out else 'few' if len(sure_[m]) < variant.own else 'alone' if others < OTHERS else
                'passed' if shared['passed'] else 'shared')
-        result[m] = dict(checked=len(sure_[m]), wrong=len(wrong[m]), enough=why == 'passed', passed=why == 'passed', why=why)
+        mixed = sorted({o for pair in stopped if m in pair for o in pair} - {m})
+        result[m] = dict(checked=len(sure_[m]), wrong=len(wrong[m]), enough=why == 'passed', passed=why == 'passed', why=why,
+                         mixed=mixed)
     return result, shared

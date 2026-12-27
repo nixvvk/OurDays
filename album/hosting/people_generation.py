@@ -156,6 +156,7 @@ def build(db, database, readings, source, output, token):
         CREATE TABLE hint(query,ref,score,gap);
         CREATE TABLE proposal(face INTEGER PRIMARY KEY REFERENCES face(id) ON DELETE CASCADE,member,strength);
         CREATE TABLE sure(face INTEGER PRIMARY KEY REFERENCES face(id) ON DELETE CASCADE,member);
+        CREATE TABLE doubt(face INTEGER PRIMARY KEY REFERENCES face(id) ON DELETE CASCADE,member,other);
         CREATE TABLE summary(data);
         CREATE TABLE snapshot(version);
     """)
@@ -185,6 +186,7 @@ def build(db, database, readings, source, output, token):
     waiting = {p['photo'] for p in source.data['photos'] if p['event'].startswith('pending-')}
     pet_refs = {s['id'] for s in source.data['saved'] if 'pet' in s}
     links = {tuple(key):(ref,score) for key,ref,score in output.get('petLinks',())}
+    doubts = {(d['photo'],d['index']):(d['person'],d['other']) for d in output.get('doubts',())}
     edges = []
     seen = set()
     with closing(sqlite3.connect(readings.absolute().as_uri()+'?mode=ro',uri=True)) as inp:
@@ -215,6 +217,8 @@ def build(db, database, readings, source, output, token):
                             targets.get(key),row.get('person')))
                 if row.get('sure') and p in waiting and not row['saved']:
                     db.execute('INSERT INTO sure VALUES(?,?)',(ident,row['sure']))
+                if key in doubts:
+                    db.execute('INSERT INTO doubt VALUES(?,?,?)',(ident,*doubts[key]))
                 if key in links:
                     ref, score = links.pop(key)
                     if (ref not in pet_refs or row['saved'] or key in candidates

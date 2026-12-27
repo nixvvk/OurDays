@@ -175,7 +175,7 @@ class Album:
         with patch.object(library_exam, 'examine', examine):
             output = self.learn(self.input(**limits), 'all')
         results, shared = {TODAY: {m: s.get('exam') for m, s in output['people'].items()}}, {}
-        answers = shared_exam.ask(*seen[0])
+        answers = shared_exam.ask(*seen[0], {(s['photo'], m) for s in self.source.data['saved'] for m in s['is_not']})
         for variant in shared_exam.VARIANTS:
             results[variant.name], shared[variant.name] = shared_exam.decide(answers, sorted(self.born), variant)
         results[EVERYBODY] = {m: dict(checked=1, enough=True, passed=True) for m in self.born}

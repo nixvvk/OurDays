@@ -87,7 +87,7 @@ class SharedExamTests(unittest.TestCase):
         p = self.add('b', UNIT[0])
         self.assertEqual(self.result(B), dict(a='confused', b='confused', c='passed'))
         self.assertEqual(self.result(C), dict(a='passed', b='passed', c='passed'))
-        self.assertEqual((self.shared['checked'], self.shared['wrong'], self.answers.doubtful), (241, 1, {p}))
+        self.assertEqual((self.shared['checked'], self.shared['wrong'], self.answers.doubtful), (241, 1, {(p, 0): ('b', 'a')}))
         self.add('b', UNIT[0])
         self.assertEqual(self.result(C), dict(a='confused', b='confused', c='passed'))
 
@@ -99,7 +99,7 @@ class SharedExamTests(unittest.TestCase):
         self.add('c', UNIT[0])
         self.photos[str(len(self.photos)-1)].update(year=2011, month=MAY-9*12+3)
         self.assertEqual({m for m, why in self.result(C, born).items() if why == 'confused'}, {'a', 'c'})
-        self.assertEqual(self.answers.doubtful, set())
+        self.assertEqual(self.answers.doubtful, {})
 
     def test_two_people_who_look_alike_without_the_right_one_known(self):
         self.family(60, 0, 60)

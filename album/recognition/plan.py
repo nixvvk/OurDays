@@ -122,13 +122,17 @@ def plan(data, readings, dimensions=None, *, links=None):
     # A wider gap can support a review suggestion at a lower similarity.
     # This never relaxes the original gate for eligibility below.
     wide = Rule(*rule['wideReview'], limits.review) if version == 2 and 'wideReview' in rule else None
-    personal, agreement, exams = {}, {}, {}
+    personal, agreement, exams, doubtful = {}, {}, {}, {}
     if version == 2 and rule.get('calibrate'):
         from .calibration import calibrate
         from .library_exam import examine, near, sure
+        from .shared_exam import ask
         born = {p['id']: p['born'] for p in data['people'] if p.get('born') is not None}
         personal, agreement = calibrate(photos, faces, labels, known, limits)
         exams = examine(photos, faces, labels, known, limits, born)
+        doubtful = ask(photos, faces, labels, known, limits, born, {
+            (s['photo'], m) for s in data['saved'] for m in ([*photos[s['photo']]['names']] if s['nobody'] else s['is_not'])
+            if s['photo'] in photos}).doubtful
 
     def decision(key):
         ranked = ranks.get(key, [])
@@ -245,6 +249,8 @@ def plan(data, readings, dimensions=None, *, links=None):
                 names=[], groups=classification, people=summary)
     if version == 2:
         result['placements'] = placements
+        # A name of the library that looks like a mistake: one question for the family, no change by itself.
+        result['doubts'] = [dict(photo=p, index=i, person=m, other=o) for (p, i), (m, o) in sorted(doubtful.items()) if m in members]
         if any('pet' in s for s in data['saved']):
             result['petLinks'] = pet_links(unknown, faces, linked, data['saved'], photos)
     return result
