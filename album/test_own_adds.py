@@ -262,7 +262,7 @@ class OwnAdds(AdminBase):
         self.assertEqual((self.listed()['total'], self.back()[1]['sentBack']), (1, 1))
 
     def test_the_first_time_nothing_moves_before_an_administrator_has_read_it(self):
-        self.waiting(exams={'ben': exam(), 'leo': exam(checked=40, passed=False, enough=False)}, started=False)
+        self.waiting(exams={'ben': exam(), 'leo': exam(checked=40, passed=False)}, started=False)
         self.assertFalse(self.place())
         answer = self.listed()
         self.assertEqual((answer['news'], answer['started'], answer['total']), (['ben'], False, 0))
@@ -305,7 +305,7 @@ class OwnAdds(AdminBase):
         self.assertEqual(self.listed()['news'], [])
 
     def test_a_person_the_album_still_learns_is_marked_in_people(self):
-        self.waiting(exams={'ben': exam(), 'leo': exam(checked=40, passed=False, enough=False), 'mia': exam(checked=0, passed=False, enough=False)})
+        self.waiting(exams={'ben': exam(), 'leo': exam(checked=40, passed=False), 'mia': exam(checked=0, passed=False)})
         audits = {m['id']: m['audit'] for m in self.request('/api/admin/recognition/results')[1]['members']}
         self.assertEqual({m: (audits[m]['library'], audits[m]['learning']) for m in ('ben', 'leo', 'mia')},
                          dict(ben=('passed', True), leo=('none', True), mia=('none', False)))

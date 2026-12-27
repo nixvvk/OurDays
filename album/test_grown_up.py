@@ -202,7 +202,7 @@ class GrownUpApiTests(AdminBase):
             audits = dict(db.execute("SELECT member,total||':'||state FROM person_audit WHERE rule='library-1'"))
         self.assertGreater(rev_after, rev_before)
         self.assertNotEqual(proof_after, proof_empty)
-        self.assertEqual(audits['anna'], '0:insufficient')
+        self.assertEqual(audits['anna'], '200:insufficient')
         self.assertEqual(audits['mark'], '200:paused')
         self.assertEqual(audits['leo'], '200:off')
 
@@ -214,11 +214,11 @@ class GrownUpApiTests(AdminBase):
         self.assertIsNone(anna_entry['born'])
         self.assertEqual(anna_entry.get('adultSince'), 2009)
 
-        # face_audit.visible_assignments accepts 2009 photo and rejects 1985 photo before since.
+        # A name from the blind check: visible_assignments accepts the 2009 photo and rejects the one of 1985 before `since`.
         with closing(self.server.admin.store.connect()) as db:
-            db.execute("UPDATE person_audit SET state='passed',enabled=1 WHERE member='anna' AND rule='library-1'")
-            db.execute("INSERT INTO person_system VALUES(99,'p-after','anna','library-1',1,0)")
-            db.execute("INSERT INTO person_system VALUES(100,'p-before','anna','library-1',1,0)")
+            db.execute("INSERT INTO person_audit VALUES('anna','blind',1,1000,238,'passed',1)")
+            db.execute("INSERT INTO person_system VALUES(99,'p-after','anna','blind',1,0)")
+            db.execute("INSERT INTO person_system VALUES(100,'p-before','anna','blind',1,0)")
             events = [{'id': 'e1', 'photos': [{'id': 'p-after', 'date': '2009-06-01'}, {'id': 'p-before', 'date': '1985-06-01'}]}]
             self.assertEqual(face_audit.visible_assignments(db, events, []), [('p-after', 'anna')])
 

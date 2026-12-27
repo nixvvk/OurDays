@@ -78,7 +78,7 @@ const OwnAdds=(()=>{
   try{await api(url+'seen',{members:button.dataset.ownSeen.split(' ')});await news(navigation,asking)}
   catch(err){button.disabled=false;toast(err.message)}
  }
- /* Why somebody still waits, when the family is tested together (recognition/shared_exam.py). Not used before that exam is. */
+ /* Why somebody still waits: the family is tested together (recognition/shared_exam.py). */
  function reason(e,member){
   const count=(n,needed)=>` ${Number(n)} / ${Number(needed)}.`;
   if(e.why==='few')return 'Альбому потрібно ще більше фото цієї людини з різних подій. Події, у яких він її вже впізнав:'+count(e.checked,e.own);
@@ -111,19 +111,13 @@ const OwnAdds=(()=>{
    });
   }finally{for(const b of button.parentElement?.children||[])b.disabled=false}
  }
- /* How far the test on the names of the photo library is. The numbers are those of recognition/library_exam.py. */
+ /* How far the test on the names of the photo library is. An index from before this exam has no reason yet. */
  function exam(p){
   const e=p.library?.exam,state=p.library?.state,known=state==='passed'&&p.library.allowed;
-  if(!e||!e.checked&&!known||['paused','off'].includes(state))return '';
+  if(!e?.why||!e.checked&&!known||['paused','off'].includes(state))return '';
   const born=p.birthday===false?`<p>${'Для цієї людини не вказано день народження, тому альбом порівнює лише фото, зняті з різницею не більше року.'}</p><div class="task-links"><a href="#admin-members">${'Додати день народження в розділі «Родина»'}</a></div>`:'';
   if(known)return born;
-  if(e.why)return `<p>${reason(e,p.member)}</p>${born}`;
-  if(e.enough)return `<p>${'Альбом перевірив себе на іменах із вашої фототеки й зробив забагато помилок щодо цієї людини. Можливо, деякі з цих імен неправильні. Нові фото й далі чекають на вас.'}</p>${born}`;
-  return `<p>${'Альбом ще вчиться впізнавати цю людину за іменами з вашої фототеки. Для цього потрібні фото з багатьох різних подій, тож що більше фото, то краще.'}</p>
-   <ul class="muted">
-   <li>${'Події, у яких альбом упізнав цю людину'} · ${Number(e.checked)} (${'потрібно близько 150'})</li>
-   <li>${'Події з іншими людьми для порівняння'} · ${Number(e.others)} (${'потрібно близько 600'})</li>
-   <li>${'Інші люди, у яких таких подій щонайменше 20'} · ${Number(e.otherPeople)} (${'потрібно 3'})</li></ul>${born}`;
+  return `<p>${reason(e,p.member)}</p>${born}`;
  }
  /* Why videos wait, in the order in which a person can do something about it. The words are those of hosting/video_own.py. */
  const waits=[['named','Має ім’я, його можна додати одним натисканням'],['date','Немає певної дати'],['seen','Чекає, доки ви натиснете «Зрозуміло» в огляді'],['nobody','Нікого не впізнано певно'],

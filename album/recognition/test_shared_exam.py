@@ -1,4 +1,4 @@
-"""The proposals for a shared exam, with invented vectors only."""
+"""The shared exam and the rule of the right time, with invented vectors only."""
 import unittest
 try:
     import numpy as np
@@ -6,8 +6,9 @@ except ModuleNotFoundError:
     raise unittest.SkipTest('optional recognition dependencies')
 
 from .matcher import Gallery, Rule
-from .shared_exam import VARIANTS, ask, decide, sure_in_time, timely
-from .test_library_exam import MAY, UNIT, mix
+from .shared_exam import CHOSEN, VARIANTS, ask, decide, examine, sure_in_time, timely
+from .test_library_exam import MAY, UNIT, library, mix
+from . import library_exam
 
 LIMITS = Rule(.68, .10, .40)
 A, B, C, D = VARIANTS
@@ -47,6 +48,27 @@ class SharedExamTests(unittest.TestCase):
         self.setUp()
         self.family(160, 40, 15)
         self.assertEqual((self.result(C)['c'], self.result(D)['c']), ('passed', 'few'))
+
+    def test_the_album_uses_the_third_variant(self):
+        self.family(70, 50, 30, 9)
+        self.assertEqual(self.result(C), {m: r['why'] for m, r in examine(self.photos, self.faces, self.labels, sorted(self.members), LIMITS, {})[0].items()})
+        self.assertIs(CHOSEN, C)
+
+    def test_who_has_the_evidence_of_the_first_exam(self):
+        """`proven` says the same as library_exam.examine, on photos of one person each."""
+        alike = [(m, UNIT[i], 250) for i, m in enumerate('abc')] + [('d', mix(2, 3, .8), 250)]
+        swapped = library(*((m, UNIT[i], 250) for i, m in enumerate('abcd')))
+        for n in range(8):
+            swapped[1][str(n), 0] = dict(strong=True, vector=UNIT[1])
+        for data in (library(*((m, UNIT[i], 220) for i, m in enumerate('abcd')), ('few', UNIT[9], 100)), library(*alike), swapped,
+                     library(('a', UNIT[0], 620), ('b', UNIT[1], 310), ('c', UNIT[2], 310)),
+                     library(('a', UNIT[0], 620), ('b', UNIT[1], 300), ('c', UNIT[2], 300), ('d', UNIT[3], 19))):
+            photos, faces, labels, members = data
+            for p, (m, _) in labels.items():
+                photos[p[0]]['names'] = [m]
+            first = library_exam.examine(photos, faces, labels, members, LIMITS, {})
+            self.assertEqual({m: r['proven'] for m, r in examine(photos, faces, labels, members, LIMITS, {})[0].items()},
+                             {m: r['passed'] for m, r in first.items()})
 
     def test_wrong_names_cannot_show_without_other_people(self):
         self.family(200, 30)

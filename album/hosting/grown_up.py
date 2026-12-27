@@ -11,12 +11,12 @@ import re
 import sqlite3
 
 if __package__:
-    from . import library_names, tell_us
+    from . import tell_us
     from .database import now
     from .home_rules import primary_name
     from .shared_edits import person_key
 else:
-    import library_names, tell_us
+    import tell_us
     from database import now
     from home_rules import primary_name
     from shared_edits import person_key
@@ -330,11 +330,6 @@ def save(admin, payload):
                     if len(old_born) != 10:
                         dismissed_map[mid] = years.get(mid)
         if changed:
-            # Allow the re-run exam to record a newly passing result without waiting for 25% more photos.
-            db.executemany(
-                "UPDATE person_audit SET total=0 WHERE member=? AND rule=? AND state='insufficient'",
-                [(mid, library_names.RULE) for mid in changed],
-            )
             # Ensure people_generation advances even if triggers were created before person_grown_up existed.
             if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='people_generation'").fetchone():
                 db.execute('UPDATE people_generation SET revision=revision+1')

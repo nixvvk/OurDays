@@ -74,24 +74,21 @@ test('the overview says once whom the album has learned',async()=>{
  assert.ok(first.element.innerHTML.includes('Until then nothing moves'));assert.ok(!html.includes('Until then nothing moves')&&html.includes('now goes into the album by itself'));assert.ok(!first.element.innerHTML.includes('<a '));
  const late=page({answers:[list([],{news:['ben']})]});await late.Own.news(0);assert.equal(late.element.innerHTML,'');
 });
-const exam=(more={},state='none')=>({member:'ben',birthday:true,library:{state,allowed:state==='passed',exam:{checked:40,wrong:0,others:300,otherPeople:2,mistaken:0,enough:false,passed:false,...more}}});
-test('a family reads how much the test on library names still needs',()=>{
- const {Own}=page(),html=Own.exam(exam());
- for(const words of ['still learning','· 40 (about 150 needed)','· 300 (about 600 needed)','· 2 (3 needed)','more photos help'])assert.ok(html.includes(words),words);
- assert.ok(!html.includes('birthday'));assert.ok(!html.includes('mistakes'));
- const wrong=Own.exam(exam({checked:300,wrong:20,enough:true},'insufficient'));
- assert.ok(wrong.includes('too many mistakes')&&!wrong.includes('still learning'));
+const exam=(more={},state='none')=>({member:'ben',birthday:true,library:{state,allowed:state==='passed',exam:{checked:7,wrong:0,why:'few',own:10,family:96,familyNeeds:149,passed:false,...more}}});
+test('nothing is said about a person without photos, with a switch that is off, or from an index of the first exam',()=>{
+ const {Own}=page();
+ assert.ok(!Own.exam(exam()).includes('birthday'));assert.equal(Own.exam(exam({why:undefined})),'');
  assert.equal(Own.exam({library:null}),'');assert.equal(Own.exam(exam({checked:0})),'');
  for(const state of ['paused','off'])assert.equal(Own.exam(exam({},state)),'');
 });
 test('a missing birthday is explained, also after the test is passed',()=>{
- const {Own}=page(),passed=exam({checked:200,enough:true,passed:true},'passed');
+ const {Own}=page(),passed=exam({checked:200,why:'passed',passed:true},'passed');
  assert.equal(Own.exam(passed),'');
  for(const p of [passed,exam()]){const html=Own.exam({...p,birthday:false});assert.ok(html.includes('No birthday is saved')&&html.includes('href="#admin-members"'))}
  assert.equal(Own.exam({...passed,birthday:undefined}),'');
 });
 test('a family that is tested together reads why somebody still waits',()=>{
- const {Own}=page(),said=(why,more={})=>Own.exam(exam({why,own:10,family:96,familyNeeds:149,...more}));
+ const {Own}=page(),said=(why,more={})=>Own.exam(exam({why,...more}));
  assert.ok(said('few',{checked:7}).includes('needs more photos of this person')&&said('few',{checked:7}).includes(' 7 / 10.'));
  assert.ok(said('shared').includes('more photos of the whole family')&&said('shared').includes(' 96 / 149.'));
  assert.ok(said('confused',{mixed:['leo','anna']}).includes('asking you about them: Ben, Leo, Anna.'));assert.ok(said('confused').includes('keeps asking you.'));

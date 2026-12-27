@@ -78,7 +78,7 @@ const OwnAdds=(()=>{
   try{await api(url+'seen',{members:button.dataset.ownSeen.split(' ')});await news(navigation,asking)}
   catch(err){button.disabled=false;toast(err.message)}
  }
- /* Why somebody still waits, when the family is tested together (recognition/shared_exam.py). Not used before that exam is. */
+ /* Why somebody still waits: the family is tested together (recognition/shared_exam.py). */
  function reason(e,member){
   const count=(n,needed)=>` ${Number(n)} / ${Number(needed)}.`;
   if(e.why==='few')return 'The album still needs more photos of this person, from different events. Events in which it recognised them so far:'+count(e.checked,e.own);
@@ -111,19 +111,13 @@ const OwnAdds=(()=>{
    });
   }finally{for(const b of button.parentElement?.children||[])b.disabled=false}
  }
- /* How far the test on the names of the photo library is. The numbers are those of recognition/library_exam.py. */
+ /* How far the test on the names of the photo library is. An index from before this exam has no reason yet. */
  function exam(p){
   const e=p.library?.exam,state=p.library?.state,known=state==='passed'&&p.library.allowed;
-  if(!e||!e.checked&&!known||['paused','off'].includes(state))return '';
+  if(!e?.why||!e.checked&&!known||['paused','off'].includes(state))return '';
   const born=p.birthday===false?`<p>${'No birthday is saved for this person, so the album only compares photos taken within one year of each other.'}</p><div class="task-links"><a href="#admin-members">${'Add the birthday in Family'}</a></div>`:'';
   if(known)return born;
-  if(e.why)return `<p>${reason(e,p.member)}</p>${born}`;
-  if(e.enough)return `<p>${'The album tested itself on the names in your photo library and made too many mistakes with this person. Some of those names may be wrong. New photos keep waiting for you.'}</p>${born}`;
-  return `<p>${'The album is still learning this person from the names in your photo library. That needs photos from many different events, so more photos help.'}</p>
-   <ul class="muted">
-   <li>${'Events in which the album recognised this person'} · ${Number(e.checked)} (${'about 150 needed'})</li>
-   <li>${'Events with other people to compare'} · ${Number(e.others)} (${'about 600 needed'})</li>
-   <li>${'Other people with at least 20 such events'} · ${Number(e.otherPeople)} (${'3 needed'})</li></ul>${born}`;
+  return `<p>${reason(e,p.member)}</p>${born}`;
  }
  /* Why videos wait, in the order in which a person can do something about it. The words are those of hosting/video_own.py. */
  const waits=[['named','Has a name, and one click adds it'],['date','No date that is sure'],['seen','Waits until you press “Got it” in the overview'],['nobody','Nobody is surely recognised'],

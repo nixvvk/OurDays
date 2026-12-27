@@ -1,13 +1,11 @@
 """Measure how well an album knows faces, compared with the names of the photo library. Prints only shares and counts.
 
-    album/.venv/bin/python -B scripts/measure-names.py FOLDER [--web FOLDER] [--quick] [--right-time]
+    album/.venv/bin/python -B scripts/measure-names.py FOLDER [--web FOLDER] [--quick]
 
 FOLDER is a copy of an album: `album.sqlite3`, the face readings beside it (`album.sqlite3.readings-v2.sqlite3`) and `web/`.
 The pictures are not needed. The names of a fifth of the photos are hidden, the album's own code learns from the rest and
 names the hidden faces, and that five times, so that each photo is asked once. Days, events, series and copies stay
 together: no near-twin of a hidden face is among the known ones.
-
---right-time measures one more proposal: the three examples that decide on a sure name are picked only from the right time.
 
 Nothing in FOLDER is changed. The work happens in a temporary folder inside it that is removed at the end. Names, photo
 ids and file names are never printed, also not in an error."""
@@ -29,33 +27,28 @@ from unittest.mock import patch
 ALBUM = Path(__file__).resolve().parents[1] / 'album'
 sys.path.insert(0, str(ALBUM))
 
-from hosting import face_audit, library_names, own_adds, people_generation, people_input, shared_edits
+from hosting import library_names, own_adds, people_generation, people_input, shared_edits
 from hosting.shared_edits import Admin, Store
 from hosting.uploads import UploadStore
 from recognition import evaluation, incremental, library_exam, shared_exam
 from recognition.calibration import number
-from recognition.library_exam import EACH, OTHERS, PEOPLE, WRONG, needed, within
+from recognition.library_exam import WRONG, needed
 from recognition.plan import execute
 from recognition.read import VERSION
 
 ROUNDS = 5
-TODAY, EVERYBODY = 'today', 'as if everybody had passed'
-BEST = shared_exam.VARIANTS[2].name     # the one that the table of other limits shows beside today's
-library_exam_today = library_exam.examine
-# Why a photo with a sure name does not go in, in the order in which the album asks. The first four stand in
-# recognition.plan, the others in library_names.choose.
-FACE, SCORE, DATE, YEAR, GROWN, FEW, KEPT, LOW = (
+FIRST, EVERYBODY = 'the first exam', 'as if everybody had passed'
+CHOSEN = shared_exam.CHOSEN.name     # the exam that the album uses
+# Why a photo with a sure name does not go in, in the order in which the album asks. All but the last three stand in
+# recognition.plan, those in library_names.choose.
+FACE, SCORE, DATE, FEW, KEPT, LOW = (
     'the face is not clear enough for a name by itself', 'sure enough for a suggestion, below the limit for a name by itself',
-    'the photo has no certain date', 'no birthday, and one of the three best examples is over a year away or undated',
-    'a child, and one of the three best examples is from another age or undated',
-    'fewer than three occasions of this person from the right time',
+    'the photo has no certain date', 'fewer than three occasions of this person from the right time',
     'the same, but the library has them and the album compares with 64 examples of a person',
     'not sure enough with the examples from the right time')
-DECIDED, UNBORN, ALONE_YEAR, ALONE_CHILD, EXAM = (
-    'a decision or an open question about the photo', 'before the birth of somebody on it',
-    'no birthday, and no photo of them alone from that year', 'a child, and no photo of them alone within two years',
-    'the person has not passed the exam')
-REASONS = (FACE, SCORE, DATE, YEAR, GROWN, FEW, KEPT, LOW, DECIDED, UNBORN, ALONE_YEAR, ALONE_CHILD, EXAM)
+DECIDED, UNBORN, EXAM = ('a decision or an open question about the photo', 'before the birth of somebody on it',
+                         'the person has not passed the exam')
+REASONS = (FACE, SCORE, DATE, FEW, KEPT, LOW, DECIDED, UNBORN, EXAM)
 STEP = dict(score=.02, margin=.02)
 AGES = ((3, '0 to 2 years'), (6, '3 to 5 years'), (12, '6 to 11 years'), (16, '12 to 15 years'), (999, '16 and older'))
 GAPS = ((8, 'up to a week'), (31, 'up to a month'), (183, 'up to half a year'), (366, 'up to a year'),
@@ -100,8 +93,9 @@ def open_album(web, db):
 
 
 class Ranking(list):
-    """The people who come into question for one face, with what the rule of the right time needs."""
-    best = enough = None
+    """The people who come into question for one face. enough(): the library has three occasions of the first one from the
+    right time, also when they are not among the examples that the album compares with."""
+    enough = None
 
 
 class Album:
@@ -116,7 +110,7 @@ class Album:
             stamps = dict(db.execute('SELECT photo,stamp FROM readings WHERE model=?', (VERSION,)))
             self.strong = {p: [face['strong'] for face in json.loads(raw)] for p, raw in
                            db.execute('SELECT photo,faces FROM readings WHERE model=?', (VERSION,))}
-        self.unread, self.right_time = 0, False
+        self.unread = 0
 
         def file_of(photo, size):
             if photo['id'] not in stamps:
@@ -130,7 +124,7 @@ class Album:
         data = self.source.data
         self.photos = {p['photo']: p for p in data['photos']}
         self.rule = data['rule']
-        self.born = {p['id']: p['born'] for p in data['people']}
+        self.born = {p['id']: f"adult:{p['adultSince']}" if p['born'] is None and 'adultSince' in p else p['born'] for p in data['people']}
         self.truth = {p: set(photo['names']) for p, photo in self.photos.items()
                       if photo['names'] and not photo.get('suggested')}
         self.unjudged = sum(photo['named'] and not photo['names'] for photo in self.photos.values())
@@ -151,8 +145,13 @@ class Album:
 
     def child(self, photo, name):
         """Under 16 on this photo, as far as the birthday and the date are known."""
+        months = self.age(photo, name)
+        return months is not None and months < library_exam.ADULT
+
+    def age(self, photo, name):
+        """In months, or None when the birthday or the date is unknown, or when the family only said "grown-up"."""
         taken, born = self.photos[photo].get('month'), self.born[name]
-        return bool(taken) and born is not None and taken-born < library_exam.ADULT
+        return taken-born if taken and isinstance(born, int) else None
 
     def who(self, photo, names):
         return [ALL, *([CHILD] if any(self.child(photo, m) for m in names) else []),
@@ -186,20 +185,19 @@ class Album:
         return replace(self.source, data=data, files={p['photo']: self.source.files[p['photo']] for p in photos})
 
     def exams(self, **limits):
-        """The album with all names: its exam of today, and the proposals of shared_exam on exactly the same input."""
-        seen = []
+        """The exam of the album with all names, and the other variants and the first exam on exactly the same input."""
+        seen, real = [], shared_exam.examine
 
         def examine(*given):
             seen.append(given)
-            return library_exam_today(*given)
-        with patch.object(library_exam, 'examine', examine):
-            output = self.learn(self.input(**limits), 'all')
-        results, shared = {TODAY: {m: s.get('exam') for m, s in output['people'].items()}}, {}
-        answers = shared_exam.ask(*seen[0], {(s['photo'], m) for s in self.source.data['saved'] for m in s['is_not']},
-                                  right_time=self.right_time)
+            return real(*given)
+        with patch.object(shared_exam, 'examine', examine):
+            self.learn(self.input(**limits), 'all')
+        answers, shared = shared_exam.ask(*seen[0]), {}
+        results = {FIRST: library_exam.examine(*seen[0][:6])}
         for variant in shared_exam.VARIANTS:
             results[variant.name], shared[variant.name] = shared_exam.decide(answers, sorted(self.born), variant)
-        results[EVERYBODY] = {m: dict(checked=1, enough=True, passed=True) for m in self.born}
+        results[EVERYBODY] = {m: dict(checked=1, passed=True) for m in self.born}
         return SimpleNamespace(results=results, shared=shared, doubtful=len(answers.doubtful))
 
     def learn(self, source, cache):
@@ -212,19 +210,12 @@ class Album:
     def learn_with_reasons(self, source, cache):
         """learn, and for each face with a sure suggestion why the planner does not let the album name it by itself, or None.
 
-        The planner asks library_exam.sure about each face that is clear and certain enough. Its answers are only noted."""
-        asked, sure, examine, rank = [], library_exam.sure, library_exam.examine, incremental.Links.rank
+        The planner asks shared_exam.sure_in_time about each face that is clear and certain enough. Its answers are only noted."""
+        asked, sure, rank = [], shared_exam.sure_in_time, incremental.Links.rank
 
         def ranks(links, queries, selected, examples, faces, photos, events, code):
-            """The rankings as they are. Each can also say what the examples from the right time say about its first person."""
             who = {n: m for m, n in code.items()}
-            compared, whole = defaultdict(list), defaultdict(list)
-
-            def example(key):
-                photo = photos[key[0]]
-                return dict(vector=faces[key]['vector'], year=photo['year'], month=photo.get('month', 0), block=events[photo['event']])
-            for key in selected:
-                compared[examples[key]].append(example(key))
+            whole = defaultdict(list)
             for key, m in examples.items():
                 whole[m].append((photos[key[0]].get('month', 0), events[photos[key[0]]['event']]))
 
@@ -232,51 +223,32 @@ class Album:
                 result = Ranking(items)
                 if result:
                     m, taken = who[result[0].member], photos[key[0]].get('month', 0)
-                    result.best = lambda: shared_exam.timely(result, self.born[m], taken, example(key), compared[m])
                     result.enough = lambda: len({b for month, b in whole[m] if b != events[photos[key[0]]['event']]
                                                  and library_exam.near(self.born[m], taken, [month])}) >= 3
                 return result
             found = rank(links, queries, selected, examples, faces, photos, events, code)
             return {key: bind(key, items) for key, items in found.items()}
 
-        def in_time(ranking, limits):
+        def watch(ranking, limits, best):
+            if not isinstance(ranking, Ranking):    # a question of the exam
+                return sure(ranking, limits, best)
             seen = []
 
-            def best():
-                seen.append(ranking.best())
-                return seen[-1]
-            given = shared_exam.sure_in_time(ranking, limits, best)
-            asked.append(None if given else SCORE if not seen else LOW if seen[0] else KEPT if ranking.enough() else FEW)
-            return given
-
-        def watch(ranking, limits, fits):
-            if self.right_time and isinstance(ranking, Ranking):    # the exam of today asks with plain lists
-                return in_time(ranking, limits)
-            seen = []
-
-            def remember(member, used):
-                seen.append(fits(member, used))
+            def remember():
+                seen.append(best())
                 return seen[-1]
             given = sure(ranking, limits, remember)
-            asked.append(None if given else 'age' if seen == [False] else SCORE)
+            asked.append(None if given else SCORE if not seen else LOW if seen[0] else KEPT if ranking.enough() else FEW)
             return given
-
-        def exam(*given):
-            result = examine(*given)
-            asked.clear()       # the exam asks the same function about its own questions
-            return result
-        with patch.object(library_exam, 'sure', watch), patch.object(library_exam, 'examine', exam), \
-                patch.object(incremental.Links, 'rank', ranks):
+        with patch.object(shared_exam, 'sure_in_time', watch), patch.object(incremental.Links, 'rank', ranks):
             output = self.learn(source, cache)
         answers, why = iter(asked), {}
         for row in output['faces']:
             said, p = row['suggestion'], row['photo']
             reason = next(answers) if row['eligible'] else SCORE if self.strong[p][row['index']] else FACE
             if said and said['strength'] == 'sure':
-                if reason in ('age', FEW, KEPT) and not self.photos[p].get('month'):
+                if reason in (FEW, KEPT) and not self.photos[p].get('month'):
                     reason = DATE
-                elif reason == 'age':
-                    reason = YEAR if self.born[said['person']] is None else GROWN
                 why.setdefault(p, []).append(reason)
         if next(answers, self) is not self:
             raise Stop('The planner asked about other faces than it returned')
@@ -288,8 +260,6 @@ class Album:
         for p in hidden & self.truth.keys():
             event, photo, _ = self.index[p]
             waiting[p] = event, {k: photo[k] for k in ('id', 'date', 'dateFrom') if k in photo}
-        rest = SimpleNamespace(site_settings=self.admin.store.site_settings, events=lambda: [
-            {**e, 'photos': [p for p in e.get('photos', ()) if p['id'] not in hidden]} for e in self.events])
         path, added = self.work / 'index.sqlite3', {}
         with closing(sqlite3.connect(path)) as index:
             people_generation.build(index, self.db, self.readings, source, output, secrets.token_hex(16))
@@ -306,23 +276,16 @@ class Album:
                         db.execute('INSERT OR REPLACE INTO settings VALUES(?,?,?)', (own_adds.ANNOUNCED, '[]', ''))
                         for member, result in exam.items():
                             library_names.record(db, member, rules, result)
-                        return library_names.choose(db, index, waiting, rest, self.source.birthdays, rules, len(waiting))
+                        return library_names.choose(db, index, waiting, self.source.birthdays, rules, len(waiting))
                     finally:
                         db.rollback()
             for name, exam in results.items():
                 added[name] = {p: {m for _, m in names} for p, (_, names) in choose(exam).items()}
-            # Without the last rule, and then without the last two: whatever goes in now was held by the rule left out.
-            everybody = added[EVERYBODY]
-            with patch.object(face_audit, 'eligible_age', lambda *_: True):
-                young = {p: names for p, (_, names) in choose(results[EVERYBODY]).items() if p not in everybody}
-                with patch.object(shared_edits, 'before_birth', lambda *_: ()):
-                    unborn = choose(results[EVERYBODY]).keys() - everybody.keys() - young.keys()
+            # Without the last rule: whatever goes in now was held by it.
+            with patch.object(shared_edits, 'before_birth', lambda *_: ()):
+                unborn = choose(results[EVERYBODY]).keys() - added[EVERYBODY].keys()
         path.unlink()
         self.held = dict.fromkeys(unborn, UNBORN)
-        for p, names in young.items():
-            item = waiting[p][1]
-            self.held[p] = (DATE if not item.get('date') or item.get('dateFrom') in library_names.GUESSED else
-                            ALONE_YEAR if any(not self.source.birthdays.get(m) for _, m in names) else ALONE_CHILD)
         return added
 
     def reasons(self, why, hidden, added):
@@ -375,8 +338,8 @@ class Counts:
                 name = next(iter(truth))
                 result = outcome(faces, name)
                 self.unclear += result == 'none' and not faces[0]['usable']
-                taken, born = album.photos[p].get('month'), album.born[name]
-                age = (taken-born)//12 if taken and born is not None else None
+                months = album.age(p, name)
+                age = None if months is None else months//12
                 gap = min((abs((day-other).days) for other in known[name]), default=None) if day else None
                 given = faces[0].get('sure')
                 for who in album.who(p, {name, given} - {None}):
@@ -413,27 +376,15 @@ def table(head, rows):
         print('  ' + '  '.join(str(v).ljust(w) if not i else str(v).rjust(w) for i, (v, w) in enumerate(zip(row, widths))).rstrip())
 
 
-def missing(exam):
-    """Which numbers of an exam are not reached yet."""
-    result = []
-    for count, wrong, limit, what in ((exam['checked'], exam['wrong'], WRONG, 'occasions with a sure name'),
-                                      (exam['others'], exam['mistaken'], OTHERS, 'occasions of other people')):
-        if not within(count, wrong, limit):
-            result.append(f'{what}: {count} with {wrong} wrong, needs {needed(wrong, limit)}')
-    if exam['otherPeople'] < PEOPLE:
-        result.append(f"other people with {EACH} occasions: {exam['otherPeople']}, needs {PEOPLE}")
-    return result
-
-
 def person(result):
     """Why somebody has not passed one of the proposals, in a few words."""
     return {'passed': 'passed', 'confused': 'confused with somebody', 'alone': 'too few other people',
             'few': f"only {result['checked']} of their own", 'shared': 'waits for the shared evidence'}[result['why']]
 
 
-def numbered(today):
+def numbered(exam):
     """[(number, person)] in the order in which the report lists them."""
-    return list(enumerate(sorted((m for m in today if today[m]), key=lambda m: (-today[m]['checked'], -today[m]['others'])), 1))
+    return list(enumerate(sorted(exam, key=lambda m: (-exam[m]['checked'], m)), 1))
 
 
 def report(album, counts):
@@ -459,7 +410,7 @@ def report(album, counts):
           [[names, *(share(c.group[k], names) for k in ('right', 'asked', 'none'))]])
     print(f"  Given, but not among the names of the library: {c.group['other']}. "
           'Some of them can be right: a library does not name everybody.')
-    print('\n3. The exam of today and the proposals, and what goes into the album by itself')
+    print('\n3. The exam, and what goes into the album by itself. The album uses C')
     rows = []
     for name, exam in c.exams.results.items():
         a, shared = c.added[name], c.exams.shared.get(name)
@@ -471,50 +422,20 @@ def report(album, counts):
            'with a name not in the library'], rows)
     print(f'  Photos where the library itself may have the wrong name, to ask the family about: {c.exams.doubtful}')
     print('\n   Photos with a sure name that do not go in, by the first reason')
-    shown = [TODAY, BEST, EVERYBODY]
+    shown = [FIRST, CHOSEN, EVERYBODY]
     table(['', *shown], [[reason, *(c.held[name][reason] for name in shown)] for reason in REASONS]
           + [['together', *(sum(c.held[name].values()) for name in shown)]])
     print('  A rule of the import, such as "at least two people", is not part of this measurement.')
     print('\n4. Each person')
-    today = c.exams.results[TODAY]
-    for n, m in numbered(today):
-        exam = today[m]
-        print(f'  Person {n}, today: ' + ('passed' if exam['passed'] else 'no clear face with this name alone' if not exam['others'] else
-                                          'not passed. ' + '; '.join(missing(exam))))
-        if exam['others']:
-            print('    ' + '. '.join(f'{v.name[0]}: {person(c.exams.results[v.name][m])}'
-                                     for v in shared_exam.VARIANTS))
-
-
-def compare(old, new):
-    """The rule of the right time beside the rule of today, on the same photos."""
-    print('\n6. Examples only from the right time, beside the rule of today')
-    print('   A name by itself, before the exam, on photos with one face and one name')
-    both = (('today', old), ('right time', new))
-    groups = [who for who in (ALL, CHILD, BORN) if any(c.sure[who]['faces'] or c.inside[EVERYBODY, who]['photos'] for _, c in both)]
-    table(['', '', 'faces', 'right', 'wrong', 'both of them children'],
-          [[who, rule, c.sure[who]['faces'], *(share(c.sure[who][k], c.sure[who]['faces']) for k in ('right', 'wrong')),
-            c.sure[who]['children']] for who in groups for rule, c in both])
-    for name in (BEST, EVERYBODY):
-        print('\n   What goes in, ' + (f'with exam {name}' if name == BEST else name))
-        rows = []
-        for who in groups:
-            for rule, c in both:
-                a, passed = c.inside[name, who], sum(bool(e['passed']) for e in c.exams.results[name].values())
-                rows.append([who, rule, passed if name == BEST and who == ALL else '', a['photos'], a['one'], share(a['wrongOne'], a['one']),
-                             a['photos']-a['one'], share(a['otherGroup'], a['photos']-a['one'])])
-        table(['', '', 'people passed', 'photos', 'one face', 'of these wrong', 'groups', 'with a name not in the library'], rows)
-    shared = new.exams.shared[BEST]
-    print(f"  Shared occasions of exam C with this rule: {shared['checked']}, {shared['wrong']} wrong, "
-          f"needs {needed(shared['wrong'], WRONG)}. Confused pairs: {shared['pairs']}")
-    today = old.exams.results[TODAY]
-    for n, m in numbered(today):
-        if today[m]['others']:
-            print(f'  Person {n} with exam C: {person(old.exams.results[BEST][m])}. '
-                  f'With the right time: {person(new.exams.results[BEST][m])}')
-    print('\n   Photos with a sure name that do not go in with this rule, by the first reason')
-    shown = [BEST, EVERYBODY]
-    table(['', *shown], [[reason, *(new.held[name][reason] for name in shown)] for reason in REASONS if new.held[EVERYBODY][reason] or new.held[BEST][reason]])
+    first, now = c.exams.results[FIRST], c.exams.results[CHOSEN]
+    for n, m in numbered(now):
+        print(f"  Person {n}: {person(now[m])}. Occasions with a sure name: {now[m]['checked']}, {now[m]['wrong']} wrong. "
+              f"The first exam: {'passed' if first[m]['passed'] else 'not passed'}")
+        print('    ' + '. '.join(f'{v.name[0]}: {person(c.exams.results[v.name][m])}' for v in shared_exam.VARIANTS))
+    print('\n   Children, and people without a birthday')
+    rows = [[who, c.sure[who]['faces'], *(share(c.sure[who][k], c.sure[who]['faces']) for k in ('right', 'wrong')), c.sure[who]['children'],
+             *(c.inside[CHOSEN, who][k] for k in ('photos', 'wrongOne', 'otherGroup'))] for who in (ALL, CHILD, BORN) if c.sure[who]['faces']]
+    table(['', 'single faces', 'sure and right', 'sure and wrong', 'both of them children', 'photos go in', 'one face wrong', 'group not in library'], rows)
 
 
 def limits(album):
@@ -523,7 +444,7 @@ def limits(album):
                     for s, m in ((-1, 0), (1, 0), (0, -1), (0, 1)))]
 
 
-def measure(folder, web, quick=False, right_time=False):
+def measure(folder, web, quick=False):
     with tempfile.TemporaryDirectory(prefix='.measure-', dir=folder) as work:
         album = Album(folder, web, Path(work))
         if not album.truth:
@@ -558,16 +479,10 @@ def measure(folder, web, quick=False, right_time=False):
             for (score, margin), c in steps.items():
                 one, row = sum(c.one.values()), [f'{score:.2f} / {margin:.2f}']
                 row += [share(c.one['right'], one), share(c.one['wrong'], one)]
-                for name in (TODAY, BEST):
-                    a = c.added[name]
-                    row += [sum(bool(e and e['passed']) for e in c.exams.results[name].values()), a['photos'], a['wrongOne'], a['otherGroup']]
+                a = c.added[CHOSEN]
+                row += [sum(bool(e['passed']) for e in c.exams.results[CHOSEN].values()), a['photos'], a['wrongOne'], a['otherGroup']]
                 rows.append(row)
-            table(['limit / margin', 'right', 'wrong', *(f'{name[:5].rstrip()}{text}' for name in ('today', 'C') for text in (
-                ': passed', ': go in', ': one face wrong', ': group not in library'))], rows)
-        if right_time:
-            album.right_time = True
-            steps['right time'] = once(*base)
-            compare(steps[base], steps['right time'])
+            table(['limit / margin', 'right', 'wrong', 'passed', 'go in', 'one face wrong', 'group not in library'], rows)
         return steps
 
 
@@ -576,11 +491,10 @@ def main():
     parser.add_argument('folder', type=Path, help='a copy of the album folder')
     parser.add_argument('--web', type=Path, help='the web folder, when it is not inside FOLDER')
     parser.add_argument('--quick', action='store_true', help='without the table of other limits')
-    parser.add_argument('--right-time', action='store_true', help='also with examples only from the right time')
     args = parser.parse_args()
     start = time.monotonic()
     try:
-        measure(args.folder, args.web or args.folder / 'web', args.quick, args.right_time)
+        measure(args.folder, args.web or args.folder / 'web', args.quick)
     except Stop as error:
         return str(error)
     except Exception as error:

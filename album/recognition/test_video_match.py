@@ -151,6 +151,14 @@ class Sure(unittest.TestCase):
         self.assertEqual(self.sure(LIA, born=since, month=MONTH + 36), 'lia', 'the family called her grown-up')
         self.assertIsNone(self.sure(LIA, born=since, month=MONTH - 36), 'before the photos that the answer was about')
 
+    def test_the_three_best_examples_come_from_the_right_time(self):
+        old = [(f'old-{n}', 'lia', LIA, MONTH - 40) for n in range(5)]
+        near = [(f'event-{n}', 'lia', unit(1, .3), MONTH) for n in range(3)]
+        self.assertIsNone(self.sure(LIA, clear(*old), {}))
+        self.assertIsNone(self.sure(LIA, clear(*old, *near[:2]), {}), 'two are not enough')
+        self.assertEqual(self.sure(LIA, clear(*old, *near), {}), 'lia')
+        self.assertIsNone(self.sure(LIA, clear(*old, *near), {}, named=[('v2', 'kit', unit(1, .5))]), 'the old ones do not help against Kit')
+
     def doubt(self, vector, count=10, strong=True, away=('mum',)):
         return own(clear(('v1', None, vector), strong=strong), album(count, ('lia', LIA), ('mum', MUM)), self.ADULTS, away)[1]
 

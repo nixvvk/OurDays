@@ -1,17 +1,14 @@
-"""Automatic names earned by the exam on the photo library's own names (recognition/library_exam.py).
+"""Automatic names earned by the exam on the photo library's own names (recognition/shared_exam.py).
 
 One row of person_audit per person, with a rule of its own that stays the same when the index is built again:
-total    occasions with a name in the last exam that counted (0: no exam yet)
+total    occasions with a sure name of this person in the last exam (0: no exam yet)
 planned  1 while that exam allows new names
 state    passed: the names are shown · insufficient: not passed yet · paused: a name was wrong · off: switched off
 enabled  1 only together with 'passed'
 Names go to photos that wait in Sort imports, never to photos that are in the album already."""
-from datetime import datetime
-import json
 import time
 
 RULE = 'library-1'
-AGAIN = 1.25    # an exam repeated on nearly the same photos would only be another draw
 GUESSED = ('estimated', 'unknown', 'event')
 
 
@@ -21,17 +18,19 @@ def row(db, member):
 
 
 def record(db, member, rules, result):
-    """Take the exam of a new index into account. Only `start` gives a stopped person the names back."""
+    """Take the exam of a new index into account. Only `start` gives a stopped person the names back.
+
+    Every new index asks again and only its own answer counts. So a repeated exam is no second chance that stays: a family
+    whose names are wrong too often loses the names with the next index (docs/parts/recognition.md)."""
     if not isinstance(result, dict):
         return
     old = row(db, member)
-    passed = result.get('enough') is True and result['passed'] is True
+    # Whoever may have names already keeps them while their own evidence is enough, whatever the family's shared one says.
+    passed = result['passed'] is True or bool(old and old['allowed']) and result.get('proven') is True
     if old and old['allowed'] and not passed:
         # A failure counts at once, also when corrected names leave too few occasions. Names on photos stay.
-        db.execute('UPDATE person_audit SET total=?,planned=0 WHERE member=? AND rule=?',
-                   (max(old['checked'], result['checked']), member, RULE))
-        return
-    if not result.get('enough') or old and result['checked'] < old['checked']*AGAIN:
+        db.execute('UPDATE person_audit SET total=?,planned=0 WHERE member=? AND rule=?', (result['checked'], member, RULE))
+    if not passed:
         return
     if old is None:
         # Decisions that an administrator made about the blind check before this exam existed.
@@ -41,15 +40,12 @@ def record(db, member, rules, result):
                              AND rule NOT LIKE 'previous:%'""", (member,)).fetchone()
         # A new index also ends the permission of a passed check. That looks like "off", so it is taken as off.
         state = ('paused' if refused or any(s == 'paused' for s, _ in states) else
-                 'off' if ('passed', 0) in states and ('passed', 1) not in states else
-                 'passed' if passed else 'insufficient')
-    elif old['state'] == 'insufficient' and passed:
-        state = 'passed'
+                 'off' if ('passed', 0) in states and ('passed', 1) not in states else 'passed')
     else:
         # A person who fails later keeps the names on photos: only `planned` ends. Stopped stays stopped.
-        state = old['state']
-    db.execute('INSERT OR REPLACE INTO person_audit VALUES(?,?,?,?,?,?,?)',
-               (member, RULE, time.time(), result['checked'], int(passed), state, int(state == 'passed')))
+        state = 'passed' if old['state'] == 'insufficient' else old['state']
+    db.execute('INSERT OR REPLACE INTO person_audit VALUES(?,?,?,?,1,?,?)',
+               (member, RULE, time.time(), result['checked'], state, int(state == 'passed')))
 
 
 def stop(db, member, state):
@@ -80,71 +76,20 @@ def allowed(db):
             AND enabled=1 AND planned=1""", (RULE,))}
 
 
-def label_years(db, events, settings, births):
-    """{member: years} with a dated photo on which the library named this person alone."""
-    try:
-        from .held_names import marked
-        from .home_rules import primary_name
-        from .shared_edits import person_key
-    except ImportError:
-        from held_names import marked
-        from home_rules import primary_name
-        from shared_edits import person_key
-    language, people = settings['site']['sourceLanguage'], {}
-    for member in settings['members']:
-        ident = member['id'] if member.get('kind') != 'pet' else None
-        for label in [*member['aliases'], primary_name(member['name'], language)]:
-            if people.setdefault(person_key(label), ident) != ident:
-                people[person_key(label)] = None
-    own, years = marked(db), {}
-    for event in events:
-        if event.get('deleted'):
-            continue
-        hidden = set(event.get('hiddenPhotos', ()))
-        for photo in event.get('photos', ()):
-            labels = photo.get('people', []) + photo.get('selections', [])
-            names = {people.get(person_key(t)) for t in labels if t} if labels else ()
-            if (len(names) != 1 or None in names or photo['id'] in hidden or photo['id'] in own
-                    or photo.get('dateFrom') in GUESSED):
-                continue
-            member = next(iter(names))
-            try:
-                day = datetime.fromisoformat(photo['date']).date()
-            except (ValueError, KeyError, TypeError):
-                continue
-            if day.isoformat() >= (births.get(member) or ''):
-                years.setdefault(member, set()).add(day.year)
-    return years
-
-
-def confirmed_years(db, events, births):
-    dates = {p['id']: p for e in events if not e.get('deleted') for p in e.get('photos', ())}
-    years = {}
-    for key, member in db.execute("SELECT photo,member FROM person_choice WHERE action='confirm'"):
-        photo = dates.get(key)
-        if not photo or photo.get('dateFrom') in GUESSED:
-            continue
-        try:
-            day = datetime.fromisoformat(photo['date']).date()
-        except (ValueError, KeyError, TypeError):
-            continue
-        if day.isoformat() >= (births.get(member) or ''):
-            years.setdefault(member, set()).add(day.year)
-    return years
-
-
-def choose(db, index, pending, store, births, rules, limit):
+def choose(db, index, pending, births, rules, limit):
     """{photo: (stamp, [(face, member)])} for waiting photos with a sure name of somebody in the family.
 
     Other faces may stay without a name, also those too small or blurred to compare: a stranger beside the family does not
     hold a photo back (the maintainer's decision, D13). People to keep out are left out by the app, before anything is sent.
+    The index calls a face sure only after comparing it with photos of this person from about that time, so the age is no
+    question here. That takes a photo with a certain day.
 
     Nothing at all moves before an administrator has read the first announcement (own_adds.news)."""
     try:
-        from . import face_audit, grown_up, own_adds
+        from . import face_audit, own_adds
         from .shared_edits import before_birth
     except ImportError:
-        import face_audit, grown_up, own_adds
+        import face_audit, own_adds
         from shared_edits import before_birth
     members = allowed(db)
     if not members or not own_adds.started(db) or limit <= 0 or not index.execute("SELECT 1 FROM sqlite_master WHERE name='sure'").fetchone():
@@ -175,11 +120,10 @@ def choose(db, index, pending, store, births, rules, limit):
     earlier = {}
     for face, photo in db.execute('SELECT face,photo FROM person_system'):
         earlier.setdefault(photo, set()).add(face)
-    adults = grown_up.load(db)
-    qualified, years, chosen = {}, None, {}
+    qualified, chosen = {}, {}
     for photo in sorted(photos-stopped):
         item, given, new, kept = pending[photo][1], [], [], set()
-        if item.get('guess') and not item.get('date'):
+        if not item.get('date') or item.get('dateFrom') in GUESSED:
             continue            # the names are ready, but a person has to accept the day
         for face, stamp, strong, eligible in index.execute("""SELECT id,stamp,strong,eligible FROM face JOIN image USING(photo)
                                                               WHERE photo=?""", (photo,)):
@@ -203,16 +147,7 @@ def choose(db, index, pending, store, births, rules, limit):
         # One person twice on a photo means that at least one of the two names is wrong. A name from before the birth, too.
         if not new or len(set(given)) != len(given) or set(given) & set(before_birth(item, births)):
             continue
-        if not all(face_audit.eligible_age(item, grown_up.effective_born(m, births, adults), ()) for _, m in new):
-            if years is None:
-                events = store.events()
-                years = label_years(db, events, store.site_settings(), births)
-                for m, found in confirmed_years(db, events, births).items():
-                    years.setdefault(m, set()).update(found)
-            # A child without an example from about that time is a face without a name.
-            young = {m for _, m in new if not face_audit.eligible_age(item, grown_up.effective_born(m, births, adults), years.get(m, ()))}
-            new, given = [(f, m) for f, m in new if m not in young], [m for m in given if m not in young]
-        if not new or len(given) < item.get('needPeople', 0):
+        if len(given) < item.get('needPeople', 0):
             continue
         chosen[photo] = stamp, new
         if len(chosen) >= limit:

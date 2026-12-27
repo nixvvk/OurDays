@@ -1,15 +1,17 @@
-"""Proposals for an exam that an ordinary family can pass. Nothing in the album uses them yet: scripts/measure-names.py
-puts them beside the exam of today (library_exam.py). Only counts, no permission.
+"""The exam for automatic names that an ordinary family can pass, and the rule it tests. Only counts, no permission.
 
 The rule for a sure name is the same for everybody, so its evidence is shared: the sure names of the whole family show
 that at most 2% are wrong. Each person needs only a few occasions of their own. Two people whom the album confuses are
-both left out, and nobody else."""
+both left out, and nobody else.
+
+plan.py takes the exam from `examine` and asks `timely` and `sure_in_time` about each new face, video_match.py about each
+face in a video. scripts/measure-names.py also shows the other variants."""
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
 from . import evaluation
 from .calibration import number
-from .library_exam import ROUNDS, WRONG, named_alone, near, needed, sure, within
+from .library_exam import EACH, OTHERS as STRANGERS, PEOPLE, ROUNDS, WRONG, named_alone, near, needed, sure, within
 from .matcher import Gallery, resolve_photo
 
 OWN = 10        # occasions with a sure name that each person needs
@@ -29,6 +31,7 @@ class Variant:
 VARIANTS = (Variant('A: shared evidence'), Variant('B: A and groups', groups=True),
             Variant('C: B, pairs from 2%', groups=True, share=True),
             Variant('D: C, 20 of their own', groups=True, share=True, own=20))
+CHOSEN = VARIANTS[2]
 
 
 @dataclass
@@ -39,6 +42,7 @@ class Answers:
     confused: dict = field(default_factory=lambda: defaultdict(set))    # (group?, looks like a wrong label?, pair)
     alike: dict = field(default_factory=lambda: defaultdict(set))       # (person, who was named without them)
     asked: dict = field(default_factory=lambda: defaultdict(set))       # (group?, person) -> occasions with a clear answer
+    beside: dict = field(default_factory=lambda: defaultdict(set))      # (person, somebody else who is alone there) -> occasions
     doubtful: dict = field(default_factory=dict)    # (photo, face) -> (name of the library, who it looks like): to ask the family
 
 
@@ -62,9 +66,9 @@ def clear_groups(photos, faces, members, refused=()):
 def timely(ranking, born, taken, query, examples):
     """The best person of a ranking, judged only by examples from the right time, or None with fewer than three of them.
 
-    A proposal like the variants. Today the three best examples come from all years, and `near` then refuses the name if one
-    of them is from another time. Here they are picked among those that `near` accepts. The others in the ranking keep the
-    examples of all their years, so the margin gets no weaker: a face that looks like a brother years ago stays a question.
+    The three examples that decide are picked among those that `near` accepts, so a good example from another time takes
+    nobody's name away. The others in the ranking keep the examples of all their years, so the margin gets no weaker: a face
+    that looks like a brother years ago stays a question.
     query and examples: dicts with vector, year, month and block, the examples those of the best person only."""
     kept = [e for e in examples if near(born, taken, [e['month']])]
     if not kept:
@@ -87,9 +91,9 @@ def sure_in_time(ranking, limits, best):
     return sure([evidence, *ranking[1:]], limits, lambda *_: True) if evidence else 0
 
 
-def ask(photos, faces, labels, members, limits, born, refused=(), right_time=False):
+def ask(photos, faces, labels, members, limits, born, refused=(), right_time=True):
     """Every clear photo is a question once, answered from examples of other occasions only, as in library_exam.examine.
-    Takes the same input, and `refused` as in clear_groups. right_time: with the rule of `timely`."""
+    Takes the same input, and `refused` as in clear_groups. right_time: with the rule of `timely`, as the album names faces."""
     single = named_alone(photos, faces, labels, members)
     # A name of the library that somebody confirmed stays a question for the album, and is no longer in doubt.
     confirmed = {key for key, (_, source) in labels.items() if source == 'parent'}
@@ -173,15 +177,36 @@ def ask(photos, faces, labels, members, limits, born, refused=(), right_time=Fal
                     result.named[group, m].add(b)
             if not group:
                 m = single[p]
-                other = name([e for e in rankings[0] if known[e.member-1] != m], 0)
+                others = [e for e in rankings[0] if known[e.member-1] != m]
+                for e in others:
+                    result.beside[known[e.member-1], m].add(b)
+                other = name(others, 0)
                 if other:
                     result.alike[m, known[other-1]].add(b)
     return result
 
 
+def proven(answers, m):
+    """Whether the evidence of this person alone is enough, by the numbers of library_exam.examine.
+
+    That was the only exam once. It is far stricter, so whoever passed it does not lose the names to the shared one."""
+    checked, wrong = len(answers.named.get((False, m), ())), len(answers.wrong.get((False, m), ()))
+    seen = {other: blocks for (person, other), blocks in answers.beside.items() if person == m}
+    occasions = len(set().union(*seen.values()))
+    mistaken = len(set().union(*(blocks for (_, named), blocks in answers.alike.items() if named == m)))
+    return (within(checked, wrong, WRONG) and within(occasions, mistaken, STRANGERS)
+            and sum(len(blocks) >= EACH for blocks in seen.values()) >= PEOPLE)
+
+
+def examine(photos, faces, labels, members, limits, born, refused=()):
+    """({member: result}, the doubtful names of the library): what the album uses."""
+    answers = ask(photos, faces, labels, members, limits, born, refused)
+    return decide(answers, members, CHOSEN)[0], answers.doubtful
+
+
 def decide(answers, members, variant):
-    """({member: result}, shared result). A result has the fields that library_names.record reads, and `why`,
-    with what the family has to know about it: the confused people, the occasions needed for the person and for all together."""
+    """({member: result}, shared result). A result has the fields that library_names.record reads (`passed`, `proven`), and
+    `why`, with what the family has to know about it: the confused people, the occasions needed for the person and for all."""
     def total(found, m):
         return {(kind, b) for kind in ((False, True) if variant.groups else (False,)) for b in found.get((kind, m), ())}
 
@@ -213,6 +238,6 @@ def decide(answers, members, variant):
         why = ('confused' if m in out else 'few' if len(sure_[m]) < variant.own else 'alone' if others < OTHERS else
                'passed' if shared['passed'] else 'shared')
         mixed = sorted({o for pair in stopped if m in pair for o in pair} - {m})
-        result[m] = dict(checked=len(sure_[m]), wrong=len(wrong[m]), enough=why == 'passed', passed=why == 'passed', why=why,
+        result[m] = dict(checked=len(sure_[m]), wrong=len(wrong[m]), passed=why == 'passed', why=why, proven=proven(answers, m),
                          mixed=mixed, own=variant.own, family=count, familyNeeds=needed(errors, WRONG))
     return result, shared

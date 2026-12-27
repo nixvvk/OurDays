@@ -9,7 +9,7 @@ except ModuleNotFoundError:
     raise unittest.SkipTest('optional recognition dependencies')
 
 import test_admin
-from . import library_exam
+from . import library_exam, shared_exam
 from .library_exam import OTHERS, WRONG, near, upper, within
 from .matcher import Rule
 from .plan import plan
@@ -119,7 +119,7 @@ class ExamTests(unittest.TestCase):
 
 
 class PlannedExamTests(unittest.TestCase):
-    def planned(self, suggested=(), baby=False, like=None, saved=()):
+    def planned(self, suggested=(), baby=False, like=None, saved=(), recent=None):
         people = [dict(id=m, kind='member') for m in 'abcd']
         if baby:
             people[0]['born'] = MAY-24    # Mia, two years old. A new baby looks like her first photos.
@@ -134,6 +134,12 @@ class PlannedExamTests(unittest.TestCase):
             if baby and m == 'a' and n % 8:
                 item.update(month=MAY-24, year=2018)
                 readings[str(n)] = [self.face(UNIT[70])]
+            if recent is not None and m == 'a':
+                # Anna without a birthday: her best examples are over three years old. `recent` others are from this month,
+                # all among the 64 photos of her that the album compares with.
+                old = str(n) not in sorted(map(str, range(0, 880, 4)))[:recent]
+                item.update(month=MAY-40*old, year=2020-3*old)
+                readings[str(n)] = [self.face(UNIT[0] if old else mix(0, 60, .95))]
         for key, vectors in dict(one=[UNIT[0]], group=[UNIT[1], UNIT[50]], close=[mix(2, 60, .69)], twice=[UNIT[3], UNIT[3]],
                                  new=[mix(70, 71, .9)]).items():
             photos.append(dict(photo=key, year=2020, month=MAY, names=[], named=False, event='pending-2020-01-01'))
@@ -155,6 +161,13 @@ class PlannedExamTests(unittest.TestCase):
         self.assertEqual(sure, {('one', 0): 'a', ('group', 0): 'b', ('close', 0): 'c'})
         self.assertEqual(result['names'], [])
 
+    def test_old_examples_do_not_hold_a_name_back_when_three_from_the_right_time_agree(self):
+        for recent, sure in ((40, 'a'), (3, 'a'), (2, None), (0, None)):
+            result = self.planned(recent=recent)
+            self.assertTrue(result['people']['a']['exam']['passed'])
+            row = next(r for r in result['faces'] if r['photo'] == 'one')
+            self.assertEqual((row['suggestion'], row.get('sure')), (dict(person='a', strength='sure'), sure), recent)
+
     def test_a_new_baby_does_not_get_the_name_of_the_older_child(self):
         result = self.planned(baby=True)
         self.assertTrue(result['people']['a']['exam']['passed'])
@@ -169,16 +182,15 @@ class PlannedExamTests(unittest.TestCase):
             (), [dict(answer, is_not=['b'])], [dict(answer, **{'is': 'b'})]))      # Ben by name, Anna by the face
         self.assertEqual(asked['doubts'], [dict(photo='1', index=0, person='b', other='a')])
         exam = lambda result: [result['people']['a']['exam'][k] for k in ('checked', 'wrong', 'passed')]
-        self.assertEqual(exam(asked), [221, 1, False])      # this one name keeps Anna from passing
+        self.assertEqual(exam(asked), [221, 1, True])       # one such name stops nobody
         self.assertEqual((exam(no), no['doubts']), ([220, 0, True], []))
-        self.assertEqual((exam(yes), yes['doubts']), ([221, 1, False], []))      # a mistake of the album stays one
+        self.assertEqual((exam(yes), yes['doubts']), ([221, 1, True], []))       # a mistake of the album stays one
         self.assertEqual(self.planned()['doubts'], [])
 
     def test_a_name_from_a_suggestion_neither_teaches_nor_tests(self):
         mine = set(range(0, 400, 4))
         result = self.planned(suggested=mine)
         self.assertEqual(result['people']['a']['exam']['checked'], 120)
-        self.assertFalse(result['people']['a']['exam']['enough'])
         self.assertEqual(result['people']['a']['examples'], 120)
         rows = [r for r in result['faces'] if r['photo'].isdigit() and int(r['photo']) in mine]
         self.assertFalse([r for r in rows if r['person'] or r['reference'] or r.get('sure')])
@@ -226,7 +238,7 @@ class WholeWayTests(test_admin.AdminBase):
         self.assertTrue(set(named) <= admin.album_index().keys())
         waiting = send([('', [UNIT[0]]), ('', [UNIT[0], UNIT[1]]), ('', [UNIT[1], UNIT[7]]), ('', [UNIT[8]])])
         with opened(admin.store.db) as db:
-            # Ben is a child: only his library photo of January 2019 proves the year of the waiting ones.
+            # Ben is a child: only his library photos from about that time count for the waiting ones.
             db.executemany('INSERT INTO person_birthday VALUES(?,?)', [('anna', '1980-01-01'), ('ben', '2012-01-01')])
             db.commit()
         reader = Reader(admin.store.db, self.root/'python', self.root/'models')
@@ -240,8 +252,8 @@ class WholeWayTests(test_admin.AdminBase):
                       480, 320) for key, (_, stamp) in source.files.items()])
         # Ids are new in every run. With so few occasions chance can put nearly all of one person into one round, and then
         # nobody is left to learn from. Here the rounds take turns.
-        turns, real = iter(range(10**6)), library_exam.number
-        with patch.multiple(library_exam, WRONG=.7, OTHERS=.7, PEOPLE=1, EACH=1,
+        turns, real = iter(range(10**6)), shared_exam.number
+        with patch.multiple(shared_exam, WRONG=.7, OWN=1, OTHERS=1, CHOSEN=shared_exam.Variant('small', True, True, 1),
                             number=lambda kind, value: next(turns) if kind == 'exam' else real(kind, value)):
             result = plan(source.data, readings, dict.fromkeys(readings, (480, 320)))
         self.assertTrue(result['people']['anna']['exam']['passed'] and result['people']['ben']['exam']['passed'])

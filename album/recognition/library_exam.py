@@ -1,4 +1,7 @@
-"""Test the album on the names that a photo library already gave. No service access, no permission: only counts."""
+"""What the exam for automatic names rests on: the limits, the age rule and the first exam, for one person at a time.
+
+The album uses the shared exam in shared_exam.py. `examine` is the first one: whoever has passed it stays passed
+(shared_exam.proven), and scripts/measure-names.py shows it beside the others. No service access, no permission: only counts."""
 from collections import Counter, defaultdict
 from math import exp, lgamma, log
 
@@ -75,7 +78,7 @@ def near(born, taken, examples):
 
 
 def sure(ranking, limits, fits):
-    """The member that automatic naming would name with the fixed limits, or 0. Used by the exam and by the planner.
+    """The member that is sure enough with the fixed limits, or 0. shared_exam.sure_in_time asks it with the examples of the right time.
 
     fits(member, examples): `near` for the examples that decided."""
     member = decide(ranking, limits, good=True)

@@ -125,15 +125,13 @@ def plan(data, readings, dimensions=None, *, links=None):
     personal, agreement, exams, doubtful = {}, {}, {}, {}
     if version == 2 and rule.get('calibrate'):
         from .calibration import calibrate
-        from .library_exam import examine, near, sure
-        from .shared_exam import ask
+        from .shared_exam import examine, sure_in_time, timely
         born = {p['id']: (p['born'] if p.get('born') is not None else f"adult:{p['adultSince']}")
                 for p in data['people'] if p.get('born') is not None or p.get('adultSince') is not None}
         personal, agreement = calibrate(photos, faces, labels, known, limits)
-        exams = examine(photos, faces, labels, known, limits, born)
-        doubtful = ask(photos, faces, labels, known, limits, born, {
+        exams, doubtful = examine(photos, faces, labels, known, limits, born, {
             (s['photo'], m) for s in data['saved'] for m in ([*photos[s['photo']]['names']] if s['nobody'] else s['is_not'])
-            if s['photo'] in photos}).doubtful
+            if s['photo'] in photos})
 
     def decision(key):
         ranked = ranks.get(key, [])
@@ -153,6 +151,13 @@ def plan(data, readings, dimensions=None, *, links=None):
             counts[m] += 1
             seen.add(pair)
     references = set(selected)
+
+    def example(key):
+        photo = photos[key[0]]
+        return dict(vector=faces[key]['vector'], year=photo['year'], month=photo.get('month', 0), block=events[photo['event']])
+    compared = defaultdict(list)
+    for key in selected if exams else ():
+        compared[examples[key]].append(example(key))
     queries = [k for k, f in faces.items() if f['usable'] and k not in veto and k not in labels]
     ranks = {}
     if selected and queries and links is not None:
@@ -213,8 +218,8 @@ def plan(data, readings, dimensions=None, *, links=None):
                 rows[-1].update(index=key[1], usable=bool(face['usable']), saved=linked.get(key),
                                 reference=key in references,eligible=eligible)
                 # The exam tests the fixed limits, so its permission needs them too. Tuned ones can only add to them.
-                if eligible and exams and sure(ranking, limits, lambda member, used, taken=photo.get('month', 0): near(
-                        born.get(known[member-1]), taken, [photos[selected[n-1][0]].get('month', 0) for n in used])):
+                if eligible and exams and sure_in_time(ranking, limits, lambda: timely(
+                        ranking, born.get(eligible), photo.get('month', 0), example(key), compared[eligible])):
                     rows[-1]['sure'] = eligible
         if not photo['named']:
             classification[p] = ('sure' if state == 2 else 'confirm' if state else
