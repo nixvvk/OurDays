@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-27 — The Mac app looks for the family by itself at every later import
+
+- **Why.** "Also find my family in photos without names" should be on at every import after the first one. The app took the day of the last import as the sign. One photo that did not get through keeps that day unknown, so the box stayed off, and fresh photos that Photos had not named yet were left out without a word.
+- **Now** the box is on as soon as this Mac has handed over any photo. Whoever switched it off keeps it off.
+- **Not checked.** A real library.
+
 ## 2026-12-27 — The album asks once who is grown-up
 
 - After the first import, Overview asks "Who is grown-up?", and Family keeps the question. A person ticked there is compared with their photos of all years, not only with those of about the same time, on photos and in videos. Until now that needed a birthday, and a new family has entered none.

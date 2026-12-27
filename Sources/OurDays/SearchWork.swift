@@ -74,7 +74,7 @@ extension Wizard {
             var settings = self.policy
             settings.includeUnlabelled = nil
             guard keep(next, before ? settings : nil) else { search = nil; return }
-            let on = next.on ?? (history.nextStart(for: .photos) != nil)
+            let on = next.on ?? (history.nextStart(for: .photos) != nil || history.sentPhotos)
             search = FamilySearch(state: .off, whole: next.whole, fromCloud: next.cloud == true, inDays: days.count, inLibrary: all.count, replaces: before)
             if on { startSearch() }
         }
