@@ -78,6 +78,7 @@ Exact facts, complete by rule: `scripts/check-docs.py` fails when a route, table
 Not in the album yet. Each page says so at the top, and shrinks as its parts are built.
 
 - [Roadmap: from a home album to an album for every family](roadmap.md)
+- [After the first import the album works by itself](plans/self-running-album.md)
 - [Ready Docker image: licences and source code](plans/docker-image-licences.md)
 
 ## Guides and plans written earlier

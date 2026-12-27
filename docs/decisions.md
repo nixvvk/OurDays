@@ -58,3 +58,7 @@ Each entry is a decision that is in force. Change one only with a pull request t
 ## D12. Nothing is public before a family has tested it
 
 **Because** the first failure must not happen with someone else's photos. **So** no tag, release or invitation happens before the maintainer has tested `main` and agreed. See [the release checklist](Preview-3.md).
+
+## D13. After the first import the album works by itself
+
+**Because** a family gives its named library once and expects the album to know it from then on. **So** the album learns the faces from that import, the checks for private photos and documents come with limits that work from the first photo, and Sort imports holds only real doubts. This narrows D6: a person decides what is uncertain, and can take back what the album did. The steps and the test are in [the plan](plans/self-running-album.md).
