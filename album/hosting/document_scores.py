@@ -216,12 +216,13 @@ class Cache:
         self._use(lambda db: db.execute('DELETE FROM photo_score WHERE photo=?',(photo,)))
 
     def write(self, photo, module, model, fingerprint, scores):
-        fields = STORED_FIELDS if module == 'documents' else screening.FIELDS
+        fields = STORED_FIELDS if module == 'documents' else screening.STORED_FIELDS
         if module not in ('documents', 'nudity') or any(
                 k not in fields or type(v) not in (int, float) or not math.isfinite(v)
                 for k, v in scores.items()):
             raise ValueError('Invalid request')
-        if module == 'nudity' and (set(scores) != set(fields) or not all(0 <= v <= 1 for v in scores.values())):
+        if module == 'nudity' and (not set(screening.FIELDS).issubset(scores)
+                                   or not all(0 <= v <= 1 for v in scores.values())):
             raise ValueError('Invalid request')
         def save(db):
             # Replace only this photo. Another worker may be finishing

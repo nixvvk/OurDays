@@ -115,12 +115,26 @@ def fit(examples, prior=None, *, lost=None, gone=False):
     return dict(result, **scene(safe, hides, prior, screening.limits(result), lost, gone))
 
 
+def _scene_safe_eligible(example, limits, low):
+    if example.reason or not quiet(example.scores, limits):
+        return False
+    if screening.has_scene_scores(example.scores):
+        if any(example.scores[k] >= cut for k, cut in screening.DIRECT_EXTRA):
+            return False
+        if example.scores[screening.ZONES[2]] >= screening.breast_limit(limits):
+            return False
+        # Safe answers on outdoor photos already cleared by the second sign do not loosen indoor scene holds.
+        if not screening.scene_confirmed(example.scores):
+            return False
+    elif any(example.scores[k] >= limits[k] for k in screening.ZONES):
+        return False
+    return step(example.scores['context']) >= low
+
+
 def scene(safe, hides, prior, limits, lost, gone):
     low, high = map(step, screening.SCENE_RANGE)
     start = step(screening.START['context'])
-    told = [(step(e.scores['context']), e.order, e.click) for e in safe if not e.reason
-            and quiet(e.scores, limits) and all(e.scores[k] < limits[k] for k in screening.ZONES)
-            and step(e.scores['context']) >= low]
+    told = [(step(e.scores['context']), e.order, e.click) for e in safe if _scene_safe_eligible(e, limits, low)]
     guards = [(step(e.scores['context']), e.order) for e, zone in hides
               if not zone and step(e.scores['context']) >= low]
     enough = len(guards) >= screening.SCENE_HIDE

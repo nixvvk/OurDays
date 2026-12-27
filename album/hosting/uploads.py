@@ -890,7 +890,7 @@ except ImportError:import screening as protocol
 
 class PrivacyGate:
  """Local, persistent child. No DB handles, filenames or network API in the protocol."""
- failed=False;supports_id=True;id_head=None
+ failed=False;supports_id=True;id_head=None;scene_head=None
  def __init__(self,root):
   self.root=root;self.child=None;self.lock=threading.RLock()
  @property
@@ -899,7 +899,7 @@ class PrivacyGate:
   return win if os.name=='nt' and win.is_file() else self.root/'venv/bin/python'
  def close(self):
   with self.lock:
-   proc,self.child,self.id_head=self.child,None,None
+   proc,self.child,self.id_head,self.scene_head=self.child,None,None,None
    if proc:
     if proc.poll() is None:proc.kill()
     proc.wait()
@@ -955,9 +955,8 @@ class PrivacyGate:
      self.close()
      return 'unavailable'
     if not self.legacy:
-     if not include_id:return protocol.decode(reply,request,include_pet=include_pet)
-     out=protocol.decode(reply,request,include_pet=include_pet,include_id=True);self.id_head=out[-1] is not None;return out
-    self.id_head=False
+     return protocol.decode_for(self,reply,request,include_pet=include_pet,include_id=include_id)
+    self.id_head=self.scene_head=False
     if reply in (b'clear\n',b'hold\n',b'document\n',b'screenshot\n'):return reply.strip().decode('ascii')
    except (OSError,ValueError,RecursionError,subprocess.SubprocessError):pass
    self.close()

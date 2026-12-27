@@ -84,17 +84,29 @@ class Documents:
     def has_id_head(self):
         return bool(self.uploads and screening.has_id_head(self.uploads.screening))
 
+    @property
+    def has_extra_head(self):
+        return self.has_id_head
+
     def _needs_id_refresh(self, photo, values, model):
         return (self.has_id_head and 'id_card' not in values and not values.get('id_checked')
                 and (photo, model) not in self._id_tried)
+
+    def _needs_refresh(self, photo, values, model):
+        return self._needs_id_refresh(photo, values, model)
+
+    def _mark_checked(self, photo, values, model, had_head):
+        if had_head and 'id_card' not in values:
+            values['id_checked'] = 1
+            self._id_tried.add((photo, model))
 
     def request(self, db):
         ids = self.eligible(db)
         cached = self.cached(list(ids))
         missing = ids - cached.keys()
-        if self.has_id_head:
-            # Refresh waiting uploads that lack the ID head, at most once per photo and reader.
-            missing |= {p for p in self.waiting(db) if p in cached and self._needs_id_refresh(p, cached[p], self.model)}
+        if self.has_extra_head:
+            # Refresh waiting uploads that lack the new head, at most once per photo and reader.
+            missing |= {p for p in self.waiting(db) if p in cached and self._needs_refresh(p, cached[p], self.model)}
         # A warm round still needs one sampling job, including the usual
         # stale-input and failed-job checks. It need not lease every cache hit.
         return training.Rescore(tuple(sorted(missing)) or tuple(sorted(ids)[:1]))
@@ -203,10 +215,10 @@ class Documents:
             self.failures.add(photo)
             return
         existing = self.cache.read(photo, self.module, model, mark)
-        refresh = existing is not None and entry is None and self._needs_id_refresh(photo, existing, model)
+        refresh = existing is not None and entry is None and self._needs_refresh(photo, existing, model)
         if existing is None or refresh:
             try:
-                had_id = self.has_id_head
+                had_head = self.has_extra_head
                 values = self.extract(path, original)
                 if mark != scores.stamp(*self.paths(photo, entry)) or model != self.model:
                     raise FileExistsError
@@ -215,9 +227,7 @@ class Documents:
             except errors:
                 self.failures.add(photo)
                 return
-            if had_id and 'id_card' not in values:
-                values['id_checked'] = 1
-                self._id_tried.add((photo, model))
+            self._mark_checked(photo, values, model, had_head)
             self.cache.write(photo, self.module, model, mark, values)
         self.failures.discard(photo)
 
