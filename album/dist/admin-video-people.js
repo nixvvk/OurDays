@@ -105,7 +105,7 @@ globalThis.VideoPeople=(()=>{
    box.setAttribute('aria-busy','true');
    try{
     const d=await api(path,results?{...body,results:true}:{...body,view,...(only?{only}:{})},tabSignal());
-    if(current===revision){offset=d.offset;faces=d.faces||[];counts=d.counts;last=done||null;if(d.paused?.length)toast('Name removed. Automatic naming paused for this person.');render(box,d,results,body?.member);
+    if(current===revision){offset=d.offset;faces=d.faces||[];counts=d.counts;last=done||null;if(d.paused?.length||d.ownPaused?.length)toast('Name removed. Automatic naming paused for this person.'+(d.sentBack?' '+'The video waits in “Videos to check” again.':''));render(box,d,results,body?.member);
      if(standalone&&!box.hidden)box.insertAdjacentHTML('afterbegin','<button type="button" data-choice="switch">'+(results?'Teach':'Results')+'</button>')}
    }catch(error){
     if(current===revision&&!isAbortError(error)&&error.status!==404)toast(error.message);
