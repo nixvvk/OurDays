@@ -1513,7 +1513,7 @@ class HeldInboxTests(AdminBase):
     self.assertTrue(training.request(admin,db,'nudity/answer',True,post)[1]['closed'])
    # One answer is saved but opens nothing. The answers of the last version did, and stay.
    self.assertEqual(private.admit(values)[0],'hold')
-   old=dict(thresholds={**dict.fromkeys(s.ZONES,.25),s.ZONES[0]:.45},ceilings=dict.fromkeys(s.ZONES,.70),
+   old=dict(thresholds={**dict.fromkeys(s.ZONES,.25),s.ZONES[2]:.45},ceilings=dict.fromkeys(s.ZONES,.70),
             ruleVersion=s.RULE_VERSION,misses=0,model=private.model)
    with db:db.execute("UPDATE training_rule SET rule=? WHERE module='nudity' AND version=2",(json.dumps(old),))
    self.assertEqual(private.admit(values)[0],'clear')

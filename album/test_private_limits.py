@@ -34,20 +34,19 @@ def held(values, saved):
 class SafeSide(unittest.TestCase):
     """The limits for exposed genitals. Nothing about swimwear and nothing about the scene may loosen them."""
 
-    def test_no_answer_outside_a_round_loosens_them(self):
-        for zone in GENITALS:
+    def test_no_answer_loosens_them(self):
+        for zone, reason in ((FEMALE, 'female'), (MALE, 'male')):
             for score in (.26, .30, .45, .60, .69, .95):
                 values = scores(**{zone: score}, context=.5)
-                saved = rule(safe(values, 300, asked=False))
-                self.assertEqual(s.limits(saved)[zone], s.START[zone])
-                self.assertTrue(held(values, saved))
+                for why in (None, reason):
+                    saved = rule(safe(values, 300, reason=why))
+                    self.assertEqual(s.limits(saved)[zone], s.START[zone])
+                    self.assertTrue(held(values, saved))
 
     def test_swimwear_answers_loosen_other_limits_only(self):
         beach = [scores(breast=.45, context=.52), scores(breast=.62, context=.54), scores(context=.50),
                  scores(breast=.45, female=.24, male=.24, context=.5), scores(breast=.45, female=.33, context=.5)]
-        examples = [e for values in beach for asked in (True, False) for e in safe(values, 40, asked=asked)
-                    if asked is False or values[FEMALE] < .2]
-        saved = rule(examples + hide(scores(context=.7), 9))
+        saved = rule([e for values in beach for e in safe(values, 40)] + hide(scores(context=.7), 9))
         limits = s.limits(saved)
         self.assertGreater(limits[BREAST], s.START[BREAST])
         self.assertGreater(limits['context'], s.START['context'])
@@ -62,10 +61,10 @@ class SafeSide(unittest.TestCase):
             for context in (0., .30, .54):
                 self.assertTrue(held(scores(**{zone: .26}, context=context), saved))
 
-    def test_a_high_score_is_held_under_every_rule_that_can_be_saved(self):
+    def test_the_starting_value_holds_under_every_rule_that_can_be_saved(self):
         many = safe(scores(female=.99), 500) + safe(scores(male=.99), 500) + safe(scores(context=.99), 500)
         rules = [rule(many), rule(many, rule(many)), {}]
-        # Rules of an earlier version could go up to .70. They are capped when they are read.
+        # Rules of an earlier version could go up to .70. They go back to the starting value when they are read.
         for level, cap in itertools.product((.25, .5, .7), (.25, .5, .7)):
             if level <= cap:
                 rules.append(dict(thresholds=dict.fromkeys(s.ZONES, level), ceilings=dict.fromkeys(s.ZONES, cap),
@@ -73,34 +72,32 @@ class SafeSide(unittest.TestCase):
         for saved in rules:
             self.assertIsNotNone(rounds.Privacy.read_rule(json.dumps(saved)))
             for zone in GENITALS:
-                self.assertLessEqual(s.limits(saved)[zone], s.GENITAL_TOP)
-                self.assertTrue(held(scores(**{zone: s.GENITAL_TOP}), saved))
+                self.assertLessEqual(s.limits(saved)[zone], s.START[zone])
+                self.assertTrue(held(scores(**{zone: s.START[zone]}), saved))
 
-    def test_rounds_can_loosen_them_a_little_and_a_hide_stands_against_other_answers(self):
-        values = scores(female=.32)
-        self.assertTrue(held(values, rule(safe(values, s.SAFE_ANSWERS-1))))
-        self.assertFalse(held(values, rule(safe(values, s.SAFE_ANSWERS))))
-        guarded = hide(values) + safe(values, 200, asked=False)
-        self.assertTrue(held(values, rule(guarded)))
-        self.assertTrue(held(values, rule(safe(values, 20) + hide(values))))
+    def test_answers_make_them_stricter_for_good(self):
+        values = scores(female=.22)
+        self.assertFalse(held(values, rule(safe(values, 9))))
+        strict = rule(hide(values) + safe(values, 200))
+        self.assertTrue(held(values, strict))
+        self.assertTrue(held(values, rounds.fit(safe(values, 200), strict, lost=0)))
 
     def test_any_mix_of_answers_gives_a_valid_rule_inside_the_bounds(self):
         chance = random.Random(7)
         for _ in range(300):
-            prior, looked = {}, False
+            prior = {}
             for _ in range(3):
                 examples = [learned.Example({k: round(chance.random(), 3) for k in s.FIELDS}, chance.choice(['keep', 'hide', 'keep']),
-                                            chance.choice([None, None, *learned.LABELS]), order=n, asked=chance.random() < .1 and looked)
+                                            chance.choice([None, None, *learned.LABELS]), order=n)
                             for n in range(chance.choice([0, 5, 80]))]
                 prior = dict(rounds.fit(examples, prior, lost=chance.choice([None, 3]), gone=chance.random() < .5),
                              model=rounds.Privacy.model)
                 limits = s.limits(prior)
                 self.assertIsNotNone(rounds.Privacy.read_rule(json.dumps(prior)), prior)
                 for zone in GENITALS:
-                    self.assertLessEqual(limits[zone], s.GENITAL_TOP if looked else s.START[zone])
+                    self.assertLessEqual(limits[zone], s.START[zone])
                 self.assertLessEqual(limits[BREAST], s.TOP[BREAST])
                 self.assertTrue(s.SCENE_RANGE[0] <= limits['context'] <= s.SCENE_RANGE[1])
-                looked = chance.random() < .3
 
 
 class Learning(unittest.TestCase):
@@ -114,7 +111,7 @@ class Learning(unittest.TestCase):
 
     def test_safe_answers_loosen_the_breast_limit(self):
         values = scores(breast=.42)
-        saved = rule(safe(values, s.SAFE_ANSWERS, asked=False))
+        saved = rule(safe(values, s.SAFE_ANSWERS))
         self.assertEqual(s.limits(saved)[BREAST], .45)
         self.assertFalse(held(values, saved))
         self.assertTrue(held(scores(breast=.45), saved))
@@ -157,7 +154,7 @@ class Learning(unittest.TestCase):
         self.assertEqual(s.limits(rule(sides + beach + hide(scores(context=.47)) + beach))['context'], .55)
 
     def test_a_photo_held_for_a_zone_says_nothing_about_the_scene(self):
-        examples = safe(scores(female=.3, context=.5), 50, asked=False) + hide(scores(context=.8), 9)
+        examples = safe(scores(female=.3, context=.5), 50) + hide(scores(context=.8), 9)
         self.assertEqual(s.limits(rule(examples))['context'], .40)
 
     def test_rules_of_the_last_version_keep_what_they_learned(self):
@@ -167,7 +164,7 @@ class Learning(unittest.TestCase):
         twice = rule(safe(scores(breast=.3), 9), once)
         for saved in (old, once, twice):
             self.assertEqual(s.limits(saved)[BREAST], .60)
-            self.assertEqual(s.limits(saved)[FEMALE], s.GENITAL_TOP)
+            self.assertEqual(s.limits(saved)[FEMALE], s.START[FEMALE])
         self.assertTrue(held(scores(breast=.55), rule(hide(scores(breast=.52)), twice)))
 
     def test_the_saved_rule_holds_steps_and_no_scores(self):

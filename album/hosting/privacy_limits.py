@@ -3,7 +3,7 @@
 The numbers are in screening.py. The rules, in short:
 - a limit rises only as far as several Safe answers reach, and one click on many photos is worth a few of them,
 - a Hide holds its limit down at once, until many newer Safe answers on photos with the same or a higher score,
-- the limits for exposed genitals listen to private rounds only, and have a bound that no answer can move,
+- the limits for exposed genitals never rise: only a Hide moves them, and no Safe answer outweighs it,
 - the scene limit needs answers of both kinds, about photos that no body zone held.
 Only steps of .05 are saved, never a score."""
 from collections import Counter
@@ -27,7 +27,6 @@ class Example(NamedTuple):
     reason: str = None
     order: int = None   # later answers have a higher number
     click: str = None   # the same for all photos of one decision
-    asked: bool = True  # a question of a private round, not a button elsewhere
 
 
 def step(value):
@@ -54,10 +53,8 @@ def quiet(scores, limits):
 
 def about(example, zone, limits):
     """Whether this Safe answer says something about the limit of the zone."""
-    if step(example.scores[zone]) < LOWEST:
+    if zone in screening.GENITALS or step(example.scores[zone]) < LOWEST:
         return False
-    if zone in screening.GENITALS:
-        return example.asked and (LABELS.get(example.reason) or signals(example.scores)) in (zone, [zone])
     return LABELS.get(example.reason, zone) == zone and quiet(example.scores, limits)
 
 
