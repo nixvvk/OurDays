@@ -4997,7 +4997,7 @@ class Handler(BaseHTTPRequestHandler):
   except PermissionError as e:self.reply(403,{'error':str(e)},robots)
   except FileExistsError as e:self.reply(409,{'error':conflict_message(e)},robots)
   except LookupError as e:self.reply(404,{'error':str(e)},robots)
-  except (ValueError,TypeError) as e:self.reply(400,{'error':str(e)},robots)
+  except (ValueError,TypeError) as e:self.reply(400,{'error':str(e),**getattr(e,'answer',{})},robots)
   except Exception as e:
    error_log.report(e)
    self.close_connection=True

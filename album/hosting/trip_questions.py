@@ -234,7 +234,7 @@ def decide(admin, db, action, body, stamp):
     except home_rules.NotOpen:
         # The list is older than the album: show the current one instead of an error.
         raise FileExistsError('the chosen photo is no longer an open trip question') from None
-    return dict(changed=len(result['placed']), skipped=result['skipped'], undo=result['undo'])
+    return {'changed': len(result['placed']), **{k: result[k] for k in ('skipped', 'problems', 'undo')}}
 
 
 def short_home_offer(admin, db):

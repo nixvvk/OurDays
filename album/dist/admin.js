@@ -955,6 +955,10 @@ async function answerTrip(body,undo=false,again=false){
   toast(undo?'Trip choice undone.':body.choice==='later'?'Saved for later.':
    'Photos placed · '+result.changed+(result.skipped?' · Still to decide · '+result.skipped:''));
   await loadTripQueue(list.offset);
+  // The days of the photos that stayed, with the reason of each.
+  const left=new Map(),alert=box.querySelector('[role=alert]');
+  for(const p of result.problems||[])left.set(p.error,(left.get(p.error)||new Set()).add(p.date?fmt(p.date):'?'));
+  if(left.size&&alert)alert.textContent=[...left].map(([why,days])=>[...days].join(', ')+': '+Locale.error(why)).join(' ');
  }catch(err){
   if(version!==navigation||id!==tripLoading)return;
   if(err.status===409){
@@ -966,8 +970,7 @@ async function answerTrip(body,undo=false,again=false){
    }
    toast('The album changed. Showing the latest list.');
   }else{
-   status.textContent=err.body?.error?.startsWith('Other photos would move too')?
-    'Other photos would move too. Preview the grouping changes first.':err.message;
+   status.textContent=err.message;
    status.scrollIntoView({block:'nearest'});
   }
  }finally{box.inert=false}
