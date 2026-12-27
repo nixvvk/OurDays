@@ -107,6 +107,10 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 
 - The Mac app left out **Also find my family in photos without names** without a word when the Mac had no code from the album or the album did not answer. Now the preview says which of the two it is and offers the one step that helps: **I have a code from the album**, or **Try again**. While it asks the album, it says so.
 
+## 2026-12-26 — Preview 5.1 is released, with one correction in the Mac app
+
+- [Preview 5.1](https://github.com/nixvvk/OurDays/releases/tag/v0.1.0-preview.5.1) is Preview 5 with a working “Use this library”. Nothing else changes, and an album of Preview 5 does not need this update.
+
 ## 2026-12-26 — A normal installer for the Mac app
 
 - **Mac app:** the download is now a disk image, `OurDays-macOS-arm64.dmg`. Open it and drag Our Days to Applications, as with other Mac apps. From a ZIP the app stayed wherever it was unpacked. The ZIP is still made.
@@ -170,6 +174,11 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - When an import failed, Overview offers a short report to copy: versions, the system and error codes from a fixed list. `album-service.py` and the log in Docker print similar lines after an error, and the demo ends with "What stopped you?".
 - The album still sends nothing and contacts nobody. An album that already has photos is asked once after the update.
 - Checked with invented data in a browser, at the width of a phone too, in both languages. The lines after a failed start in Docker were tried in a container without internet. Not checked: Windows by hand.
+
+## 2026-12-26 — The roadmap shows what is finished
+
+- The [roadmap](../docs/roadmap.md) and the milestones on GitHub say what is done, what is being worked on now and what comes later. Easy start and Preview 5 are closed. What was left of them is a small task of its own.
+- "First families" has two steps: 10 families, then 30. Phone apps, more TVs and a hosted album wait for them.
 
 ## 2026-12-26 — Small things from a bug hunt
 
