@@ -90,6 +90,8 @@ const OwnAdds=(()=>{
  /* A child whom the album does not name by itself, because it hardly knows somebody who may look the same (shared_exam.unsettled).
     The names stay in the form in which they were written. Also shown under Family. */
  const unknown=(member,e)=>(e?.unknown||[]).map(other=>`<p>${'The album still asks about'} ${esc(Locale.member(member))}${', because it does not know'} ${esc(Locale.member(other))}${' well enough yet.'} ${'It needs clear photos with that name in your photo library from 10 events.'}${e.unknownAge?.includes(other)?` ${'If this other person is grown-up, say so under “Who is grown-up?” in Family.'}`:''}</p>`).join('');
+ /* Two faces of one photo both look like this person, in several events (shared_exam.twice). */
+ const twice=(member,e)=>e?.twice?`<p>${'The album still asks about'} ${esc(Locale.member(member))}${', because it found this person twice on one photo at several events. Somebody else may look very much like them.'} ${'If somebody like that is missing in Family, add them there, and give them their name in your photo library.'}</p>`:'';
  /* "Is this really Ben?": a name of the photo library that looks like a mistake. The names stay in the form in which they were
     written, because the album cannot inflect them. */
  const heading=n=>`<p><strong>${'Names in your photo library that may be wrong'} · ${Number(n)}</strong></p>`;
@@ -119,7 +121,7 @@ const OwnAdds=(()=>{
   const e=p.library?.exam,state=p.library?.state,known=state==='passed'&&p.library.allowed;
   if(!e?.why||!e.checked&&!known||['paused','off'].includes(state))return '';
   const born=p.birthday===false?`<p>${'No birthday is saved for this person, so the album only compares photos taken within one year of each other.'}</p><div class="task-links"><a href="#admin-members">${'Add the birthday in Family'}</a></div>`:'';
-  const others=unknown(p.member,e);
+  const others=unknown(p.member,e)+twice(p.member,e);
   if(known)return others+born;
   return `<p>${reason(e,p.member)}</p>${others}${born}`;
  }

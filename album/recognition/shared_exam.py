@@ -18,6 +18,7 @@ OWN = 10        # occasions with a sure name that each person needs
 OTHERS = 2      # other people who were asked on so many occasions. Without them no wrong name could show
 PAIR = .02      # of the sure names of two people: so many wrong ones between them are a confusion, not a chance
 APART = 3       # years: children born so close together can look the same on one photo
+TWICE = 2       # occasions with one person twice on a photo: somebody else looks like this person
 ALIKE = .02     # share of a person's occasions on which somebody else is named as soon as the person is unknown
 
 
@@ -115,6 +116,41 @@ def unsettled(member, taken, born, known):
                 (child or young) and abs(mine-theirs) <= APART and theirs <= taken//12):
             result.append(other)
     return sorted(result)
+
+
+def twice(photos, faces, labels, first, surely):
+    """{person: {occasion: photos}} where two faces of one photo both surely are this person, for example a child and a sister
+    whom nobody ever named. The exam cannot see her: nobody can be confused with somebody who has no name.
+
+    first: {face without a name: the person whom it looks like most}. surely(face): whether the album would name it by itself.
+    An answer that one of the two is not this person, or is nobody to ask about, ends it. One occasion proves little, because
+    a mirror, a collage or a picture on the wall can also show somebody twice. See TWICE."""
+    together = defaultdict(list)
+    for (p, i), (m, _) in labels.items():
+        together[p, m].append(((p, i), True))
+    for (p, i), m in first.items():
+        together[p, m].append(((p, i), False))
+
+    def apart(a, b):
+        """Not one face that the reader found twice."""
+        a, b = faces[a], faces[b]
+        return any(abs(a[at]-b[at]) > (a.get(size, a['size'])+b.get(size, b['size']))/4 for at, size in (('x', 'width'), ('y', 'height')))
+    found = defaultdict(set)
+    for (p, m), keys in together.items():
+        if len(keys) > 1 and not all(named for _, named in keys):
+            sure_ = [(key, named) for key, named in keys if named or surely(key)]
+            if any(not named and other != key and apart(key, other) for key, named in sure_ for other, _ in sure_):
+                found[m].add(p)
+    ids = {p: number('photo', p) for p in set().union(*found.values())}
+    # The copies of one collage, or a series over midnight, are one occasion.
+    split = evaluation.split([evaluation.Case(key, key, number('event', photos[p]['event']), 1, tuple(
+        number('related', x) for x in photos[p].get('links', []))) for p, key in ids.items()], seed=37)
+    result = {}
+    for m, shots in found.items():
+        blocks = result[m] = defaultdict(list)
+        for p in sorted(shots):
+            blocks[split[ids[p]].block].append(p)
+    return result
 
 
 def ask(photos, faces, labels, members, limits, born, refused=(), right_time=True):

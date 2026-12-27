@@ -90,6 +90,8 @@ const OwnAdds=(()=>{
  /* A child whom the album does not name by itself, because it hardly knows somebody who may look the same (shared_exam.unsettled).
     The names stay in the form in which they were written. Also shown under Family. */
  const unknown=(member,e)=>(e?.unknown||[]).map(other=>`<p>${'Альбом ще питає вас, чи на фото справді'} ${esc(Locale.member(member))}${', бо поки що погано знає, як виглядає'} ${esc(Locale.member(other))}${'.'} ${'Йому потрібні чіткі фото з цим іменем у вашій фототеці з 10 подій.'}${e.unknownAge?.includes(other)?` ${'Якщо ця друга людина доросла, позначте це в розділі «Родина» під питанням «Хто вже дорослий?».'}`:''}</p>`).join('');
+ /* Two faces of one photo both look like this person, in several events (shared_exam.twice). */
+ const twice=(member,e)=>e?.twice?`<p>${'Альбом ще питає вас, чи на фото справді'} ${esc(Locale.member(member))}${', бо в кількох подіях знайшов цю людину двічі на одному фото. Можливо, хтось інший дуже на неї схожий.'} ${'Якщо такої людини ще немає в розділі «Родина», додайте її там і підпишіть її ім’ям у вашій фототеці.'}</p>`:'';
  /* "Is this really Ben?": a name of the photo library that looks like a mistake. The names stay in the form in which they were
     written, because the album cannot inflect them. */
  const heading=n=>`<p><strong>${'Імена у вашій фототеці, які можуть бути неправильними'} · ${Number(n)}</strong></p>`;
@@ -119,7 +121,7 @@ const OwnAdds=(()=>{
   const e=p.library?.exam,state=p.library?.state,known=state==='passed'&&p.library.allowed;
   if(!e?.why||!e.checked&&!known||['paused','off'].includes(state))return '';
   const born=p.birthday===false?`<p>${'Для цієї людини не вказано день народження, тому альбом порівнює лише фото, зняті з різницею не більше року.'}</p><div class="task-links"><a href="#admin-members">${'Додати день народження в розділі «Родина»'}</a></div>`:'';
-  const others=unknown(p.member,e);
+  const others=unknown(p.member,e)+twice(p.member,e);
   if(known)return others+born;
   return `<p>${reason(e,p.member)}</p>${others}${born}`;
  }
