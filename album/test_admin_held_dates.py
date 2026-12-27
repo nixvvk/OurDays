@@ -3,14 +3,17 @@ import datetime
 import unittest
 
 try:
-    from . import test_admin_inbox as inbox
+    from . import test_admin_inbox as inbox, test_old_photos as old_photos
 except ImportError:
     import test_admin_inbox as inbox
+    import test_old_photos as old_photos
 
-Base = next(c for c in vars(inbox).values() if isinstance(c, type) and hasattr(c, 'archive_prints'))
+Base = next(c for c in vars(old_photos).values() if isinstance(c, type) and hasattr(c, 'archive_prints'))
 
 
 class HeldDates(Base):
+    send, publish = inbox.HeldInboxTests.send, inbox.HeldInboxTests.publish
+
     def add(self, *photos, **more):
         return self.request('/api/admin/held/add-many', dict(photos=list(photos), **more))
 
@@ -48,7 +51,7 @@ class HeldDates(Base):
 
 
 def load_tests(loader, tests, pattern):
-    # The base class brings its own tests, which test_admin_inbox.py already runs.
+    # The base class brings its own tests, which test_old_photos.py already runs.
     return unittest.TestSuite(HeldDates(n) for n in vars(HeldDates) if n.startswith('test_'))
 
 
