@@ -349,7 +349,8 @@ def _prepare_part2_volume(mod, image: str, readers_vol: str, album_vol: str, bac
     port = mod.free_port()
     client = mod.AlbumClient(port)
     try:
-        start_album_container(mod, image, readers_vol, album_vol, backup_vol, seed_container, port, memory, cpus)
+        # Seed with generous unmeasured host resources so only the measured Part 2 / 4b run pays the constrained CPU cost.
+        start_album_container(mod, image, readers_vol, album_vol, backup_vol, seed_container, port, "4g", "3")
         info = setup_album_admin(mod, seed_container, client)
         max_batch = min(int(info.get("maxBatch", 100)), 50)
         video_info = info.get("video") or {}
