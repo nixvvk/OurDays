@@ -1,5 +1,6 @@
 """Tests for outdoor + private_scene privacy rule, learning, protocol, and bounded refresh."""
 import base64
+import json
 from pathlib import Path
 import secrets
 import sqlite3
@@ -15,6 +16,7 @@ sys.path.insert(0, str(ALBUM / 'hosting'))
 import privacy_worker
 from hosting import document_scores as ds, privacy_limits, privacy_rounds, screening, uploads
 from PIL import Image
+from test_private_answers import PrivateAnswers
 
 
 def calm_scores(**extra):
@@ -264,6 +266,29 @@ class PrivateOutdoorRuleTests(unittest.TestCase):
                 # rating() matches classify(): outdoor beach photo is sure-no (0), not hold (1).
                 self.assertEqual(worker3.rating(updated, {}), ('sure-no', 0))
                 self.assertEqual(worker3.rating(scene_scores(context=.60, outdoor=.05, scene_v3=.03), {}), ('sure-yes', 1))
+
+
+class Intake(PrivateAnswers):
+    """Regression tests from od-astra: one answer may not loosen two limits, and non-scene Hides unlock nothing."""
+
+    def check_intake(self, hidden, safe):
+        rows = [privacy_limits.Example(hidden, 'hide', None, i) for i in range(5)]
+        rows += [privacy_limits.Example(safe, 'keep', None, 10 + i) for i in range(10)]
+        rule = dict(privacy_rounds.fit(rows), model=self.worker.model)
+        raw = json.dumps(rule)
+        self.assertIsNotNone(self.worker.read_rule(raw))
+        with self.store.connect() as db:
+            db.execute("UPDATE training_rule SET rule=? WHERE module='nudity'", (raw,))
+        photo, = self.waiting(1, **scene_scores(context=.46))
+        status, data = self.payload(photo)
+        visible = any(item['id'] == 'upload-' + photo for e in self.store.events() for item in e['photos'])
+        self.assertEqual((status, data['privacy'], visible), ('similar', 'hold', False))
+
+    def test_keeps(self):
+        self.check_intake(scene_scores(context=.62), scene_scores(context=.46, FEMALE_BREAST_EXPOSED=.60))
+
+    def test_hides(self):
+        self.check_intake(scene_scores(context=.62, outdoor=.95, BUTTOCKS_EXPOSED=.30), scene_scores(context=.46))
 
 
 if __name__ == '__main__':
