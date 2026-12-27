@@ -28,6 +28,7 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Why.** A video has up to 300 pictures. In a video of a beach, a pool or water skiing one of them nearly always looked private, so most of these videos waited for a person.
 - **Now** a video waits as private when a part of the body shows in two of its pictures, or when at least half of its pictures look private. Documents and screenshots hold a video as before.
 - **Videos that wait already** get one second look by themselves after the update, only at the pictures that held them.
+- **The second look never goes against a decision.** The video keeps waiting, and its original stays, when a check or the smaller copy is missing, when that copy has changed, when the import was hidden meanwhile, or when an administrator took the video back with Undo.
 - **The price.** A private moment of a second or two can pass. The owner chose this rule with that in mind.
 - **Not checked.** The rule was chosen on the videos of one family.
 
