@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-27 — Clearer first-install and welcome text
+
+- **What changed.** Added small text clarifications from the fresh-install walkthrough: setup-code format hint (`8 digits (spaces optional)`), translation fallback note on Welcome step 1, clearer "change later" notes and city placeholder on Welcome steps 2 and 3, explicit Mac/Windows app name in the pairing-code instruction, `(optional)` markers plus video/app note on `/upload.html`, and next-step / Python 3.15 reminder in `album/SETUP.md`. Updated English and Ukrainian copies together.
+- **What was checked.** `build_locales.py`, `node --test test_locales.cjs test_admin_tokens.cjs`, `unittest test_config test_admin_pages` (59 tests), and `scripts/check-docs.py` (51 pages, 0 problems).
+
 ## 2026-12-27 — Automatic hiding stays on while its verification still holds
 
 - When the check for intimate photos learns from an answer, automatic hiding no longer switches off each time. It stays on while the 60 photos that an administrator verified still prove the same.
