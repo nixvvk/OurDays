@@ -502,6 +502,14 @@ Do up to eight photos without names show the family? `application/octet-stream`:
 - 409 with `refresh` for another album or an unknown person, or with `code: "learning"` when the album does not know these people well enough.
 - 503 with `Retry-After` and `code: "busy"` while new photos are read, or `code: "reader"` when the face reader failed. 429 with `code: "limit"` after 10,000 copies in 24 hours.
 
+### POST /api/import/suggestions
+
+For a LAN import with uploads enabled and HTTP info advertising `suggestMembers`. [Member suggestions](../../album/IMPORT.md#member-suggestions-on-a-home-network) replace the waiting list with up to 40 proposed names, kinds and groups for this album ID and generation. No credentials, photos or library IDs. Returns only an acknowledgement. The list is private to administrators, in memory for up to seven days.
+
+### POST /api/admin/import/suggestions
+
+A signed-in administrator reviews `suggestions` from `GET /api/admin/members`. Send its `id`, the current family `revision` and edited `entries`. Empty entries dismiss the list. Stale approval returns 409. Approval uses the same validation and save transaction as Family.
+
 ### POST /api/admin/import/members
 
 Only when `GET /api/import/info` advertises `createMembers: true`. After the owner confirms the names and presses Send, sign in once over HTTPS. Supply the administrator session cookie and matching HTTPS Origin. Sign out after use. Never persist credentials. A comparison alone cannot add anyone.

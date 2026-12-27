@@ -2017,3 +2017,11 @@ Auto-hide was switched off: an administrator brought one of its photos back, cal
 Auto-hide was switched off: an earlier rule was restored, and it needs a verification of its own.	Автоприховування вимкнено: відновлено попереднє правило, і воно потребує власної перевірки.
 Auto-hide is paused: the private content reader is not available or has changed.	Автоприховування призупинено: зчитувач приватного вмісту недоступний або змінився.
 Auto-hide is off since the album was restored from a backup.	Автоприховування вимкнено після відновлення альбому з резервної копії.
+Names waiting from an import ·	Імена з імпорту, що чекають на перевірку ·
+Check these names before adding them. Clear a checkbox to leave a name out.	Перевірте імена перед додаванням. Зніміть позначку, щоб пропустити ім’я.
+Add all	Додати всіх
+Add selected names	Додати вибрані імена
+Dismiss list	Відхилити список
+Save your family changes first.	Спочатку збережіть зміни в родині.
+The list changed. Reload Family.	Список змінився. Оновіть сторінку родини.
+Add	Додати

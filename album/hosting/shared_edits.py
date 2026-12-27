@@ -26,7 +26,7 @@ PHOTO_ID=re.compile(r'[A-Za-z0-9_-]{1,160}')
 # What a checker may propose for an administrator's review: photos that look like documents, and intimate photos.
 REVIEW_KINDS=('document','sensitive')
 # Largest request body the admin routes accept; routes that carry a list of photo IDs need more than the default 4 KB.
-ADMIN_REQUEST_LIMITS={'/api/admin/homes/preview':524288,'/api/admin/homes/place':65536,'/api/admin/homes/apply':524288,'/api/admin/turns':524288,'/api/admin/import/members':32768,'/api/admin/import/update/apply':2*1024*1024,'/api/admin/import/update/preview':2*1024*1024,'/api/admin/held/add-many':196608,'/api/admin/members':32768,'/api/admin/restore-many':131072,'/api/admin/delete-many':131072,'/api/admin/review/decide':131072,'/api/admin/held/decide':32768}
+ADMIN_REQUEST_LIMITS={'/api/admin/import/suggestions':32768,'/api/admin/homes/preview':524288,'/api/admin/homes/place':65536,'/api/admin/homes/apply':524288,'/api/admin/turns':524288,'/api/admin/import/members':32768,'/api/admin/import/update/apply':2*1024*1024,'/api/admin/import/update/preview':2*1024*1024,'/api/admin/held/add-many':196608,'/api/admin/members':32768,'/api/admin/restore-many':131072,'/api/admin/delete-many':131072,'/api/admin/review/decide':131072,'/api/admin/held/decide':32768}
 REVIEW_PAGE=120
 ADMIN_REQUEST_LIMITS['/api/admin/pets']=32768  # Up to 200 photo IDs in one review.
 STACK_CHANCE=.15  # a group is stacked automatically when the chance that the family keeps more than one of its frames is at most this
@@ -4528,10 +4528,7 @@ class Handler(BaseHTTPRequestHandler):
    try:
     if path=='/api/uploads/status':return self.reply(200,uploads.status())
     if path=='/api/import/info':
-     # For an import app (IMPORT.md): the album's name and its members, so the app can match its people to them.
-     live=self.server.store.site_settings();source=live['site']['sourceLanguage']
-     extra=self.server.name_checks.info(secure=self.secure_request())
-     return self.reply(200,{**extra,**uploads.videos.info(),**self.server.store.import_dates(),'contract':2,'knownDetails':True,'recordsSenders':True,'backgroundImport':bool(uploads.finish_in_background),'processingProgress':bool(uploads.finish_in_background),'scans':True,'petScanReview':True,'unlabelledImport':True,'minimumMembers':True,'fileTime':True,'faceReader':bool(getattr(uploads.processing_handlers.get('faces'),'reader',None) and uploads.screening and not getattr(self.server.store,'recognition_block',None)),'album':live['site']['title'][source],'members':[{'id':m['id'],'name':home_rules.primary_name(m['name'],source),'aliases':m['aliases'],'kind':m.get('kind','person'),'group':m['group']} for m in live['members']]})
+     return self.reply(200,self.server.name_checks.app_info(uploads,self.secure_request(),home_rules.primary_name))
     if path=='/api/uploads/batches':return self.admin_request('GET','/api/admin/uploads/batches')
     match=re.fullmatch('/api/uploads/batches/([a-f0-9]{32})/plan',path)
     if match:return self.reply(200,uploads.plan(match[1]))
@@ -4801,7 +4798,13 @@ class Handler(BaseHTTPRequestHandler):
    if method=='POST' and path=='/api/admin/accounts/add':return self.reply(200,admin.add_account(payload.get('name'),payload.get('password'),payload.get('current')),robots)
    if method=='POST' and path=='/api/admin/accounts/password':return self.reply(200,admin.change_password(payload.get('current'),payload.get('password'),token),robots)
    if method=='POST' and path=='/api/admin/accounts/remove':return self.reply(200,admin.remove_account(payload.get('name'),payload.get('current')),robots)
-   if method=='GET' and path=='/api/admin/members':return self.reply(200,admin.members(),robots)
+   if method=='GET' and path=='/api/admin/members':
+    result=admin.members()
+    if hasattr(self.server,'name_checks') and (pending:=self.server.name_checks.pending()):result['suggestions']=pending
+    return self.reply(200,result,robots)
+   if method=='POST' and path=='/api/admin/import/suggestions' and hasattr(self.server,'name_checks'):
+    try:return self.reply(200,self.server.name_checks.pending(payload),robots)
+    except FileExistsError:return self.reply(409,{'refresh':True},robots)
    if method=='POST' and path=='/api/admin/members':return self.reply(200,admin.save_members(payload.get('members'),payload.get('revision')),robots)
    if method=='GET' and path=='/api/admin/hidden':return self.reply(200,admin.listing(),robots)
    if method=='GET' and path=='/api/admin/review':return self.reply(200,admin.review(),robots)
@@ -5017,6 +5020,10 @@ class Handler(BaseHTTPRequestHandler):
    if self.headers.get('Content-Type','').split(';')[0]!='application/json':return self.reply(415,{'error':'JSON required'})
    if not 0<size<=(1048576 if path=='/api/import/known' else 262144):raise ValueError('Invalid request size')
    payload=json.loads(self._read_body(size))
+   if path=='/api/import/suggestions':
+    if self.secure_request() or size>32768:return self.reply(400,{'error':'Invalid request'})
+    try:return self.reply(200,self.server.name_checks.offer(payload))
+    except (ValueError,FileExistsError):return self.reply(400,{'error':'Invalid or outdated list'})
    if path=='/api/import/known':return self.reply(200,uploads.known(payload))
    if path=='/api/import/batches':return self.reply(201,uploads.create_import(payload,getattr(self,'sending',None)))
    if uploads.finish_in_background:
