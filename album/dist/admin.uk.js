@@ -4774,7 +4774,7 @@ function drawTrainingCards(){
   const m=byId.get(id);
   const progressText=m.running&&m.progress&&Number.isInteger(m.progress.total)&&m.progress.total>0?`Оцінювання у фоні (${m.progress.done||0} з ${m.progress.total})…`:'Оцінювання у фоні…';
   const coverVotes=id==='covers'&&m.answers>0?Locale.count(m.answers,'choice'):'';
-  const status=m.running?progressText:m.pending>0?questionsWaiting(m.pending)+(coverVotes?` · ${coverVotes}`:''):m.audit?.state==='passed'?(coverVotes?`Налаштовано · ${m.rounds||0} раундів · ${coverVotes}`:`Налаштовано · ${m.rounds||0} раундів`):coverVotes||(m.answers>0||m.rounds>0?`Навчання: ${m.answers||0} відповідей`:m.startingParameters===true?'Стартові параметри':'Не налаштовано');
+  const status=m.running?progressText:m.pending>0?questionsWaiting(m.pending)+(coverVotes?` · ${coverVotes}`:''):m.audit?.state==='passed'?(coverVotes?`Configured · ${m.rounds||0} раундів · ${coverVotes}`:`Configured · ${m.rounds||0} раундів`):coverVotes||(m.answers>0||m.rounds>0?`Навчання: ${m.answers||0} відповідей`:m.startingParameters===true?'Стартові параметри':'Не налаштовано');
   // A second round is rejected while a question is open. Face training
   // has its own guided queue instead of a generic "more" provider.
   const primary=m.pending>0
@@ -6616,8 +6616,8 @@ async function optionalTools(){
  const face=toolsState.people,gate=toolsState.screening;
  indexReadyForReview=face==='indexed';
  tools.get('people').hidden=!indexReadyForReview;
- $('#people-capability').textContent=indexReadyForReview?'Індекс установлено':face==='off'?'Вимкнено':face==='empty'?'В індексі немає облич':'Стан невідомий';
- $('#screen-capability').textContent=gate==='configured'?'Налаштовано':gate==='incomplete'?'Налаштування не завершено. Завантажені фото чекають приватної перевірки.':gate==='off'?'Вимкнено':'Стан невідомий';
+ $('#people-capability').textContent=indexReadyForReview?'Індекс установлено':face==='ready'?'Увімкнено':face==='off'?'Вимкнено':face==='empty'?'В індексі немає облич':'Стан невідомий';
+ $('#screen-capability').textContent=gate==='configured'?'Увімкнено':gate==='incomplete'?'Налаштування не завершено. Завантажені фото чекають приватної перевірки.':gate==='off'?'Вимкнено':'Стан невідомий';
 }
 async function load(){
  $('#insecure-login').hidden=true;

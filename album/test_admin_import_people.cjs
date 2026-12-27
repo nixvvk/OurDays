@@ -144,3 +144,61 @@ test('code box shows the firewall port line only when the album answers on an ap
   assert.doesNotMatch(noPort.box.innerHTML,/8780|firewall|брандмауер/);
  }
 });
+test('copy buttons use TellUs.copy over plain HTTP and HTTPS, and hide localhost addresses (EN and UK)',async()=>{
+ const until='2026-12-31T10:00:00Z';
+ function runWithEnv({lang='en',origin='http://192.168.1.42:8779',hostname='192.168.1.42',secure=false,execOk=true,clipOk=true}={}){
+  const nodes={'.import-digits':{kind:'digits'},'.import-address':{kind:'address'}};
+  const selected=[],copied=[];
+  const box={hidden:true,innerHTML:'',replaceChildren(){this.innerHTML=''},closest:()=>({hidden:false}),querySelector:sel=>nodes[sel]||{focus(){}}};
+  const answers=[list(person('anna')),{code:'123456789012',until},list(person('anna',{until}))];
+  const ctx={navigation:1,activeTool:'members',calls:[],timers:[],toasts:[],selected,copied,
+   window:{isSecureContext:secure},location:{origin,hostname},
+   navigator:{clipboard:{writeText:async t=>{if(!clipOk)throw Error('no');copied.push(['clip',t])}}},
+   document:{hidden:false,createRange:()=>({selectNodeContents(n){selected.push(n)}}),execCommand:cmd=>{copied.push(['exec',cmd]);return execOk}},
+   getSelection:()=>({removeAllRanges(){},addRange(){}}),
+   $:()=>box,esc:v=>String(v).replace(/</g,'&lt;'),toast:t=>ctx.toasts.push(t),tabSignal:()=>undefined,askAdmin:async()=>true,
+   Locale:{locale:lang==='uk'?'uk':'en-GB',member:id=>({anna:'Anna'})[id]||id,error:t=>t},
+   setTimeout:fn=>{ctx.timers.push(fn);return 1},clearTimeout(){ctx.timers.length=0}};
+  ctx.api=async(path,payload)=>{ctx.calls.push([path,payload]);return answers.shift()};
+  vm.runInNewContext(fs.readFileSync(`dist/admin-tell-us${lang==='uk'?'.uk':''}.js`,'utf8')+';\n'+fs.readFileSync(`dist/admin-import-people${lang==='uk'?'.uk':''}.js`,'utf8')+';this.People=ImportPeople',ctx);
+  const press=async what=>{
+   const button={disabled:false,matches:k=>k===`[data-${what}]`,closest:k=>k==='button'?button:k==='.fam-code-box,.import-code'?box:null};
+   await box.onclick({target:button});assert.equal(button.disabled,false);
+  };
+  return {ctx,box,press,load:()=>ctx.People.load()};
+ }
+ // Plain HTTP on LAN: shows address and copies via marked selection + execCommand.
+ const httpLan=runWithEnv({origin:'http://192.168.1.42:8779',hostname:'192.168.1.42',secure:false,execOk:true});
+ await httpLan.load();await httpLan.press('code-new');
+ assert.match(httpLan.box.innerHTML,/http:\/\/192\.168\.1\.42:8779/);
+ assert.match(httpLan.box.innerHTML,/data-address-copy/);
+ await httpLan.press('code-copy');
+ assert.deepEqual(httpLan.ctx.selected,[{kind:'digits'}]);
+ assert.deepEqual(httpLan.ctx.copied,[['exec','copy']]);
+ assert.deepEqual(httpLan.ctx.toasts,['Code copied.']);
+ await httpLan.press('address-copy');
+ assert.deepEqual(httpLan.ctx.selected,[{kind:'digits'},{kind:'address'}]);
+ assert.deepEqual(httpLan.ctx.copied,[['exec','copy'],['exec','copy']]);
+ assert.deepEqual(httpLan.ctx.toasts,['Code copied.','Address copied.']);
+ // Plain HTTP when execCommand fails: leaves text marked and shows keyboard-copy toast.
+ const httpFail=runWithEnv({origin:'http://192.168.1.42:8779',hostname:'192.168.1.42',secure:false,execOk:false});
+ await httpFail.load();await httpFail.press('code-new');
+ await httpFail.press('code-copy');
+ assert.deepEqual(httpFail.ctx.toasts,['The code is marked. Copy it with your keyboard.']);
+ // Secure HTTPS on LAN: uses navigator.clipboard.writeText directly.
+ const httpsLan=runWithEnv({origin:'https://album.local',hostname:'album.local',secure:true});
+ await httpsLan.load();await httpsLan.press('code-new');
+ await httpsLan.press('code-copy');await httpsLan.press('address-copy');
+ assert.deepEqual(httpsLan.ctx.copied,[['clip','1234 5678 9012'],['clip','https://album.local']]);
+ assert.deepEqual(httpsLan.ctx.toasts,['Code copied.','Address copied.']);
+ // Localhost / 127.0.0.1 / [::1]: never shows the useless loopback address or Copy address; explains where to find the right one.
+ for(const [origin,hostname] of [['http://localhost:8779','localhost'],['http://127.0.0.1:8779','127.0.0.1'],['http://[::1]:8779','[::1]']]){
+  for(const lang of ['en','uk']){
+   const local=runWithEnv({lang,origin,hostname});
+   await local.load();await local.press('code-new');
+   assert.doesNotMatch(local.box.innerHTML,/127\.0\.0\.1|localhost|\[::1\]|data-address-copy/);
+   assert.match(local.box.innerHTML,lang==='uk'?/домашній мережі/:(/home network address/));
+   if(lang==='uk')assert.doesNotMatch(local.box.innerHTML.replace(/<[^>]*>/g,' ').replace(/Anna|Mac|Our Days|Windows/g,''),/[A-Za-z]{2,}/);
+  }
+ }
+});
