@@ -8,12 +8,12 @@ from contextlib import closing
 import json
 
 try:
-    from . import error_log, uploads as photos, video_own, video_private, video_twins
+    from . import error_log, uploads as photos, video_again, video_own, video_twins
 except ImportError:
     import error_log
     import uploads as photos
+    import video_again
     import video_own
-    import video_private
     import video_twins
 
 LATE = """FROM video_files f JOIN upload_batches b ON b.id=f.batch WHERE f.status='ready' AND b.published=1
@@ -35,7 +35,7 @@ def settle(db, batch, copies, uploads):
     gone, back = [], video_own.withdrawn(db, batch, photos.MEMBERS, uploads)
     for row in db.execute("SELECT * FROM video_files WHERE batch=? AND status='ready' ORDER BY rowid", (batch,)).fetchall():
         details = json.loads(row['details'])
-        if 'asked' not in details or video_private.stopped(db, uploads, row):
+        if 'asked' not in details or video_again.stopped(db, uploads, row):
             continue
         # Two copies that were held at the same time can both be allowed.
         twin = db.execute("""SELECT id FROM video_files WHERE sha256=? AND size=? AND id!=? AND (status='published' OR
@@ -105,7 +105,7 @@ def place(uploads, batch):
                 current = db.execute(ready, (batch,)).fetchall()
                 if [(r['id'], r['details']) for r in current] != [(r['id'], r['details']) for r in rows]:
                     raise ValueError('The videos of this import have changed. Finish it again.')
-                if any(video_private.stopped(db, uploads, row) for row in rows):
+                if any(video_again.stopped(db, uploads, row) for row in rows):
                     return
                 if video_own.withdrawn(db, batch, photos.MEMBERS, uploads):
                     return                          # changed a moment ago: the next round lets them wait
