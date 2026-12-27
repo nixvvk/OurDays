@@ -166,6 +166,12 @@ class Sure(unittest.TestCase):
                                   ({'kit': 'adult:2000'}, 0, 'lia'), ({'kit': MONTH - 120}, 0, 'lia'), ({}, 0, 'lia')):
             self.assertEqual(self.sure(LIA, photos(n), {'lia': lia, **more}), expected, (more, n))
 
+    def test_whoever_was_twice_on_one_photo_gets_no_name(self):
+        tracks = clear(('v1', None, LIA), ('v2', None, MUM))
+        self.assertEqual(own(tracks, album(9, ('lia', LIA), ('mum', MUM)), self.ADULTS, ('mum',)), ({1: 'lia', 2: 'mum'}, set()))
+        # Her face may now be anybody, also somebody who has to be kept out.
+        self.assertEqual(own(tracks, album(9, ('lia', LIA), ('mum', MUM)), self.ADULTS, ('mum',), {'lia'}), ({2: 'mum'}, {(1, 'mum')}))
+
     def doubt(self, vector, count=10, strong=True, away=('mum',)):
         return own(clear(('v1', None, vector), strong=strong), album(count, ('lia', LIA), ('mum', MUM)), self.ADULTS, away)[1]
 
@@ -191,6 +197,7 @@ class Files(unittest.TestCase):
                 db.execute('CREATE TABLE photo(photo TEXT,x REAL,y REAL,name TEXT,event TEXT,year INTEGER,month INTEGER,strong INTEGER)')
                 db.execute('CREATE TABLE born(name TEXT,month INTEGER)')
                 db.execute('CREATE TABLE away(name TEXT)')
+                db.execute('CREATE TABLE twice(name TEXT)')
                 db.execute("INSERT INTO born VALUES('lia',?)", (1980 * 12,))
                 db.execute("INSERT INTO away VALUES('mum')")
                 db.execute('CREATE TABLE ask(id INTEGER PRIMARY KEY,person TEXT,whole INTEGER)')

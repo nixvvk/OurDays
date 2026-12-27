@@ -80,9 +80,10 @@ def suggest(tracks, photos):
     return found
 
 
-def own(tracks, photos, born, away):
+def own(tracks, photos, born, away, twice=()):
     """({track id: name}, {(track id, name)}): the faces that the album is sure about, and for the others who of `away`
     cannot be ruled out. `away` are the people whom somebody keeps out of an import, `born` {everybody in the family: month of birth, or None}.
+    `twice`: the people whom the album found twice on one photo (shared_exam.twice). It keeps asking about them, here too.
 
     The rule is the one for photos that shared_exam.py tests, with the same clear examples from photos. A face that
     somebody named in a video only speaks against a name."""
@@ -110,6 +111,8 @@ def own(tracks, photos, born, away):
             if not tracks.strong[i] or not ranking:
                 continue
             name, found = names[ranking[0].member - 1], []
+            if name in twice:
+                continue
 
             def best():
                 found.append(timely(ranking, born.get(name), tracks.months[i], example(tracks, i, len(events) + 1), compared[name]))
@@ -199,8 +202,9 @@ def execute(source, readings, output):
                 for key, person, whole in db.execute('SELECT id,person,whole FROM ask').fetchall()}
         born = dict(db.execute('SELECT name,month FROM born'))
         away = [name for name, in db.execute('SELECT name FROM away ORDER BY name')]
+        twice = {name for name, in db.execute('SELECT name FROM twice')}
         photos = photo_faces(db, readings)
-    known, doubt = own(tracks, photos, born, away)
+    known, doubt = own(tracks, photos, born, away, twice)
     os.close(os.open(output, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
     try:
         with closing(sqlite3.connect(output)) as db, db:

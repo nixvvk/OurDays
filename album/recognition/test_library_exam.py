@@ -119,7 +119,7 @@ class ExamTests(unittest.TestCase):
 
 
 class PlannedExamTests(unittest.TestCase):
-    def planned(self, suggested=(), baby=False, like=None, saved=(), recent=None, family=None, named=0):
+    def planned(self, suggested=(), baby=False, like=None, saved=(), recent=None, family=None, named=0, pairs=()):
         people = [dict(id=m, kind='member', **({'adultSince': int(born[6:])} if isinstance(born, str) else {'born': born}))
                   for m, born in (family or dict.fromkeys('abcd')).items()]
         if baby:
@@ -148,6 +148,10 @@ class PlannedExamTests(unittest.TestCase):
                                  new=[mix(70, 71, .9)]).items():
             photos.append(dict(photo=key, year=2020, month=MAY, names=[], named=False, event='pending-2020-01-01'))
             readings[key] = [self.face(v, .2+.4*i) for i, v in enumerate(vectors)]
+        for n, pair in enumerate(pairs):        # two faces like Anna on one photo
+            pair = dict(dict(event=f'pair{n}', names=[], links=[], x=(.2, .6)), **pair)
+            photos.append(dict(photo=f'pair{n}', year=2020, month=MAY, named=bool(pair['names']), **{k: pair[k] for k in ('event', 'names', 'links')}))
+            readings[f'pair{n}'] = [self.face(UNIT[0], x) for x in pair['x']]
         rule = dict(version='test', score=.68, margin=.10, line=.40, calibrate=True)
         return plan(dict(interface=2, rule=rule, people=people, photos=photos, saved=list(saved), hints=[]), readings,
                     dict.fromkeys(readings, (400, 300)))
@@ -185,6 +189,27 @@ class PlannedExamTests(unittest.TestCase):
                 exam = result['people']['a']['exam']
                 self.assertEqual((exam['passed'], exam['unknown'], exam['unknownAge']), (True, others, others if eva[0] is None else []))
                 self.assertEqual(result['people']['c']['exam']['unknown'], [])
+
+    def test_one_person_twice_on_photos_of_two_events_is_somebody_else_too(self):
+        def answer(photo, x, who=None, no=(), nobody=False):
+            return {'id': f'{photo}{x}', 'photo': photo, 'x': x, 'y': .5, 'size': .2, 'width': 400, 'height': 300, 'nobody': nobody, 'is_not': list(no), 'is': who}
+        for pairs, saved, found in (
+                ([{}], (), 0), ([{}, {}], (), 2), ([{}, {}, {}], (), 3),
+                ([dict(event='day')]*4, (), 0),                                     # a mirror and a picture on the wall at one event
+                ([dict(links=['copy'])]*4, (), 0),                                  # one collage, saved on several days
+                ([dict(x=(.5, .52))]*4, (), 0),                                     # one face that was found twice
+                ([dict(names=['a'])]*2, (), 2),
+                ([{}, {}], [answer('pair0', .2, 'a')], 2),                          # the other face is still open
+                ([{}, {}], [answer('pair0', .2, 'a'), answer('pair0', .6, nobody=True)], 0),    # a mirror that somebody set aside
+                ([{}, {}], [answer('pair0', .6, no=['a'])], 0)):                    # somebody says that this is not Anna
+            with self.subTest(pairs=pairs, saved=saved):
+                result = self.planned(pairs=pairs, saved=saved)
+                rows = {r['photo']: r for r in result['faces'] if not r['photo'].isdigit()}
+                self.assertEqual(rows['one'].get('sure'), None if found else 'a')
+                self.assertEqual(rows['one']['suggestion'], dict(person='a', strength='sure'))      # a question
+                self.assertEqual(rows['close']['sure'], 'c')
+                self.assertEqual({m: s['exam']['twice'] for m, s in result['people'].items()}, dict(a=found, b=0, c=0, d=0))
+                self.assertTrue(result['people']['a']['exam']['passed'])
 
     def test_a_new_baby_does_not_get_the_name_of_the_older_child(self):
         result = self.planned(baby=True)

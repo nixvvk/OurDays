@@ -2595,6 +2595,9 @@ class HeldInboxTests(AdminBase):
   self.assertEqual(add(first,second)[0],400)
   self.assertEqual([self.state(i)[1]['privacy'] for i in (a,b)],['hold','hold'])
   view(a)
+  # The server notes the view after the last byte. With a clock that has already moved the view would never expire.
+  previews=self.server.admin.previews
+  with previews.lock:self.assertTrue(previews.lock.wait_for(lambda:not previews.pending,10))
   with patch('time.monotonic',return_value=time.monotonic()+3601):
    with self.assertRaises(ValueError):
     self.server.admin.held_confirm(previous.split('=',1)[1],dict(photo=a,privacyChecked=True))

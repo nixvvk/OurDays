@@ -3,6 +3,7 @@
 A suggestion is a question to an administrator, never a name. The candidates are the videos that a check of one person can
 ask about. Both are only a cache: they are made again after a name, a video or the faces of the photos changed."""
 from contextlib import closing
+import json
 from math import sumprod
 from pathlib import Path
 import sqlite3
@@ -20,7 +21,7 @@ except ImportError:
     from library_names import GUESSED
 
 # Bump when recognition/video_match.py changes who can be named automatically.
-RULE = 'shared-1'
+RULE = 'shared-2'
 PAUSE, LONG = 20, 300           # seconds between two runs: usually, and while videos wait to be read or after a failure
 
 
@@ -111,14 +112,27 @@ def questions(db, members):
     return named, asks
 
 
-def photo_faces(admin, active, members):
-    """The confirmed faces in photos that the album shows, by the centre of the face."""
+def of_index(admin, active, sql):
+    """Rows of the index of the photos, or none when there is no index yet."""
     path = people_generation.filename(admin.store.db, active) if active else None
     if not path or path.is_symlink() or not path.is_file():
         return []
-    shown = admin.album_index()
     with closing(sqlite3.connect(path.absolute().as_uri() + '?mode=ro', uri=True)) as index:
-        rows = index.execute('SELECT photo,x+w/2,y+h/2,example,strong FROM face WHERE example IS NOT NULL').fetchall()
+        return index.execute(sql).fetchall()
+
+
+def twice(admin, active):
+    """The people whom the album found twice on one photo in several events (recognition/shared_exam.py)."""
+    return sorted(m for data, in of_index(admin, active, 'SELECT data FROM summary') for m, stats in json.loads(data).items()
+                  if (stats.get('exam') or {}).get('twice'))
+
+
+def photo_faces(admin, active, members):
+    """The confirmed faces in photos that the album shows, by the centre of the face."""
+    rows = of_index(admin, active, 'SELECT photo,x+w/2,y+h/2,example,strong FROM face WHERE example IS NOT NULL')
+    if not rows:
+        return []
+    shown = admin.album_index()
     return [(photo, x, y, member, shown[photo][0]['id'], year(shown[photo][1].get('date')), month(shown[photo][1]), int(bool(strong)))
             for photo, x, y, member, strong in rows
             if member in members and photo in shown and not shown[photo][2]]
@@ -164,7 +178,7 @@ def refresh(store, reader, admin, scope, family):
             born = months_of_birth(db, members)
         with tempfile.TemporaryDirectory(dir=reader.path.parent, prefix='.face-') as folder:
             source, target = Path(folder) / 'list', Path(folder) / 'new'
-            write(source, tracks, photo_faces(admin, key.split(' ')[1], members), asks, born, away)
+            write(source, tracks, photo_faces(admin, key.split(' ')[1], members), asks, born, away, twice(admin, key.split(' ')[1]))
             reader.child('video_match', '--input', source, '--faces', reader.path, '--output', target,
                          stopped=lambda: store.stop.is_set() or videos.photos_wait())
             with closing(sqlite3.connect(target)) as result:
@@ -196,7 +210,7 @@ def refresh(store, reader, admin, scope, family):
     videos.match_after = [end + max(PAUSE, 10 * (end - began)), end + max(LONG, 10 * (end - began))]
 
 
-def write(path, tracks, photos, asks, born=(), away=()):
+def write(path, tracks, photos, asks, born=(), away=(), twice=()):
     path.touch(mode=0o600, exist_ok=False)
     with closing(sqlite3.connect(path)) as db:
         db.execute('PRAGMA journal_mode=OFF')
@@ -204,12 +218,14 @@ def write(path, tracks, photos, asks, born=(), away=()):
         db.execute('CREATE TABLE photo(photo TEXT,x REAL,y REAL,name TEXT,event TEXT,year INTEGER,month INTEGER,strong INTEGER)')
         db.execute('CREATE TABLE born(name TEXT,month INTEGER)')
         db.execute('CREATE TABLE away(name TEXT)')
+        db.execute('CREATE TABLE twice(name TEXT)')
         db.execute('CREATE TABLE ask(id INTEGER PRIMARY KEY,person TEXT,whole INTEGER)')
         db.execute('CREATE TABLE example(ask INTEGER,face INTEGER)')
         db.executemany('INSERT INTO track VALUES(?,?,?,?,?,?,?)', tracks)
         db.executemany('INSERT INTO photo VALUES(?,?,?,?,?,?,?,?)', photos)
         db.executemany('INSERT INTO born VALUES(?,?)', born)
         db.executemany('INSERT INTO away VALUES(?)', ((name,) for name in away))
+        db.executemany('INSERT INTO twice VALUES(?)', ((name,) for name in twice))
         db.executemany('INSERT INTO ask VALUES(?,?,?)', ((key, member, ident is None) for key, (member, ident, _) in asks.items()))
         db.executemany('INSERT INTO example VALUES(?,?)', ((key, face) for key, (_, ident, faces) in asks.items() if ident is not None for face in faces))
         db.commit()

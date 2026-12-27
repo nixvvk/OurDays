@@ -96,7 +96,7 @@ def answers(db, photos, members, files, pets):
 
 # The exam and the rule for names that the album gives by itself. A new value lets an updated album compare all faces again.
 # It is no part of `rule`, because that would also end the checks that an administrator has begun.
-EXAM = 'shared-1'
+EXAM = 'shared-2'
 HELD = 'pending-private-'     # the event of a photo that a check holds back. Also a 'pending-' one, so `sure` counts for it
 
 
