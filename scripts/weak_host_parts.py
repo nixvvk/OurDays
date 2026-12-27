@@ -365,7 +365,7 @@ def prepare_part2_template(mod, image: str, readers_vol: str, base_photos: list[
 def clone_volume(mod, image: str, src_vol: str, dst_vol: str) -> None:
     copy_code = (
         "import pathlib, shutil\n"
-        "src, dst = pathlib.Path('/src'), pathlib.Path('/dst')\n"
+        "src, dst = pathlib.Path('/data/backup'), pathlib.Path('/data/album')\n"
         "for p in src.iterdir():\n"
         "    target = dst / p.name\n"
         "    if p.is_dir(): shutil.copytree(p, target, symlinks=True)\n"
@@ -373,7 +373,7 @@ def clone_volume(mod, image: str, src_vol: str, dst_vol: str) -> None:
     )
     res = mod.run([
         "docker", "run", "--rm", "--entrypoint", "python",
-        "-v", f"{src_vol}:/src:ro", "-v", f"{dst_vol}:/dst",
+        "-v", f"{src_vol}:/data/backup:ro", "-v", f"{dst_vol}:/data/album",
         image, "-c", copy_code,
     ], check=False)
     if res.returncode != 0:

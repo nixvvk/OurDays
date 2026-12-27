@@ -6,4 +6,4 @@ cpus=1
 photos=300
 videos=10
 idle_minutes=30
-run=part2-2
+run=part2-3
