@@ -132,7 +132,9 @@ class ImportJourneyTests(test_admin.AdminBase):
             generation, suggestions = refresh()
             self.assertEqual(suggestions[known], dict(person=members[i % 2], strength="sure"))
             self.assertIsNone(suggestions[unfamiliar])
-            self.assertFalse({document, private}.intersection(suggestions))
+            # Held photos are read for the names on their cards. Confirm people never gets them.
+            self.assertTrue({document, private} <= suggestions.keys())
+            self.assertFalse({document, private}.intersection(people_input.awaiting(admin)))
             self.assertFalse({document, private}.intersection(admin.album_index()))
             self.assertFalse(set(later).intersection(admin.album_index()))
             with opened(admin.store.db) as db:
