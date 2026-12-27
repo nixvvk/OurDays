@@ -460,7 +460,8 @@ def run_part1(image: str, readers_vol: str, memory: str, cpus: str,
             image,
         ])
         boot_s = wait_album_open(container, client, timeout_s=300)
-        logs = run(["docker", "logs", "--no-color", container]).stdout
+        log_res = run(["docker", "logs", container])
+        logs = (log_res.stdout or "") + "\n" + (log_res.stderr or "")
         codes = re.findall(r"Setup code:[ \t]+([^\r\n]+)", logs)
         if not codes:
             raise RuntimeError("No setup code found in container logs")
