@@ -57,7 +57,7 @@ py -m venv .venv
 .venv\Scripts\python setup_readers.py
 ```
 
-From here on, where this guide writes `.venv/bin/python`, write `.venv\Scripts\python` on Windows. If `python3 --version` shows Python 3.15, use `python3.14 -m venv .venv` (or `python3.12` / `python3.13`) instead.
+From here on, where this guide writes `.venv/bin/python`, write `.venv\Scripts\python` on Windows. Python 3.15 does not work yet. If `python3 --version` shows it, use `python3.14 -m venv .venv` (or `python3.12`, `python3.13`) instead.
 
 Setup fetches pinned Python wheels from PyPI and about 660 MB of models from the NudeNet wheel and the OpenCV and Xenova repositories on Hugging Face. It checks SHA-256 hashes, builds a separate environment under `~/.ourdays-readers` and runs both workers on generated inputs. When it finishes with `Offline self-tests passed.`, continue to [Step 3](#3-start-the-album) (or [Step 2](#2-describe-your-family) if you prefer editing `config/family.json` upfront). Keep that folder private, outside your album and backups. Only the installer fetches files. If interrupted, repeat the setup command. Verified files are reused. Each model has a 30-minute download limit.
 
