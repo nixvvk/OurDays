@@ -47,10 +47,12 @@ def cause(example):
 
 
 def quiet(scores, limits):
-    """No direct hold from genitals, or from anus/buttocks under the new scene tables."""
+    """No direct hold from genitals, or from anus/buttocks/bare_small under the new tables."""
     if any(scores[k] >= min(limits[k], screening.START[k]) for k in screening.GENITALS):
         return False
     if screening.has_scene_scores(scores) and any(scores[k] >= cut for k, cut in screening.DIRECT_EXTRA):
+        return False
+    if screening.has_bare_scores(scores) and scores['bare_small'] >= screening.BARE_SMALL_HOLD:
         return False
     return True
 

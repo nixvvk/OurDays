@@ -18,11 +18,13 @@ ANUS_HOLD = .25            # Direct anus zone hold (never weakened by Safe answe
 BUTTOCKS_HOLD = .25        # Direct buttocks zone hold (never weakened by Safe answers).
 OUTDOOR_CLEAR = .20        # Outdoor score below which a scene hold is confirmed (indoor/home).
 SCENE_V3_HOLD = .50        # Separate v3_no_bath_no_undressing score that also confirms a scene hold outdoors.
+BARE_SMALL_HOLD = .70      # Separate bare_small score that holds by itself (never weakened by Safe answers).
+BARE_SCENE_MIN = .05       # Minimum bare score required to keep a scene-only hold.
 # Learned thresholds saved under an earlier start (.60) are not reused.
 RULE_VERSION = 2
 ZONES = ('FEMALE_GENITALIA_EXPOSED', 'MALE_GENITALIA_EXPOSED', 'FEMALE_BREAST_EXPOSED')
 FIELDS = (*ZONES, 'BUTTOCKS_EXPOSED', 'ANUS_EXPOSED', 'context', 'erotic', 'paper', 'screen')
-EXTRA_FIELDS = ('outdoor', 'scene_v3', 'scene_checked')
+EXTRA_FIELDS = ('outdoor', 'scene_v3', 'bare', 'bare_small', 'scene_checked', 'bare_checked')
 STORED_FIELDS = FIELDS + EXTRA_FIELDS
 GENITALS = ZONES[:2]
 DIRECT_EXTRA = (('ANUS_EXPOSED', ANUS_HOLD), ('BUTTOCKS_EXPOSED', BUTTOCKS_HOLD))
@@ -76,10 +78,14 @@ def decode(raw, request, *, include_pet=False, include_id=False):
         id_card = float(entry)
     if isinstance(data, dict) and 'scene' in data:
         entry = data.pop('scene')
-        if (type(entry) is not dict or set(entry) != {'outdoor', 'sceneV3'} or
+        keys = set(entry) if type(entry) is dict else None
+        if (keys not in ({'outdoor', 'sceneV3'}, {'outdoor', 'sceneV3', 'bare', 'bareSmall'}) or
                 not all(type(v) in (float, int) and 0 <= v <= 1 and math.isfinite(v) for v in entry.values())):
             raise ValueError('Invalid scene score')
         scene = {'outdoor': float(entry['outdoor']), 'scene_v3': float(entry['sceneV3'])}
+        if 'bare' in entry:
+            scene['bare'] = float(entry['bare'])
+            scene['bare_small'] = float(entry['bareSmall'])
     if (type(data) is not dict or set(data) != {'request', 'version', 'models', 'scores'}
             or type(data['version']) is not int or data['version'] != 1
             or data['request'] != request.hex() or data['models'] != MODELS):
@@ -97,12 +103,18 @@ def decode(raw, request, *, include_pet=False, include_id=False):
     return (scores, pet) if include_pet else scores
 
 
+def reset_heads(gate, value=None):
+    """Reset cached optional CLIP head flags on a screening gate."""
+    gate.id_head = gate.scene_head = gate.bare_head = value
+
+
 def decode_for(gate, raw, request, *, include_pet=False, include_id=False):
     """Decode one worker reply and remember which optional CLIP heads it emitted."""
     out = (decode(raw, request, include_pet=include_pet, include_id=True)
            if include_id else decode(raw, request, include_pet=include_pet))
     vals = out[0] if isinstance(out, tuple) else out
     gate.scene_head = has_scene_scores(vals)
+    gate.bare_head = has_bare_scores(vals)
     if include_id:
         gate.id_head = out[-1] is not None
     return out
@@ -141,9 +153,15 @@ def has_scene_scores(scores):
     return 'outdoor' in scores and 'scene_v3' in scores
 
 
+def has_bare_scores(scores):
+    return 'bare' in scores and 'bare_small' in scores
+
+
 def scene_confirmed(scores):
-    """Second sign confirming a scene hold when outdoor.f32 and private_scene.f32 are present."""
-    return scores['outdoor'] < OUTDOOR_CLEAR or scores['scene_v3'] >= SCENE_V3_HOLD
+    """Second sign confirming a scene hold when outdoor.f32 and private_scene.f32 (and optionally bare.f32) are present."""
+    if not (scores['outdoor'] < OUTDOOR_CLEAR or scores['scene_v3'] >= SCENE_V3_HOLD):
+        return False
+    return not has_bare_scores(scores) or scores['bare'] >= BARE_SCENE_MIN
 
 
 def breast_limit(thresholds=None):
@@ -166,6 +184,8 @@ def classify(scores, thresholds=None):
         if any(scores[k] >= cut for k, cut in DIRECT_EXTRA):
             return 'hold'
         if scores[ZONES[2]] >= breast_limit(thresholds):
+            return 'hold'
+        if has_bare_scores(scores) and scores['bare_small'] >= BARE_SMALL_HOLD:
             return 'hold'
         if scores['context'] >= levels['context'] and scene_confirmed(scores):
             return 'hold'
@@ -202,6 +222,22 @@ def has_scene_head(gate):
         return False
     clip = root / 'clip'
     tables = (clip / 'outdoor.f32', clip / 'private_scene.f32')
+    return all(not p.is_symlink() and p.is_file() for p in tables) or (
+        not (clip / 'prompts.f32').exists() and (clip / 'text_model.onnx').is_file())
+
+
+def has_bare_head(gate):
+    """True when the screening gate has the scene + bare/bare_small tables or has not yet ruled them out."""
+    if gate is None:
+        return False
+    known = getattr(gate, 'bare_head', None)
+    if known is not None:
+        return bool(known)
+    root = getattr(gate, 'root', None)
+    if root is None:
+        return False
+    clip = root / 'clip'
+    tables = (clip / 'outdoor.f32', clip / 'private_scene.f32', clip / 'bare.f32', clip / 'bare_small.f32')
     return all(not p.is_symlink() and p.is_file() for p in tables) or (
         not (clip / 'prompts.f32').exists() and (clip / 'text_model.onnx').is_file())
 

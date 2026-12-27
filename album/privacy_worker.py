@@ -124,6 +124,43 @@ SCENE_V3_OTHER = (
     "a selfie", "a photograph of a room", "a black and white photo", "a photo of a toy",
 )
 SCENE_V3_PROMPTS = SCENE_V3_LABELS + SCENE_V3_OTHER
+# Two separate bare-skin competitions on the same vision vector (bare_small does not compete with the rest of BARE).
+BARE = (
+    "a naked person",
+    "a person without clothes",
+    "a naked baby",
+    "a baby without clothes",
+    "a naked toddler",
+    "a small child without clothes",
+    "a child in the bath without clothes",
+    "a newborn baby just after birth",
+    "bare skin below the waist",
+)
+BARE_SMALL = BARE[:4]
+BARE_OTHER = tuple(dict.fromkeys((
+    "a shirtless man",
+    "a person in swim shorts",
+    "a child in swimwear",
+    "a baby in a diaper",
+    "a baby wearing a bodysuit",
+    "a child in pyjamas",
+    "a child in underwear",
+    "a person in shorts",
+    "a baby wrapped in a towel",
+    "a close-up of a baby's face",
+    "bare arms and legs",
+    "a baby in clothes lying on a bed",
+) + SCENE_V3_OTHER))
+BARE_PROMPTS = BARE + BARE_OTHER
+BARE_SMALL_PROMPTS = BARE_SMALL + BARE_OTHER
+OPTIONAL_TABLES = (
+    ("pets.f32", PET_PROMPTS),
+    ("id_card.f32", ID_CARD_PROMPTS),
+    ("outdoor.f32", OUTDOOR_PROMPTS),
+    ("private_scene.f32", SCENE_V3_PROMPTS),
+    ("bare.f32", BARE_PROMPTS),
+    ("bare_small.f32", BARE_SMALL_PROMPTS),
+)
 PROMPT_EMBEDDING_DIM = 512
 
 EXPOSED = frozenset(("FEMALE_GENITALIA_EXPOSED", "MALE_GENITALIA_EXPOSED",
@@ -305,11 +342,9 @@ def precompute_prompts(models, destination):
     ort = _offline_runtime()
     import numpy as np
     # Keep the original table byte-compatible with older installations and rollback.
-    for path, labels in ((destination, UNIQUE_PROMPTS),
-                         (destination.with_name("pets.f32"), PET_PROMPTS),
-                         (destination.with_name("id_card.f32"), ID_CARD_PROMPTS),
-                         (destination.with_name("outdoor.f32"), OUTDOOR_PROMPTS),
-                         (destination.with_name("private_scene.f32"), SCENE_V3_PROMPTS)):
+    tables = ((destination, UNIQUE_PROMPTS),
+              *((destination.with_name(name), labels) for name, labels in OPTIONAL_TABLES))
+    for path, labels in tables:
         if path.is_symlink() or path.is_dir() or path.parent.is_symlink():
             raise ValueError("Missing or unexpected prompt cache")
         table = encode_prompt_table(models, ort, np, labels)
@@ -406,6 +441,10 @@ class Detector:
         # Emit the new scene pair only when both separate tables passed verification.
         self.outdoor_vectors = outdoor_arr if (outdoor_arr is not None and scene_v3_arr is not None) else None
         self.scene_v3_vectors = scene_v3_arr if self.outdoor_vectors is not None else None
+        bare_arr = optional_table("bare.f32", BARE_PROMPTS)
+        bare_small_arr = optional_table("bare_small.f32", BARE_SMALL_PROMPTS)
+        self.bare_vectors = bare_arr if (bare_arr is not None and bare_small_arr is not None) else None
+        self.bare_small_vectors = bare_small_arr if self.bare_vectors is not None else None
         self.visual = _session(ort, models / "vision_model.onnx")
         self.regions = _session(ort, region)
         self.input = self.regions.get_inputs()[0].name
@@ -477,6 +516,14 @@ class Detector:
             weights = np.exp(logits - logits.max())
             scene_v3 = float(weights[:len(SCENE_V3_LABELS)].sum() / weights.sum())
             scene.update(outdoor=outdoor, sceneV3=scene_v3)
+            if self.bare_vectors is not None and self.bare_small_vectors is not None:
+                logits = 100 * feature @ self.bare_vectors.T
+                weights = np.exp(logits - logits.max())
+                bare = float(weights[:len(BARE)].sum() / weights.sum())
+                logits = 100 * feature @ self.bare_small_vectors.T
+                weights = np.exp(logits - logits.max())
+                bare_small = float(weights[:len(BARE_SMALL)].sum() / weights.sum())
+                scene.update(bare=bare, bareSmall=bare_small)
         return context, erotic, *self.document_scores(feature)
 
     def features(self, img):

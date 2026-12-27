@@ -64,15 +64,36 @@ class Privacy(document_rounds.Documents):
 
     @property
     def has_extra_head(self):
-        return bool(self.uploads and screening.has_scene_head(self.uploads.screening))
+        if not self.uploads:
+            return frozenset()
+        gate = self.uploads.screening
+        heads = set()
+        if screening.has_scene_head(gate):
+            heads.add('scene')
+        if screening.has_bare_head(gate):
+            heads.add('bare')
+        return frozenset(heads)
 
     def _needs_refresh(self, photo, values, model):
-        return (self.has_extra_head and not screening.has_scene_scores(values)
-                and not values.get('scene_checked') and (photo, model) not in self._id_tried)
+        if (photo, model) in self._id_tried:
+            return False
+        heads = self.has_extra_head
+        if 'scene' in heads and not screening.has_scene_scores(values) and not values.get('scene_checked'):
+            return True
+        return 'bare' in heads and not screening.has_bare_scores(values) and not values.get('bare_checked')
 
     def _mark_checked(self, photo, values, model, had_head):
-        if had_head and not screening.has_scene_scores(values):
+        if not had_head:
+            return
+        heads = had_head if isinstance(had_head, frozenset) else frozenset(('scene',))
+        missing = False
+        if 'scene' in heads and not screening.has_scene_scores(values):
             values['scene_checked'] = 1
+            missing = True
+        if 'bare' in heads and not screening.has_bare_scores(values):
+            values['bare_checked'] = 1
+            missing = True
+        if missing:
             self._id_tried.add((photo, model))
 
     def request(self, db):
@@ -226,6 +247,8 @@ class Privacy(document_rounds.Documents):
                 + [values[k]-cut for k, cut in screening.DIRECT_EXTRA]
                 + [values[screening.ZONES[2]]-screening.breast_limit(thresholds)]
             )
+            if screening.has_bare_scores(values):
+                distances.append(values['bare_small']-screening.BARE_SMALL_HOLD)
             if screening.scene_confirmed(values):
                 distances.append(values['context']-thresholds['context'])
         else:

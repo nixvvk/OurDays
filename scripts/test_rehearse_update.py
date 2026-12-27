@@ -32,6 +32,18 @@ class RehearseUpdateTests(unittest.TestCase):
             hashes = MOD.hash_tree(root)
             self.assertEqual(sorted(hashes.keys()), ["a.txt", "sub/b.txt"])
 
+    def test_rehearse_reader_tables_builds_new_clip_tables_on_update(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            old_code = root / "old_album"
+            old_code.mkdir()
+            (old_code / "privacy_worker.py").write_bytes(b"# older privacy_worker without bare tables\n")
+            tables = MOD.rehearse_reader_tables(root, old_code, ROOT / "album")
+            self.assertEqual(
+                tables,
+                ["bare.f32", "bare_small.f32", "id_card.f32", "outdoor.f32", "pets.f32", "private_scene.f32", "prompts.f32"],
+            )
+
     def test_workflow_is_manual_only_and_read_only(self):
         raw = (ROOT / ".github/workflows/rehearse-update.yml").read_text(encoding="utf-8")
         wf = "\n".join(line for line in raw.splitlines() if not line.lstrip().startswith("#"))

@@ -31,6 +31,8 @@ SCALES = dict(lines=12, words=60, unique=25, ratio=2.2, fields=2)
 # Change any limit on one line here; screening.py, uploads.py and video_frames.py defer to this module.
 ID_CARD_HOLD = .80        # Separate CLIP identity/card head hold cutoff.
 PAPER_HOLD = .98          # High-confidence CLIP paper hold without needing OCR text.
+PAPER_ID_HOLD = .90       # CLIP paper cutoff paired with ID_CARD_PAPER_HOLD.
+ID_CARD_PAPER_HOLD = .60  # CLIP identity/card cutoff paired with PAPER_ID_HOLD.
 PAPER_MID = .40           # Middle CLIP paper band where a second OCR sign (mid_ocr_match) holds.
 SCREEN_HOLD = .93         # CLIP screenshot hold without clock/bar/marker.
 SCREEN_CLOCK_HOLD = .50   # CLIP screenshot hold when a top phone clock is also read.
@@ -339,7 +341,8 @@ def visual_verdict(scores, *, id_card=None):
     if id_card is not None:
         if screen >= max(SCREEN_HOLD, paper):
             return 'screenshot'
-        if id_card >= ID_CARD_HOLD or paper >= PAPER_HOLD:
+        if (id_card >= ID_CARD_HOLD or paper >= PAPER_HOLD
+                or (paper >= PAPER_ID_HOLD and id_card >= ID_CARD_PAPER_HOLD)):
             return 'document'
         return 'clear'
     if screen >= max(LEGACY_SCREEN_HOLD, paper):
@@ -352,9 +355,11 @@ def probabilities(s, model):
     screen = s.get('screen', 0)
     floor = .95 if s.get('marker') or s.get('screenshot') or s.get('bar') else .02
     if 'id_card' in s:
-        # B2* starter rule: high paper, dedicated ID head, or middle paper band with a second OCR sign.
+        # B2* starter rule: high paper, dedicated ID head, paper+ID pair, or middle paper band with a second OCR sign.
         id_score = s['id_card']
-        paper_hit = id_score >= ID_CARD_HOLD or paper >= PAPER_HOLD or (paper >= PAPER_MID and mid_ocr_match(s))
+        paper_hit = (id_score >= ID_CARD_HOLD or paper >= PAPER_HOLD
+                     or (paper >= PAPER_ID_HOLD and id_score >= ID_CARD_PAPER_HOLD)
+                     or (paper >= PAPER_MID and mid_ocr_match(s)))
         page = max(.9 if s.get('dense') or s.get('fields', 0) >= 2 else .02,
                    .14 if s.get('ocr') == 0 else 0,
                    .88 if paper_hit else 0,

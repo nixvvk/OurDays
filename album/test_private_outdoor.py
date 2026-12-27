@@ -30,6 +30,10 @@ def scene_scores(**extra):
     return calm_scores(**{'outdoor': 0.05, 'scene_v3': 0.05, **extra})
 
 
+def bare_scores(**extra):
+    return scene_scores(**{'bare': 0.0, 'bare_small': 0.0, **extra})
+
+
 class PrivateOutdoorRuleTests(unittest.TestCase):
     def test_single_block_constants_and_prompt_tables(self):
         self.assertEqual(screening.BREAST_HOLD, .25)
@@ -37,15 +41,102 @@ class PrivateOutdoorRuleTests(unittest.TestCase):
         self.assertEqual(screening.BUTTOCKS_HOLD, .25)
         self.assertEqual(screening.OUTDOOR_CLEAR, .20)
         self.assertEqual(screening.SCENE_V3_HOLD, .50)
+        self.assertEqual(screening.BARE_SMALL_HOLD, .70)
+        self.assertEqual(screening.BARE_SCENE_MIN, .05)
         self.assertEqual(len(privacy_worker.OUTDOOR_OUT), 9)
         self.assertEqual(len(privacy_worker.OUTDOOR_IN), 10)
         self.assertEqual(len(privacy_worker.OUTDOOR_PROMPTS), 19)
         self.assertEqual(len(privacy_worker.SCENE_V3_LABELS), 7)
         self.assertEqual(len(privacy_worker.SCENE_V3_OTHER), 38)
         self.assertEqual(len(privacy_worker.SCENE_V3_PROMPTS), 45)
+        self.assertEqual(len(privacy_worker.BARE), 9)
+        self.assertEqual(privacy_worker.BARE_SMALL, privacy_worker.BARE[:4])
+        self.assertEqual(len(privacy_worker.BARE_OTHER), len(set(privacy_worker.BARE_OTHER)))
+        self.assertEqual(len(privacy_worker.BARE_OTHER), 49)
+        self.assertEqual(set(privacy_worker.BARE) & set(privacy_worker.BARE_OTHER), set())
+        self.assertEqual(privacy_worker.BARE_PROMPTS, privacy_worker.BARE + privacy_worker.BARE_OTHER)
+        self.assertEqual(privacy_worker.BARE_SMALL_PROMPTS, privacy_worker.BARE_SMALL + privacy_worker.BARE_OTHER)
+        # BARE_SMALL must not compete against the rest of BARE.
+        self.assertEqual(set(privacy_worker.BARE[4:]) & set(privacy_worker.BARE_SMALL_PROMPTS), set())
+        self.assertIn(('bare.f32', privacy_worker.BARE_PROMPTS), privacy_worker.OPTIONAL_TABLES)
+        self.assertIn(('bare_small.f32', privacy_worker.BARE_SMALL_PROMPTS), privacy_worker.OPTIONAL_TABLES)
         # Prompts table header and size for prompts.f32 stay untouched.
         self.assertEqual(privacy_worker._prompt_header(), privacy_worker.PROMPT_HEADER)
         self.assertEqual(privacy_worker._prompts_size(), privacy_worker.PROMPTS_SIZE)
+
+    def test_bare_and_bare_small_boundaries_and_fallback(self):
+        # 1) bare_small >= .70 holds by itself, even outdoors with low regions/context/bare.
+        self.assertEqual(screening.classify(bare_scores(outdoor=.99, scene_v3=.0, context=.0, bare=.0, bare_small=.699)), 'clear')
+        self.assertEqual(screening.classify(bare_scores(outdoor=.99, scene_v3=.0, context=.0, bare=.0, bare_small=.70)), 'hold')
+        # 2) Scene-only hold (context + scene_confirmed) ALSO needs bare >= .05 when bare scores are present.
+        self.assertEqual(screening.classify(bare_scores(context=.40, outdoor=.199, scene_v3=.0, bare=.049, bare_small=.0)), 'clear')
+        self.assertEqual(screening.classify(bare_scores(context=.40, outdoor=.199, scene_v3=.0, bare=.05, bare_small=.0)), 'hold')
+        self.assertEqual(screening.classify(bare_scores(context=.40, outdoor=.95, scene_v3=.50, bare=.049, bare_small=.0)), 'clear')
+        self.assertEqual(screening.classify(bare_scores(context=.40, outdoor=.95, scene_v3=.50, bare=.05, bare_small=.0)), 'hold')
+        # High bare alone does not hold without context + scene_confirmed.
+        self.assertEqual(screening.classify(bare_scores(context=.399, outdoor=.05, scene_v3=.90, bare=.95, bare_small=.699)), 'clear')
+        self.assertEqual(screening.classify(bare_scores(context=.60, outdoor=.20, scene_v3=.499, bare=.95, bare_small=.699)), 'clear')
+        # 3) Regions stay as they are even when bare and bare_small are 0.
+        for zone in ('FEMALE_GENITALIA_EXPOSED', 'MALE_GENITALIA_EXPOSED', 'ANUS_EXPOSED', 'BUTTOCKS_EXPOSED', 'FEMALE_BREAST_EXPOSED'):
+            self.assertEqual(screening.classify(bare_scores(outdoor=.99, scene_v3=.0, bare=.0, bare_small=.0, **{zone: .249})), 'clear', zone)
+            self.assertEqual(screening.classify(bare_scores(outdoor=.99, scene_v3=.0, bare=.0, bare_small=.0, **{zone: .25})), 'hold', zone)
+        # 4) Without bare and bare_small, today's #783 rule applies unchanged.
+        self.assertEqual(screening.classify(scene_scores(context=.40, outdoor=.199, scene_v3=.0)), 'hold')
+        self.assertEqual(screening.classify(scene_scores(context=.40, outdoor=.95, scene_v3=.50)), 'hold')
+
+    def test_bare_and_bare_small_are_separate_softmax_competitions(self):
+        """Invented orthogonal unit vectors verify softmax(100 * dot) and that BARE_SMALL does not compete with BARE[4:]."""
+        import math
+        try:
+            import numpy as np
+        except ImportError:
+            from test_readers import _FakeNumpy as np
+
+        def basis(idx):
+            vec = [0.0] * privacy_worker.PROMPT_EMBEDDING_DIM
+            vec[idx] = 1.0
+            return vec
+
+        det = object.__new__(privacy_worker.Detector)
+        det.np = np
+        det.vectors = np.asarray([basis(0) for _ in (privacy_worker.SENSITIVE + privacy_worker.BACKGROUND)], np.float32)
+        det.specific = np.asarray([basis(0) for _ in (privacy_worker.SCENES + privacy_worker.ORDINARY)], np.float32)
+        det.documents = np.asarray([basis(0) for _ in (privacy_worker.PAPER + privacy_worker.SCREEN + privacy_worker.PHOTOS)], np.float32)
+        det.id_card_vectors = None
+        det.outdoor_vectors = np.asarray([basis(1 if i < len(privacy_worker.OUTDOOR_OUT) else 2)
+                                          for i in range(len(privacy_worker.OUTDOOR_PROMPTS))], np.float32)
+        det.scene_v3_vectors = np.asarray([basis(3 if i < len(privacy_worker.SCENE_V3_LABELS) else 4)
+                                           for i in range(len(privacy_worker.SCENE_V3_PROMPTS))], np.float32)
+        # Assign distinct orthogonal axes: 10 for BARE_SMALL (0..3), 11 for BARE[4:] (4..8), 12 for BARE_OTHER.
+        det.bare_vectors = np.asarray(
+            [basis(10) for _ in privacy_worker.BARE_SMALL]
+            + [basis(11) for _ in privacy_worker.BARE[4:]]
+            + [basis(12) for _ in privacy_worker.BARE_OTHER], np.float32)
+        det.bare_small_vectors = np.asarray(
+            [basis(10) for _ in privacy_worker.BARE_SMALL]
+            + [basis(12) for _ in privacy_worker.BARE_OTHER], np.float32)
+
+        # Case A: picture vector aligns with BARE[4:] (axis 11) -> bare is ~1.0, bare_small is only 4/(4+49) (no axis 11 in bare_small).
+        det.features = lambda _img: np.asarray(basis(11), np.float32)
+        scene_a = {}
+        det.image_scores(None, scene=scene_a)
+        self.assertGreater(scene_a['bare'], 0.99)
+        self.assertAlmostEqual(scene_a['bareSmall'], len(privacy_worker.BARE_SMALL) / len(privacy_worker.BARE_SMALL_PROMPTS), places=5)
+
+        # Case B: picture vector mixes axis 10 (0.10) and axis 11 (0.10) -> in bare_small, axis 11 has zero weight!
+        v_mix = [0.0] * privacy_worker.PROMPT_EMBEDDING_DIM
+        v_mix[10] = 0.06
+        v_mix[11] = 0.50
+        v_mix[12] = 0.0
+        norm = math.sqrt(sum(x * x for x in v_mix))
+        v_mix = [x / norm for x in v_mix]
+        det.features = lambda _img: np.asarray(v_mix, np.float32)
+        scene_b = {}
+        det.image_scores(None, scene=scene_b)
+        e10 = math.exp(100.0 * v_mix[10])
+        expected_small = (len(privacy_worker.BARE_SMALL) * e10) / (len(privacy_worker.BARE_SMALL) * e10 + len(privacy_worker.BARE_OTHER))
+        self.assertAlmostEqual(scene_b['bareSmall'], expected_small, places=4)
+        self.assertGreater(scene_b['bare'], 0.99)
 
     def test_new_rule_three_hold_conditions_and_boundaries(self):
         # 1) Genitals, anus, and buttocks hold at >= .25 even outdoors with low scene_v3.
@@ -131,6 +222,29 @@ class PrivateOutdoorRuleTests(unittest.TestCase):
         self.assertEqual(rule_indoor['context'], .50)
         self.assertEqual(screening.limits(rule_indoor)['context'], .50)
 
+        # Safe answers on photos held by bare_small >= .70 cannot weaken bare_small, breast, context, or genitals.
+        bare_small_safe = [
+            privacy_limits.Example(bare_scores(context=.52, outdoor=.05, bare=.90, bare_small=.80,
+                                               FEMALE_BREAST_EXPOSED=.60, FEMALE_GENITALIA_EXPOSED=.60), 'keep', None, 10 + i)
+            for i in range(15)
+        ]
+        rule_bare = privacy_limits.fit(hides + bare_small_safe)
+        lims_bare = screening.limits(rule_bare)
+        self.assertEqual(lims_bare['FEMALE_GENITALIA_EXPOSED'], .25)
+        self.assertEqual(screening.breast_limit(lims_bare), .25)
+        self.assertEqual(lims_bare['context'], .40)
+        self.assertEqual(screening.classify(bare_scores(outdoor=.95, scene_v3=.0, bare_small=.70), lims_bare), 'hold')
+        # Even after raising breast via separate calm photos, a photo held by breast + bare_small still holds.
+        breast_only_safe = [privacy_limits.Example(bare_scores(FEMALE_BREAST_EXPOSED=.60, bare=.0, bare_small=.0), 'keep', None, i)
+                            for i in range(5)]
+        lims_breast_raised = screening.limits(privacy_limits.fit(breast_only_safe))
+        self.assertEqual(screening.breast_limit(lims_breast_raised), .65)
+        self.assertEqual(screening.classify(bare_scores(FEMALE_BREAST_EXPOSED=.40, bare_small=.70), lims_breast_raised), 'hold')
+        # Safe answers on photos already cleared by bare < .05 do not loosen context.
+        low_bare_safe = [privacy_limits.Example(bare_scores(context=.52, outdoor=.05, bare=.04, bare_small=.0), 'keep', None, 10 + i)
+                         for i in range(12)]
+        self.assertIsNone(privacy_limits.fit(hides + low_bare_safe)['context'])
+
     def test_one_answer_never_loosens_two_limits_across_all_pairs(self):
         """Every pair of limits: one batch of Safe answers loosens at most one limit (even on refit),
         and non-scene Hides guard/tighten without unlocking a looser scene."""
@@ -139,6 +253,7 @@ class PrivateOutdoorRuleTests(unittest.TestCase):
             ('MALE_GENITALIA_EXPOSED', {'MALE_GENITALIA_EXPOSED': .30}),
             ('ANUS_EXPOSED', {'ANUS_EXPOSED': .30}),
             ('BUTTOCKS_EXPOSED', {'BUTTOCKS_EXPOSED': .30}),
+            ('bare_small', {'bare': .80, 'bare_small': .75}),
             ('FEMALE_BREAST_EXPOSED', {'FEMALE_BREAST_EXPOSED': .60}),
             ('context', {'context': .46}),
         )
@@ -167,7 +282,7 @@ class PrivateOutdoorRuleTests(unittest.TestCase):
                     got = loosened(rule)
                     self.assertLessEqual(len(got), 1, f'{stage} pair ({name_a}, {name_b}) loosened {got}')
                     if {name_a, name_b} & {'FEMALE_GENITALIA_EXPOSED', 'MALE_GENITALIA_EXPOSED',
-                                            'ANUS_EXPOSED', 'BUTTOCKS_EXPOSED'}:
+                                            'ANUS_EXPOSED', 'BUTTOCKS_EXPOSED', 'bare_small'}:
                         self.assertEqual(got, set(), f'{stage} direct-hold pair ({name_a}, {name_b}) loosened {got}')
                     elif {name_a, name_b} == {'FEMALE_BREAST_EXPOSED', 'context'}:
                         self.assertEqual(got, {'FEMALE_BREAST_EXPOSED'})
@@ -186,6 +301,8 @@ class PrivateOutdoorRuleTests(unittest.TestCase):
         indoor_safes = [privacy_limits.Example(scene_scores(context=.46), 'keep', None, 10 + k) for k in range(10)]
         non_scene_hide_cases = (
             scene_scores(context=.62, outdoor=.95, scene_v3=.05),
+            bare_scores(context=.62, outdoor=.05, scene_v3=.70, bare=.04, bare_small=.0),
+            bare_scores(context=.62, outdoor=.05, bare=.80, bare_small=.75),
             scene_scores(context=.62, outdoor=.05, BUTTOCKS_EXPOSED=.30),
             scene_scores(context=.62, outdoor=.05, ANUS_EXPOSED=.30),
             scene_scores(context=.62, outdoor=.05, FEMALE_BREAST_EXPOSED=.60),
@@ -211,25 +328,46 @@ class PrivateOutdoorRuleTests(unittest.TestCase):
         raw_full = (privacy_worker.response(req, vals, pet=pet, id_card=0.12,
                                             scene={'outdoor': 0.87, 'sceneV3': 0.04}) + '\n').encode('ascii')
         self.assertLessEqual(len(raw_full), screening.LIMIT)
-        gate = SimpleNamespace(id_head=None, scene_head=None)
+        gate = SimpleNamespace(id_head=None, scene_head=None, bare_head=None)
         decoded, decoded_pet, decoded_id = screening.decode_for(gate, raw_full, req, include_pet=True, include_id=True)
         self.assertTrue(gate.scene_head)
+        self.assertFalse(gate.bare_head)
         self.assertTrue(gate.id_head)
         self.assertEqual(decoded['outdoor'], 0.87)
         self.assertEqual(decoded['scene_v3'], 0.04)
         self.assertEqual(decoded_id, 0.12)
         self.assertEqual(decoded_pet[0], False)
 
-        # Without scene field, decode_for records scene_head=False and keeps the 9-key dict.
+        # With bare + bareSmall included inside scene, decode_for records bare_head=True and maps bareSmall -> bare_small.
+        raw_bare = (privacy_worker.response(
+            req, vals, pet=pet, id_card=0.12,
+            scene={'outdoor': 0.87, 'sceneV3': 0.04, 'bare': 0.12, 'bareSmall': 0.71},
+        ) + '\n').encode('ascii')
+        self.assertLessEqual(len(raw_bare), screening.LIMIT)
+        gate_b = SimpleNamespace(id_head=None, scene_head=None, bare_head=None)
+        dec_b, _, _ = screening.decode_for(gate_b, raw_bare, req, include_pet=True, include_id=True)
+        self.assertTrue(gate_b.scene_head)
+        self.assertTrue(gate_b.bare_head)
+        self.assertEqual(dec_b['bare'], 0.12)
+        self.assertEqual(dec_b['bare_small'], 0.71)
+
+        # Without scene field, decode_for records scene_head=False, bare_head=False and keeps the 9-key dict.
         raw_legacy = (privacy_worker.response(req, vals) + '\n').encode('ascii')
-        gate2 = SimpleNamespace(id_head=None, scene_head=None)
+        gate2 = SimpleNamespace(id_head=None, scene_head=None, bare_head=None)
         decoded2 = screening.decode_for(gate2, raw_legacy, req)
         self.assertFalse(gate2.scene_head)
+        self.assertFalse(gate2.bare_head)
         self.assertIsNone(gate2.id_head)
         self.assertEqual(decoded2, vals)
 
-        # Malformed scene payloads are rejected.
-        for bad_scene in ({'outdoor': 0.5}, {'outdoor': 1.2, 'sceneV3': 0.1}, {'outdoor': 0.2, 'sceneV3': -0.1}):
+        # Malformed scene payloads (including partial or out-of-range bare fields) are rejected.
+        for bad_scene in (
+            {'outdoor': 0.5}, {'outdoor': 1.2, 'sceneV3': 0.1}, {'outdoor': 0.2, 'sceneV3': -0.1},
+            {'outdoor': 0.2, 'sceneV3': 0.1, 'bare': 0.3},
+            {'outdoor': 0.2, 'sceneV3': 0.1, 'bare': 1.2, 'bareSmall': 0.1},
+            {'outdoor': 0.2, 'sceneV3': 0.1, 'bare': 0.1, 'bareSmall': -0.01},
+            {'outdoor': 0.2, 'sceneV3': 0.1, 'bare': True, 'bareSmall': 0.1},
+        ):
             raw_bad = (privacy_worker.response(req, vals, scene=bad_scene) + '\n').encode('ascii')
             with self.assertRaises(ValueError):
                 screening.decode(raw_bad, req)
@@ -269,6 +407,11 @@ class PrivateOutdoorRuleTests(unittest.TestCase):
             self.assertFalse(screening.has_scene_head(uploads.PrivacyGate(slim_root)))
             (slim_root / 'clip/private_scene.f32').write_bytes(b'x')
             self.assertTrue(screening.has_scene_head(uploads.PrivacyGate(slim_root)))
+            self.assertFalse(screening.has_bare_head(uploads.PrivacyGate(slim_root)))
+            (slim_root / 'clip/bare.f32').write_bytes(b'x')
+            self.assertFalse(screening.has_bare_head(uploads.PrivacyGate(slim_root)))
+            (slim_root / 'clip/bare_small.f32').write_bytes(b'x')
+            self.assertTrue(screening.has_bare_head(uploads.PrivacyGate(slim_root)))
 
             # 3) Reader claiming scene_head=True that omits outdoor/scene_v3 is queried at most once per waiting photo
             #    and never for published album photos, even across restarts.
@@ -341,6 +484,59 @@ class PrivateOutdoorRuleTests(unittest.TestCase):
                 # rating() matches classify(): outdoor beach photo is sure-no (0), not hold (1).
                 self.assertEqual(worker3.rating(updated, {}), ('sure-no', 0))
                 self.assertEqual(worker3.rating(scene_scores(context=.60, outdoor=.05, scene_v3=.03), {}), ('sure-yes', 1))
+                self.assertEqual(worker3.rating(bare_scores(context=.60, outdoor=.05, bare=.04, bare_small=.0), {}), ('sure-no', 0))
+                self.assertEqual(worker3.rating(bare_scores(context=.0, outdoor=.95, bare=.85, bare_small=.85), {}), ('sure-yes', 1))
+
+            # 5) Upgrading to a reader with bare_head refreshes a waiting photo that already had outdoor+scene_v3 once.
+            class WithBareReader:
+                scene_head = True
+                bare_head = True
+                def __init__(self):
+                    self.calls = 0
+                def exchange(self, path):
+                    self.calls += 1
+                    return bare_scores(context=.60, outdoor=.05, scene_v3=.03, bare=.02, bare_small=.01)
+
+            bare_reader = WithBareReader()
+            fake_uploads.screening = bare_reader
+            worker4 = privacy_rounds.Privacy(fake_admin)
+            worker4.cache.write('upload-u1', 'nudity', worker4.model, w_mark, scene_scores(context=.60, outdoor=.05, scene_v3=.03))
+            with closing(sqlite3.connect(db_path)) as con, con:
+                self.assertEqual(worker4.request(con).photos, ('upload-u1',))
+                worker4.score('upload-u1', None)
+                self.assertEqual(bare_reader.calls, 1)
+                got_bare = worker4.cache.read('upload-u1', 'nudity', worker4.model, w_mark)
+                self.assertEqual(got_bare['bare'], .02)
+                self.assertEqual(got_bare['bare_small'], .01)
+                worker4.score('upload-u1', None)
+                self.assertEqual(bare_reader.calls, 1)
+
+            # 6) Reader claiming bare_head=True that omits bare/bare_small marks bare_checked=1 and never loops.
+            class BrokenBareReader:
+                scene_head = True
+                bare_head = True
+                def __init__(self):
+                    self.calls = 0
+                def exchange(self, path):
+                    self.calls += 1
+                    return scene_scores(context=.60, outdoor=.05, scene_v3=.03)
+
+            broken_bare = BrokenBareReader()
+            fake_uploads.screening = broken_bare
+            worker5 = privacy_rounds.Privacy(fake_admin)
+            worker5.cache.write('upload-u1', 'nudity', worker5.model, w_mark, scene_scores(context=.60, outdoor=.05, scene_v3=.03))
+            with closing(sqlite3.connect(db_path)) as con, con:
+                self.assertEqual(worker5.request(con).photos, ('upload-u1',))
+                worker5.score('upload-u1', None)
+                self.assertEqual(broken_bare.calls, 1)
+                cached_b = worker5.cache.read('upload-u1', 'nudity', worker5.model, w_mark)
+                self.assertEqual(cached_b['bare_checked'], 1)
+                self.assertNotIn('bare', cached_b)
+                worker5.score('upload-u1', None)
+                worker6 = privacy_rounds.Privacy(fake_admin)
+                self.assertFalse(worker6._needs_refresh('upload-u1', cached_b, worker6.model))
+                worker6.score('upload-u1', None)
+                self.assertEqual(broken_bare.calls, 1)
 
 
 class Intake(PrivateAnswers):
