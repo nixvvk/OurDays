@@ -304,13 +304,29 @@ final class Wizard: ObservableObject {
         policy = p
     }
 
+    let libraryWait = LibraryWait()
+
+    private func stoppedReading() {
+        if libraryRead == nil {
+            source = nil
+            store = nil
+            history = History()
+            stage = .start
+        }
+        message = previewText("Stopped reading the library. You can try again.", "Читання медіатеки зупинено. Спробуйте ще раз.")
+    }
+
     func connect(checkOnly: Bool = false) async {
         guard !busy else { return }
         reset()
         checkPackage = nil
         busy = true
-        defer { busy = false }
-        let status = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+        libraryWait.begin()
+        defer { libraryWait.finish(); busy = false }
+        let status: PHAuthorizationStatus
+        do {
+            status = try await libraryWait.wait { await PHPhotoLibrary.requestAuthorization(for: .readWrite) }
+        } catch { stoppedReading(); return }
         guard status == .authorized else {
             if checkOnly { var r = LibraryCheck(); r.failedCheck = 6; check = r }
             else { message = ImportProblem.access.localizedDescription }
@@ -318,13 +334,20 @@ final class Wizard: ObservableObject {
         }
         let url: URL
         do {
-            let suggestion = LibraryChoice.suggestion()
-            guard let selected = try await LibraryChoice.resolve(suggestion: suggestion, chosen: chosenLibrary, pick: {
-                let manual = LibraryChoice.browse(from: suggestion, needsAccess: true)
-                chosenLibrary = manual
-                return manual
-            }) else { return }
+            let selected = try await libraryWait.wait { [self] in
+                let suggestion = await Task.detached { LibraryChoice.suggestion() }.value
+                try Task.checkCancellation()
+                return try await LibraryChoice.resolve(suggestion: suggestion, chosen: chosenLibrary) {
+                    let manual = LibraryChoice.browse(from: suggestion, needsAccess: true)
+                    chosenLibrary = manual
+                    return manual
+                }
+            }
+            guard let selected else { return }
             url = selected
+        } catch is CancellationError {
+            stoppedReading()
+            return
         } catch {
             message = Locale.preferredLanguages.first?.hasPrefix("uk") == true
                 ? "Не вдалося прочитати медіатеку. У Фото виберіть Параметри → Загальні → Показати у Finder і перетягніть медіатеку сюди."
@@ -333,7 +356,11 @@ final class Wizard: ObservableObject {
         }
         if checkOnly {
             checkPackage = url
-            check = await Task.detached { LibraryCheck.run(package: url) }.value
+            do {
+                check = try await libraryWait.wait {
+                    await Task.detached { LibraryCheck.run(package: url) }.value
+                }
+            } catch { stoppedReading() }
             return
         }
         await openLibrary(at: url)
@@ -358,6 +385,7 @@ final class Wizard: ObservableObject {
         if history.unfinished { await load(); return }
         busy = false   // openMedia starts nothing while something else runs, and looking for the library is over
         await openMedia()
+        if source == nil { choosingMedia = false }
     }
 
     func setGoogleKind(_ card: String, pet: Bool?) {
@@ -488,8 +516,10 @@ final class Wizard: ObservableObject {
             await readExport(input, at: source.package)
             return
         }
+        guard !busy else { return }
         busy = true
-        defer { busy = false }
+        libraryWait.begin()
+        defer { libraryWait.finish(); busy = false }
         await load()
     }
 
@@ -497,11 +527,18 @@ final class Wizard: ObservableObject {
         let adapter = source, began = Date()
         do {
             let ids = policy.included.union(policy.blocked)
-            let catalog = try await Task.detached(priority: .userInitiated) {
-                try adapter?.scan(savedCards: ids) ?? Catalog.example(refreshed: true)
-            }.value
+            let catalog = try await libraryWait.wait {
+                let worker = Task.detached(priority: .userInitiated) {
+                    try adapter?.scan(savedCards: ids) ?? Catalog.example(refreshed: true)
+                }
+                return try await withTaskCancellationHandler {
+                    try await worker.value
+                } onCancel: { worker.cancel() }
+            }
             libraryRead = began
             acceptScan(catalog)
+        } catch is CancellationError {
+            stoppedReading()
         } catch {
             policy.indexAvailable = false
             message = error.localizedDescription
