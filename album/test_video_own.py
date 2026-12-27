@@ -7,14 +7,15 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from hosting import library_names, own_adds, video_own, video_people as vp
-from test_video_matching import Matching
+from hosting import library_names, own_adds, uploads, video_own, video_people as vp, video_places
+from test_video_matching import Comparing
 from test_video_people import vector
 from test_video_places import HOME
 
 
-class Sure(Matching):
+class Sure(Comparing):
     def setUp(self):
         super().setUp()
         self.allow(self.member)
@@ -272,6 +273,243 @@ class Again(Sure):
         self.assertEqual(asked, [self.store.videos.target(video, 'play')])
         self.assertEqual([row[4:] for row in self.saved(video)], [(0, 1), (0, 1)])
         self.assertFalse(vp.read_next(self.store, self.reader, self.server.admin))
+
+
+class Adding(Sure):
+    """The step of the worker, the names it gives, and the way back."""
+
+    def look(self):
+        return video_own.step(self.store, self.server.admin)
+
+    def added(self, client='v-1', *people, faces=None, **more):
+        """A video that the album has added because it is sure of these people."""
+        people = people or (self.member,)
+        video = self.waits(client, faces=faces or tuple((n, 0, 9000) for n in range(1, len(people) + 1)), **more)
+        self.change('UPDATE video_match SET revision=revision+1')
+        self.compare(dict(zip(self.ids(video), people)))
+        self.assertTrue(self.look())
+        self.settled(video, 'published')
+        return video
+
+    def people(self, video):
+        """Whom the family sees in it."""
+        status, raw, _ = self.fetch('/api/library/year/2026')
+        self.assertEqual(status, 200, raw)
+        return next(item for shown in json.loads(raw)['events'] for item in shown['photos'] if item['id'] == 'upload-' + video)['people']
+
+    def own(self, query=''):
+        status, answer = self.admin('/api/admin/people/auto-name/added' + query)
+        self.assertEqual(status, 200, answer)
+        return answer
+
+    def back(self, video):
+        return self.admin('/api/admin/people/auto-name/back', {'photo': 'upload-' + video})
+
+    def assertBack(self, video):
+        status, details = self.state(video)
+        self.assertEqual((status, details['sentBack'], details['awaitPeople'], details['asked']['recognize'], details['asked']['members']),
+                         ('similar', True, True, True, []))
+        self.assertFalse(details.keys() & {'ownStep', 'held', 'named'})
+        self.assertEqual((self.where(video), self.word(video)), ([], 'back'))
+        self.change('UPDATE video_match SET revision=revision+1')
+        self.compare(dict.fromkeys(self.ids(video), self.member))
+        self.assertFalse(self.look(), 'it was added again')
+
+    def test_a_sure_video_goes_into_its_event_with_the_name_over_it(self):
+        video = self.added()
+        event, = self.where(video)
+        self.assertEqual(event['photos'][0]['people'], [], 'the name is not written into the event')
+        self.assertEqual(self.people(video), [uploads.MEMBERS[self.member]])
+        with closing(self.store.connect()) as db:
+            self.assertEqual(vp.origins(db), {('upload-' + video, self.member): False})
+            self.assertEqual(db.execute('SELECT count(member) FROM video_face').fetchone()[0], 0, 'it teaches nothing')
+        self.allow(self.member, state='off', enabled=0)
+        self.assertEqual(self.people(video), [])
+        self.assertTrue(self.where(video), 'the video stays')
+
+    def test_it_looks_again_only_after_a_change(self):
+        video = self.waits(sent={})
+        self.compare({self.ids(video)[0]: self.member})
+        self.assertFalse(self.look())
+        with patch.object(video_own, 'judge', side_effect=AssertionError('nothing has changed')):
+            self.assertFalse(self.look())
+        status, _ = self.admin('/api/admin/videos/keep-out', {'import': self.waiting()['own']['asks'][0]['batch'], 'answer': 'nobody'})
+        self.assertEqual(status, 200)
+        self.assertTrue(self.look())
+
+    def test_a_few_at_a_time_and_nothing_before_got_it(self):
+        videos = [self.waits(f'v-{n}') for n in range(3)]
+        self.compare({self.ids(video)[0]: self.member for video in videos})
+        self.change('DELETE FROM settings WHERE key=?', own_adds.ANNOUNCED)
+        self.assertFalse(self.look())
+        self.read_news()
+        with patch.object(video_own, 'ONCE', 2):
+            self.assertTrue(self.look())
+        self.settled(videos[1], 'published')
+        self.assertEqual(self.state(videos[2])[0], 'similar')
+        self.change("INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES('','x','','','','')")
+        self.assertTrue(self.look())
+
+    def test_what_changed_during_the_look_counts(self):
+        video = self.waits()
+        self.compare({self.ids(video)[0]: self.member})
+        judge, calls = video_own.judge, []
+
+        def later(db, videos=None, people=None):
+            calls.append(videos)
+            if len(calls) == 2:
+                db.execute("UPDATE video_files SET details=json_set(details,'$.privacy','hold') WHERE id=?", (video,))
+            return judge(db, videos, people)
+        with patch.object(video_own, 'judge', later):
+            self.assertFalse(self.look())
+        self.assertEqual(self.state(video)[0], 'similar')
+
+    def test_somebody_who_is_not_shown_in_the_album_is_not_named(self):
+        video = self.waits()
+        self.compare({self.ids(video)[0]: self.member})
+        with patch.object(video_own, 'family', return_value={self.other}):
+            self.assertFalse(self.look())
+        self.assertEqual(self.state(video)[0], 'similar')
+
+    def test_the_list_and_the_way_back(self):
+        video = self.added()
+        answer = self.own()
+        self.assertEqual((answer['total'], answer['photos'][0]['photo'], answer['photos'][0]['names'], answer['photos'][0]['media'], answer['photos'][0]['canReturn']),
+                         (1, 'upload-' + video, [self.member], 'video', True))
+        self.assertEqual(self.own('?member=' + self.member)['total'], 1)
+        self.assertEqual(self.own('?member=' + self.other)['total'], 0)
+        self.assertEqual(self.back(video), (200, {'ok': True, 'sentBack': 1, 'stayed': 0}))
+        self.assertBack(video)
+        self.assertEqual(self.own()['total'], 0)
+        self.assertEqual(self.back(video)[0], 404)
+        self.assertEqual(self.decide('allow', video)[0], 200, 'a person can still add it')
+        self.settled(video, 'published')
+        self.assertEqual(self.own()['total'], 0)
+
+    def test_a_video_somebody_has_worked_on_stays(self):
+        video = self.added()
+        status, answer = self.admin('/api/admin/videos/names', {'video': video, 'members': [self.other]})
+        self.assertEqual(status, 200, answer)
+        self.assertFalse(self.own()['photos'][0]['canReturn'])
+        self.assertEqual(self.back(video), (200, {'ok': True, 'sentBack': 0, 'stayed': 1}))
+        self.assertEqual(len(self.where(video)), 1)
+
+    def test_a_stranger_sends_it_back_and_pauses_the_names(self):
+        video, kept = self.added('v-1'), self.added('v-2')
+        face, = self.ids(video)
+        named = {item['id']: item['automatic'] for item in self.faces('named')}
+        self.assertEqual(named[face], self.member)
+        answer = self.ask_faces(action='aside', face=face)
+        self.assertEqual((answer['ownPaused'], answer['sentBack']), ([self.member], 1))
+        self.assertEqual(self.where(video), [])
+        self.assertEqual(self.state(video)[0], 'similar')
+        with closing(self.store.connect()) as db:
+            self.assertEqual(library_names.row(db, self.member)['state'], 'paused')
+        self.assertTrue(self.where(kept))
+        self.assertEqual(self.people(kept), [], 'the other names wait until somebody turns them on again')
+
+    def test_another_name_corrects_it_and_the_video_stays(self):
+        video = self.added()
+        face, = self.ids(video)
+        answer = self.ask_faces(action='teach', face=face, member=self.other)
+        self.assertEqual((answer['ownPaused'], answer['sentBack']), ([self.member], 0))
+        self.assertEqual((len(self.where(video)), self.people(video)), (1, [uploads.MEMBERS[self.other]]))
+        with closing(self.store.connect()) as db:
+            self.assertEqual(library_names.row(db, self.member)['state'], 'paused')
+
+    def test_the_same_name_confirms_it(self):
+        video = self.added()
+        answer = self.ask_faces(action='teach', face=self.ids(video)[0], member=self.member)
+        self.assertNotIn('ownPaused', answer)
+        self.assertEqual(self.people(video), [uploads.MEMBERS[self.member]])
+        self.assertFalse(self.own()['photos'][0]['canReturn'], 'somebody has worked on it')
+
+    def test_forgetting_a_person_takes_only_this_name(self):
+        self.allow(self.other)
+        video = self.added('v-1', self.member, self.other)
+        with closing(self.store.connect()) as db, db:
+            vp.clear(db, self.member)
+            self.assertEqual({member for _, member in video_own.named(db).values()}, {self.other})
+            vp.clear(db)
+            self.assertEqual(video_own.named(db), {})
+        self.assertTrue(self.where(video))
+
+    def test_a_copy_of_a_hidden_video_waits_as_before(self):
+        video = self.waits()
+        self.compare({self.ids(video)[0]: self.member})
+        with patch.object(video_places.video_twins, 'earlier', lambda uploads, rows: {row['id']: ('x', '', True) for row in rows}):
+            self.assertTrue(self.look())
+            self.settled(video, 'similar')
+        details = self.state(video)[1]
+        self.assertEqual((details['likeHidden'], details['awaitPeople'], details['asked']['recognize'], 'ownStep' in details), (True, True, True, False))
+        with closing(self.store.connect()) as db:
+            self.assertFalse(db.execute('SELECT 1 FROM video_system').fetchone())
+
+    def test_a_deleted_video_leaves_no_name(self):
+        video = self.added()
+        self.change("UPDATE video_files SET status='removed' WHERE id=?", video)
+        with closing(self.store.connect()) as db:
+            self.assertFalse(db.execute('SELECT 1 FROM video_system').fetchone())
+
+
+class Asking(Sure):
+    """Whom somebody keeps out: what an app sends, and the question for imports without it."""
+
+    def open(self, **more):
+        return self.ask('/api/import/batches', {'source': 'folder', 'library': 'one', 'media': 'video', **more})
+
+    def test_what_an_app_sends(self):
+        self.assertIs(self.ask('/api/import/info')[1]['video']['keepOut'], True)
+        for sent, kept in (({}, {}), (dict(keepOut=[]), dict(keepOut=[])), (dict(keepOut=[self.member], keepOutOthers=False), dict(keepOut=[self.member])),
+                           (dict(keepOut=[], keepOutOthers=True), dict(keepOut=[], keepOutOthers=True)),
+                           (dict(keepOut=['somebody-gone', self.member]), dict(keepOut=[self.member], keepOutOthers=True))):
+            status, answer = self.open(**sent)
+            self.assertEqual(status, 201, answer)
+            with closing(self.store.connect()) as db:
+                raw, = db.execute('SELECT payload FROM upload_batches WHERE id=?', (answer['id'],)).fetchone()
+            said = json.loads(raw)['import']
+            self.assertEqual({key: said[key] for key in said if key.startswith('keepOut')}, kept)
+            self.assertNotIn('keepOut', json.dumps(self.store.sender_view(answer['id'])))
+        for wrong in (dict(keepOut='x'), dict(keepOut=[1]), dict(keepOut=None), dict(keepOutOthers=True), dict(keepOut=[], keepOutOthers=1)):
+            self.assertEqual(self.open(**wrong)[0], 400, wrong)
+
+    def sent_by(self, client, library, sure=True):
+        """Each video has a batch of its own, as the apps send them."""
+        video = self.waits(client, sent=dict(library=library))
+        if sure:
+            self.known[self.ids(video)[0]] = self.member
+        return video
+
+    def test_the_question_is_asked_once_for_each_import(self):
+        self.known = {}
+        one, two = self.sent_by('v-1', 'one'), self.sent_by('v-2', 'one')
+        other, unsure = self.sent_by('v-3', 'two'), self.sent_by('v-4', 'three', sure=False)
+        self.compare(self.known)
+        own = self.waiting()['own']
+        self.assertEqual(own['waits'], {'ask': 3, 'nobody': 1})
+        self.assertEqual([(ask['videos'], ask['answered']) for ask in own['asks']], [(2, False), (1, False)])
+        first, second = own['asks']
+        keep_out = '/api/admin/videos/keep-out'
+        later = self.sent_by('v-5', 'one')                   # after the page was read
+        self.assertEqual(self.admin(keep_out, {'import': second['batch'], 'answer': 'somebody'})[0], 200)
+        self.assertEqual(self.admin(keep_out, {'import': first['batch'], 'answer': 'nobody'})[0], 200)
+        self.compare(self.known)
+        self.assertEqual({video: self.word(video) for video in (one, two, other, unsure, later)},
+                         {one: 'go', two: 'go', other: 'left', unsure: 'nobody', later: 'ask'})
+        self.assertEqual(sorted((ask['videos'], ask['answered']) for ask in self.waiting()['own']['asks']), [(1, False), (1, True)])
+        self.assertEqual(self.admin(keep_out, {'import': second['batch'], 'answer': 'nobody'})[0], 200, 'the answer can be changed')
+        self.assertEqual(self.word(other), 'go')
+
+    def test_wrong_answers(self):
+        video = self.waits(sent=dict(keepOut=[]))
+        batch, = self.change_and_read('SELECT batch FROM video_files WHERE id=?', video)
+        for payload, status in (({'import': batch, 'answer': 'nobody'}, 404), ({'import': 'x' * 32, 'answer': 'nobody'}, 404),
+                                ({'import': batch, 'answer': 'perhaps'}, 400), ({'import': 3, 'answer': 'nobody'}, 400)):
+            self.assertEqual(self.admin('/api/admin/videos/keep-out', payload)[0], status, payload)
+
+    def change_and_read(self, sql, *values):
+        with closing(self.store.connect()) as db:
+            return db.execute(sql, values).fetchone()
 
 
 class DryRun(Sure):

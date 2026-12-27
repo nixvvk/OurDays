@@ -108,7 +108,9 @@ The same run finds the candidates for the accuracy tests for videos. `hosting/vi
 
 **Sure faces.** The same run says which faces in videos the album is sure about. The rule is the one for new photos, with the same fixed limits: three clear examples from photos of different events, no other person close by, a face that is clear and large enough, and examples from about that time for a child. A face that somebody named in a video is no example here. It only speaks against another name. The run also says who of the people that an import keeps out cannot be ruled out for a face: the album knows this person from fewer than 10 events, the face is not clear enough, or it is at least a little like this person (0.40). Faces that the reader does not find at all, because they are very small or turned away, cannot be judged.
 
-`hosting/video_own.py` then has one word for each waiting video: `go`, or the reason why it waits. Videos that were read before the album kept how clear a face is are read once more in the background, one at a time, never while an import is being checked. After a restart this goes on where it stopped.
+`hosting/video_own.py` then has one word for each waiting video: `go`, or the reason why it waits. A step of the same worker adds up to 12 videos with `go` at a time, and `video_places.py` puts them into events. The names lie over the video while it is read (`video_system`), so they go when an administrator turns automatic names off for this person. The album learns nothing from them. The videos are in the list of photos that the album added by itself, with the way back. A face that somebody puts aside, or names differently, pauses automatic names for the person whom the album had named.
+
+Videos that were read before the album kept how clear a face is are read once more in the background, one at a time, never while an import is being checked. After a restart this goes on where it stopped.
 
 To count this for a **copy** of an album, run from `album/`, after this version has run on the copy until the faces were compared:
 

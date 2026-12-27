@@ -11,14 +11,27 @@ PAGE = 50
 ANNOUNCED = 'people.announced'    # settings: members that an administrator has read about in `news`. Absent: nobody has yet
 
 
-def mark(db, ident):
-    """In the transaction that placed the photo."""
+def moment(db):
+    """When the album added something, and the last thing an administrator had done before."""
     try:
         from .shared_edits import now
     except ImportError:
         from shared_edits import now
-    step = dict(at=now(), log=db.execute('SELECT coalesce(max(id),0) FROM admin_log').fetchone()[0])
-    db.execute("UPDATE upload_files SET payload=json_set(payload,'$.ownStep',json(?)) WHERE id=?", (json.dumps(step), ident))
+    return dict(at=now(), log=db.execute('SELECT coalesce(max(id),0) FROM admin_log').fetchone()[0])
+
+
+def mark(db, ident):
+    """In the transaction that placed the photo."""
+    db.execute("UPDATE upload_files SET payload=json_set(payload,'$.ownStep',json(?)) WHERE id=?", (json.dumps(moment(db)), ident))
+
+
+def films():
+    """The same for videos. It needs this module, so it is imported late."""
+    try:
+        from . import video_own
+    except ImportError:
+        import video_own
+    return video_own
 
 
 def sent_back(db):
@@ -36,9 +49,15 @@ def has_uploads(db):
 
 
 def steps(db, member=''):
-    """{photo: step} for photos in the album, newest first. With `member`: only those that have a name of the album for them."""
+    """{photo: step} for photos and videos in the album, newest first. With `member`: only those that have a name of the
+    album for them."""
     if not has_uploads(db) or not started(db):
         return {}
+    found = {**photo_steps(db, member), **films().steps(db, member)}
+    return dict(sorted(sorted(found.items()), key=lambda item: item[1]['at'], reverse=True))
+
+
+def photo_steps(db, member):
     if member:
         if not db.execute('SELECT 1 FROM person_system WHERE member=? LIMIT 1', (member,)).fetchone():
             return {}
@@ -48,7 +67,7 @@ def steps(db, member=''):
     rows = db.execute("""SELECT 'upload-'||id,json_extract(payload,'$.ownStep') FROM upload_files
         WHERE status='published' AND json_type(payload,'$.ownStep')='object'
         AND (?='' OR EXISTS(SELECT 1 FROM person_system WHERE photo='upload-'||upload_files.id AND member=?))
-        ORDER BY json_extract(payload,'$.ownStep.at') DESC,id""", (member, member))
+        """, (member, member))
     return {p: json.loads(raw) for p, raw in rows}
 
 
@@ -62,6 +81,7 @@ def worked_on(db, found):
     touched |= {p for p, at in db.execute("""SELECT photo,max(at) FROM person_choice
         WHERE photo IN (SELECT value FROM json_each(?)) GROUP BY photo""", (keys,)) if at > found[p]['at']}
     touched |= {p for p, in db.execute("SELECT photo FROM photo_dates WHERE photo IN (SELECT value FROM json_each(?))", (keys,))}
+    touched |= films().touched(db, found)
     return touched | {p for photos in written(db, found) if len(photos) == 1 for p in photos}
 
 
@@ -98,8 +118,9 @@ def take_back(uploads, db, photos):
     hashes = []
     for photo in sorted(photos):
         ident = photo[7:]
-        db.execute("""UPDATE upload_files SET payload=json_set(json_remove(payload,'$.ownStep'),'$.sentBack',json('true'),
-                      '$.held',json(?)) WHERE id=?""", (json.dumps(dict(batch='own-'+ident, **{'as': 'similar'})), ident))
+        if not films().send_back(db, photo):
+            db.execute("""UPDATE upload_files SET payload=json_set(json_remove(payload,'$.ownStep'),'$.sentBack',json('true'),
+                          '$.held',json(?)) WHERE id=?""", (json.dumps(dict(batch='own-'+ident, **{'as': 'similar'})), ident))
         hashes += uploads.held_return_in(db, 'own-'+ident)[1]
         db.execute('DELETE FROM person_system WHERE photo=?', (photo,))
     return hashes
@@ -162,9 +183,10 @@ def listed(admin, member, offset):
     if member and member not in {m['id'] for m in settings['members']}:
         raise LookupError('Family member not found')
     try:
-        from . import recognition_results
+        from . import recognition_results, video_people
     except ImportError:
         import recognition_results
+        import video_people
     order = [m['id'] for m in settings['members']]
     with closing(admin.store.connect()) as db:
         new, begun = news(db, order) if not member and not offset else [], started(db)
@@ -177,13 +199,17 @@ def listed(admin, member, offset):
         for photo, who in db.execute("""SELECT photo,member FROM person_system UNION
                 SELECT photo,member FROM person_choice WHERE action='confirm'""") if page else ():
             names.setdefault(photo, set()).add(who)
+        for photo, who in video_people.origins(db, True) if page else ():
+            names.setdefault(photo, set()).add(who)
     photos = []
     for key in page:
         event, photo = visible[key]
         photos.append(dict(photo=key, added=found[key]['at'], date=photo.get('date', ''), event=event['id'],
                            eventTitle=admin.store.all().get(event['id'], {}).get('title') or event.get('title', ''),
                            names=[m for m in order if m in names.get(key, ())], canReturn=key not in stay,
-                           thumb=f'/api/admin/media/{key}/thumb', full=f'/api/admin/media/{key}/full'))
+                           thumb=f'/api/admin/media/{key}/thumb', full=f'/api/admin/media/{key}/full',
+                           **(dict(media='video', seconds=photo.get('seconds', 0), play=f'/api/admin/upload-media/{key[7:]}/play')
+                              if photo.get('media') == 'video' else {})))
     return dict(total=len(keys), offset=offset, limit=PAGE, member=member, photos=photos, news=new, started=begun)
 
 

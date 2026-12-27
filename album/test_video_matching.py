@@ -12,7 +12,7 @@ TOKEN = 'a' * 32
 MONTH = 2026 * 12 + 6             # July, counted from year 0
 
 
-class Matching(Faces):
+class Comparing(Faces):
     """A worker that writes down what it was given and says what the test wants."""
 
     def setUp(self):
@@ -58,6 +58,8 @@ class Matching(Faces):
                 ('day-1', self.member), ('day-2', None), ('day-3', self.member), ('gone', self.member), ('day-2', 'nobody')])
         self.change('UPDATE people_generation SET active=?', TOKEN)
 
+
+class Matching(Comparing):
     def test_a_suggestion_is_shown_and_is_no_name(self):
         self.photos_with_faces()
         video = self.film('v-1', 9, 5)
