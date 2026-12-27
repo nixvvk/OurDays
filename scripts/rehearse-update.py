@@ -2,7 +2,7 @@
 """Rehearse an album upgrade and recovery drill using only isolated generated data.
 
     album/.venv/bin/python scripts/rehearse-update.py                  # local Preview 2 -> HEAD drill
-    sudo python3 -B scripts/rehearse-update.py --service --from v0.1.0-preview.4.4   # real Linux service drill
+    sudo python3 -B scripts/rehearse-update.py --service --from v0.1.0-preview.5   # real Linux service drill
 """
 import argparse
 import base64
@@ -417,7 +417,7 @@ def run_service_drill(from_tag):
         schema_before = db_schema(album_dir / 'album.sqlite3')
         say(f'Installed {from_tag} (release {old_release}, schema {schema_before})')
 
-        # Sign in on 4.4 and keep cookie jar across update
+        # Sign in on the older release and keep cookie jar across update
         client.json('/api/admin/login', {'name': 'Demo', 'password': password})
         cookie_44 = dict(client.cookies)
         say(f'Signed in on {from_tag}; cookies set: {sorted(cookie_44.keys())}')
@@ -543,11 +543,11 @@ def run_service_drill(from_tag):
 
         run_as_user(user, home, [*cli, 'status'], cwd=checkout, timeout=30)
 
-        # Administrator must STILL be signed in with the Preview 4.4 cookie!
+        # Administrator must STILL be signed in with the cookie of the older release!
         sess = client.json('/api/admin/session')
         expect(sess.get('authenticated') is True and sess.get('name') == 'Demo',
                f'Administrator lost sign-in across update: {sess}')
-        say('Admin sign-in from Preview 4.4 cookie survived the update.')
+        say(f'The sign-in of {from_tag} survived the update.')
 
         # Pages and TV page open
         for route in ('/', '/admin.html', '/tv.html', '/upload.html', '/api/health'):
@@ -657,7 +657,7 @@ def run_service_drill(from_tag):
         run_as_user(user, home, ['git', 'switch', 'preview-5-candidate'], cwd=checkout)
         say('Step 4 complete: failed update rolled back cleanly; previous Preview 5 album and video still answer.')
 
-        # --- STEP 5: Way back to 4.4 after a week with Preview 5 ---
+        # --- STEP 5: Way back to the older release after a week with the new one ---
         say(f'=== Step 5: Way back to {from_tag} (schema {schema_before} -> {schema_after}, restore pre-update backup) ===')
         run_as_user(user, home, [*cli, 'stop'], cwd=checkout, timeout=60)
 
@@ -691,7 +691,7 @@ def run_service_drill(from_tag):
             expect(db_hash_after == db_hash_before, f'{from_tag} modified the schema {schema_after} database file!')
             say(f'Confirmed {from_tag} refused schema {schema_after} unchanged: {refuse_text.splitlines()[-1]}')
 
-        # 5b. Follow docs/Home-service.md#restore-a-backup word by word to restore pre-update backup into 4.4
+        # 5b. Follow docs/Home-service.md#restore-a-backup word by word to restore pre-update backup into the older release
         run_as_user(user, home, [*cli, 'remove'], cwd=checkout, timeout=60)
         service_dir.rename(home / '.ourdays-service.preview5')
         album_dir.rename(home / 'OurDaysAlbum.preview5')
@@ -751,10 +751,10 @@ def main(argv=None):
     parser.add_argument('--service', action='store_true',
                         help='run the full 5-step real album-service.py update and rollback rehearsal on Linux (requires sudo)')
     parser.add_argument('--from', dest='from_tag', default=None,
-                        help='release tag to upgrade from (default: v0.1.0-preview.2 locally, v0.1.0-preview.4.4 with --service)')
+                        help='release tag to upgrade from (default: v0.1.0-preview.2 locally, v0.1.0-preview.5 with --service)')
     args = parser.parse_args(argv)
     if args.service:
-        run_service_drill(args.from_tag or 'v0.1.0-preview.4.4')
+        run_service_drill(args.from_tag or 'v0.1.0-preview.5')
     else:
         with tempfile.TemporaryDirectory() as folder:
             drill(Path(folder), from_tag=args.from_tag or 'v0.1.0-preview.2')

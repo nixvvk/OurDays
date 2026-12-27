@@ -10,11 +10,23 @@ album/.venv/bin/python scripts/rehearse-update.py
 
 On Windows use `album\.venv\Scripts\python scripts\rehearse-update.py`.
 
-To rehearse the real `scripts/album-service.py` update and rollback on a clean Linux computer (installs `--from TAG` with `--boot --manual-readers`, adds invented photos and edits, backs up, updates to `HEAD`, verifies videos without and then with FFmpeg, tests a broken-update rollback, verifies the older release refuses the upgraded database unchanged, and restores the pre-update backup into the older release), run the manual GitHub workflow `rehearse-update.yml` or on a clean Linux host:
+To rehearse the real `scripts/album-service.py` update and rollback on a clean Linux computer (installs `--from TAG` with `--boot --manual-readers`, adds invented photos and edits, backs up, updates to `HEAD`, verifies videos without and then with FFmpeg, tests a broken-update rollback, checks the way back (an older release refuses a newer database version and leaves it unchanged, or opens an album with the same version and shows the same photos), and restores the pre-update backup into the older release), run the manual GitHub workflow `rehearse-update.yml` or on a clean Linux host:
 
 ```sh
-sudo python3 -B scripts/rehearse-update.py --service --from v0.1.0-preview.4.4
+sudo python3 -B scripts/rehearse-update.py --service --from v0.1.0-preview.5
 ```
+
+**What each way needs**
+
+| | Local, without `--service` | Real service, `--service` |
+| --- | --- | --- |
+| Computer | macOS, Linux or Windows | A Linux computer that you can throw away, with systemd, `sudo` and `git`. The workflow uses a fresh one from GitHub |
+| Source | A full clone with the tag of `--from` (`git fetch --tags`) | The same, checked out at the commit to test |
+| Python | `album/.venv` with the album's requirements. Both versions run in it | Python 3.12, 3.13 or 3.14 with `venv`, and the internet for the packages |
+| FFmpeg | not needed | not installed at the start. The script installs it halfway |
+| Time | some seconds | about three minutes |
+
+Neither way installs the face and privacy readers, and the album has only a few pictures. So they say nothing about names, a large album or an update of the readers.
 
 1. The script opens the previous release in a temporary directory on loopback. It generates two images, starts an administrator account, records a keep decision and a hide decision, then stops the process.
 2. With the service stopped, it copies the whole fictional album. It starts the candidate with a copy on an unused port, checks readiness, the album, admin and TV pages, compares the database and originals, then repeats after restart.

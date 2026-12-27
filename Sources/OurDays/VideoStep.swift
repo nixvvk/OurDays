@@ -36,8 +36,8 @@ enum VideoStep: Equatable {
         switch self {
         case .photosFirst: previewText("Finish the photo import before adding videos.", "Завершіть імпорт фото перед додаванням відео.")
         case .address, .connect: previewText("Connect to your album to send videos.", "Щоб надіслати відео, під’єднайтеся до альбому.")
-        case .oldAlbum: previewText("This album does not take videos yet. Update the album to Preview 5, then press Refresh.",
-                                    "Цей альбом ще не приймає відео. Оновіть альбом до Preview 5, а потім натисніть «Оновити».")
+        case .oldAlbum: previewText("This album does not take videos yet. Update the album to Preview 5 or newer, then press Refresh.",
+                                    "Цей альбом ще не приймає відео. Оновіть альбом до Preview 5 або новішої версії, а потім натисніть «Оновити».")
         case .mismatch: previewText("This app is too old to send videos to this album. Update the app.",
                                     "Ця програма застаріла для надсилання відео в цей альбом. Оновіть програму.")
         case .refused(let reason): reason

@@ -1,6 +1,6 @@
 ---
 title: Videos in the album
-summary: Family guide to videos in Our Days (Preview 5): FFmpeg setup, sending videos from Mac or Windows, processing time and space, Videos to check, Faces in videos, backups, and current limits.
+summary: Family guide to videos in Our Days (since Preview 5): FFmpeg setup, sending videos from Mac or Windows, processing time and space, Videos to check, Faces in videos, backups, and current limits.
 type: flow
 audience: [family, developer, agent]
 sources: [docs/parts/admin-page.md, docs/parts/mac-app.md, docs/parts/windows-app.md, docs/reference/speed.md, docs/Home-service.md, docs/flows/backup-and-restore.md, album/SETUP.md]

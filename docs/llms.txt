@@ -13,8 +13,8 @@ Rules for changing this repository: ../AGENTS.md. Setting up an album for a fami
 - [Product overview](overview.md): What Our Days is, who uses it, what its parts are and what it promises a family.
 - [Ready Docker image: licences and source code](plans/docker-image-licences.md): Decision page before publishing ready Our Days Docker images. Lists what is inside the image, quotes licence duties, compares ways to provide source code, covers pillow-heif and PyPI wheels, and names questions for a lawyer.
 - [Easy start plan: a shorter way in, and signed apps](plans/easy-start.md): How a family will start an album without editing a settings file, and how the Mac and Windows apps get signed. What is built already is marked.
-- [Old family videos: AVI, 3GP, MKV and others](plans/old-videos.md): Plan for the release after Preview 5. Which old video formats the album will take, what the import apps send, and how an uncertain date stays visible.
-- [Preview 5 plan: videos, repeat imports and Docker](plans/preview-5-design.md): How Preview 5 will store, check, play and place videos, import a library again without duplicates, and run the album in Docker. Partly in the album.
+- [Old family videos: AVI, 3GP, MKV and others](plans/old-videos.md): Design of the old video formats, built in Preview 6. Which formats the album takes, what the import apps send, and how an uncertain date stays visible.
+- [Preview 5 plan: videos, repeat imports and Docker](plans/preview-5-design.md): How Preview 5 stores, checks, plays and places videos, imports a library again without duplicates, and runs the album in Docker. Released with Preview 5.
 - [Roadmap: from a home album to an album for every family](roadmap.md): The next milestones in order, what each one gives a family, what has to be true before it starts, and what the platforms allow. Plans, not promises.
 
 ## Flows
@@ -35,7 +35,7 @@ Rules for changing this repository: ../AGENTS.md. Setting up an album for a fami
 - [Export your photos from Google Photos (Google Takeout)](guides/google-takeout.md): Step-by-step family guide to requesting a Google Photos export through Google Takeout, downloading the 50 GB ZIP archives, and importing them into Our Days without sharing your Google account.
 - [Fresh-agent rehearsal and owner test script](guides/rehearsal-and-test.md): Rehearsal script for a fresh assistant on a made-up family (including degraded and interrupted modes) and a draft fresh-start test script for the household owner covering one import, Takeout preview, Training rounds and restore.
 - [Talk to the people who make Our Days](guides/talk-to-us.md): Where the album and the demo ask how it went, what the links send (nothing), and what the report holds that you can copy when an import or a setup failed.
-- [Videos in the album](guides/videos.md): Family guide to videos in Our Days (Preview 5): FFmpeg setup, sending videos from Mac or Windows, processing time and space, Videos to check, Faces in videos, backups, and current limits.
+- [Videos in the album](guides/videos.md): Family guide to videos in Our Days (since Preview 5): FFmpeg setup, sending videos from Mac or Windows, processing time and space, Videos to check, Faces in videos, backups, and current limits.
 
 ## Parts
 

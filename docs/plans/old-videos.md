@@ -1,6 +1,6 @@
 ---
 title: "Old family videos: AVI, 3GP, MKV and others"
-summary: Plan for the release after Preview 5. Which old video formats the album will take, what the import apps send, and how an uncertain date stays visible.
+summary: Design of the old video formats, built in Preview 6. Which formats the album takes, what the import apps send, and how an uncertain date stays visible.
 type: overview
 audience: [developer, agent]
 sources: [album/hosting/video_copies.py, album/hosting/videos.py, album/hosting/video_review.py, Sources/AlbumCore/FileVideos.swift, windows/Import/Movie.cs]
@@ -9,7 +9,7 @@ verified: 9afdfe1
 
 # Old family videos: AVI, 3GP, MKV and others
 
-**All three parts are built, for the release after Preview 5.** What the album does is described in [the album service](../parts/album-service.md), "What the album makes from a video", and in "Videos" in [IMPORT.md](../../album/IMPORT.md). What the apps do is in [the Mac app](../parts/mac-app.md) and [the Windows app](../parts/windows-app.md). For families: [Videos in the album](../guides/videos.md).
+**All three parts are built and came with Preview 6.** What the album does is described in [the album service](../parts/album-service.md), "What the album makes from a video", and in "Videos" in [IMPORT.md](../../album/IMPORT.md). What the apps do is in [the Mac app](../parts/mac-app.md) and [the Windows app](../parts/windows-app.md). For families: [Videos in the album](../guides/videos.md).
 
 ## 1. What a trial showed
 

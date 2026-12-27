@@ -17,7 +17,7 @@ verified: a12f1f11
 | --- | --- | --- | --- |
 | **Done** | [Easy start](#1-easy-start) | An album that starts without editing a file, "On this day" | released on 22 December 2026 as Preview 4.4 |
 | **Done** | [Preview 5: videos and Docker](#2-preview-5-videos-and-docker) | Videos next to photos, an album in one container, a signed Mac app | released on 23 December 2026 |
-| **Now** | [Preview 6: people of the album](#preview-6-people-of-the-album) | An album that knows the family by itself, and knows who sends the photos | Preview 6 is released |
+| **Done** | [Preview 6: people of the album](#preview-6-people-of-the-album) | An album that knows the family by itself, and knows who sends the photos | released as [Preview 6](https://github.com/nixvvk/OurDays/releases/tag/v0.1.0-preview.6) |
 | **Now** | [First 10 families](#3-first-families) | An album improved by people who use it | 10 families have told us that it runs at home |
 | **Next** | [30 families](#3-first-families) | The same, with strangers who help each other | 30 families have told us, and in 10 of them somebody other than the installer uses it |
 | Later | [Phone apps](#4-phone-apps) | New photos that arrive at home by themselves | see below |
@@ -43,7 +43,7 @@ Released on 23 December 2026 as [Preview 5](https://github.com/nixvvk/OurDays/re
 
 - Videos are received in pieces, checked, stored and played on the web and on the TV.
 - The import apps ask: photos, videos or both. A second import makes no second copies. The new Windows app waits for the Microsoft Store.
-- `docker compose up` starts an album. The ready image and a demo in one line belong to Preview 6: see the [guide](guides/docker.md).
+- `docker compose up` starts an album. The ready image and a demo in one line came with Preview 6: see the [guide](guides/docker.md).
 
 **Later milestones stand on two parts of it.** The upload in pieces is what a phone on weak Wi-Fi needs. The container is what a hosted album would run.
 

@@ -155,8 +155,8 @@ public partial class MainWindow
     internal static string WhyNoVideos(VideoOffer? offer, bool two) => offer switch
     {
         { Limits: null, Unavailable: { } reason } => reason,
-        { Limits: null } => Strings.T("This album does not take videos yet. Update the album to Preview 5, then connect again.",
-            "Цей альбом ще не приймає відео. Оновіть альбом до Preview 5, а потім під’єднайтеся знову."),
+        { Limits: null } => Strings.T("This album does not take videos yet. Update the album to Preview 5 or newer, then connect again.",
+            "Цей альбом ще не приймає відео. Оновіть альбом до Preview 5 або новішої версії, а потім під’єднайтеся знову."),
         { } when two => Strings.T("This album cannot apply “At least two” to videos. Choose “At least one”.",
             "Цей альбом не може застосувати правило «Принаймні дві» до відео. Виберіть «Принаймні одна»."),
         _ => Strings.T("Connect to an album that supports these video rules.", "Під’єднайте альбом із підтримкою цих правил для відео.")
