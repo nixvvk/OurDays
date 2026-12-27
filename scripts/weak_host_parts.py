@@ -10,7 +10,7 @@ import time
 from urllib.parse import quote
 
 # Probe inside the container to simulate a Preview 5 -> Preview 6 upgrade:
-# - mark all waiting videos as video_read.version = 0 so Preview 6 re-reads them (version -> 2),
+# - mark all waiting videos as video_read.version = 0 so Preview 6 re-reads them (version -> 1),
 # - turn waiting photos into document/privacy-held waiting items and strip Preview 6 extra score heads
 #   (id_card, id_checked, outdoor, scene_v3, scene_checked) from album.sqlite3.screening.sqlite3.
 UPGRADE_PREP_SCRIPT = """
@@ -43,7 +43,7 @@ with con:
             p['privacy'] = 'hold'
             p.pop('privacyReview', None)
             con.execute("UPDATE upload_files SET status='similar', payload=? WHERE id=?", (json.dumps(p), fid))
-    # Ensure all waiting videos are in clear waiting state and downgraded to Preview 5 version (0 < video_own.READING=2).
+    # Ensure all waiting videos are in clear waiting state and downgraded to Preview 5 version (0 < video_own.READING=1).
     for vid, raw in con.execute('SELECT id, details FROM video_files').fetchall():
         d = json.loads(raw or '{}')
         d['privacy'] = 'clear'
@@ -100,7 +100,7 @@ upload_distinct_sha = scalar("SELECT count(DISTINCT sha) FROM upload_files WHERE
 upload_distinct_id = scalar('SELECT count(DISTINCT id) FROM upload_files')
 video_total = scalar('SELECT count(*) FROM video_files')
 video_distinct_sha = scalar("SELECT count(DISTINCT sha256) FROM video_files WHERE sha256 != ''")
-video_read_v2 = scalar('SELECT count(*) FROM video_read WHERE version>=2')
+video_read_v2 = scalar('SELECT count(*) FROM video_read WHERE version>=1')
 video_read_total = scalar('SELECT count(*) FROM video_read')
 event_photo_ids = []
 try:
