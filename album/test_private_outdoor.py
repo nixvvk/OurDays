@@ -1,4 +1,5 @@
 """Tests for outdoor + private_scene privacy rule, learning, protocol, and bounded refresh."""
+from contextlib import closing
 import base64
 import json
 from pathlib import Path
@@ -241,7 +242,7 @@ class PrivateOutdoorRuleTests(unittest.TestCase):
             pub_img = root / 'p1.jpg'
             Image.new('RGB', (60, 40), (160, 170, 180)).save(wait_img, 'JPEG')
             Image.new('RGB', (60, 40), (120, 130, 140)).save(pub_img, 'JPEG')
-            with sqlite3.connect(db_path) as con:
+            with closing(sqlite3.connect(db_path)) as con, con:
                 con.execute('CREATE TABLE admin_purged(photo TEXT PRIMARY KEY)')
                 con.execute('CREATE TABLE photo_hold(photo TEXT, reason TEXT, released TEXT)')
                 con.execute('CREATE TABLE upload_files(id TEXT PRIMARY KEY, batch TEXT, status TEXT, payload TEXT)')
@@ -297,7 +298,7 @@ class PrivateOutdoorRuleTests(unittest.TestCase):
             worker.cache.write('upload-u1', 'nudity', worker.model, w_mark, calm_scores(context=.60))
             worker.cache.write('p1', 'nudity', worker.model, p_mark, calm_scores(context=.60))
 
-            with sqlite3.connect(db_path) as con:
+            with closing(sqlite3.connect(db_path)) as con, con:
                 # Only waiting upload-u1 is requested for refresh; published p1 is NOT refreshed.
                 self.assertEqual(worker.request(con).photos, ('upload-u1',))
                 worker.score('upload-u1', None)
@@ -327,7 +328,7 @@ class PrivateOutdoorRuleTests(unittest.TestCase):
             worker3 = privacy_rounds.Privacy(fake_admin)
             # Clear scene_checked to simulate an older pre-update cache row.
             worker3.cache.write('upload-u1', 'nudity', worker3.model, w_mark, calm_scores(context=.60))
-            with sqlite3.connect(db_path) as con:
+            with closing(sqlite3.connect(db_path)) as con, con:
                 self.assertEqual(worker3.request(con).photos, ('upload-u1',))
                 worker3.score('upload-u1', None)
                 self.assertEqual(good_reader.calls, 1)

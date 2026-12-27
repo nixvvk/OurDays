@@ -1,4 +1,5 @@
 """Tests for B2* document rules, single-owner limits, Portuguese/Ukrainian OCR cues, and backward compatibility."""
+from contextlib import closing
 import json
 from pathlib import Path
 import secrets
@@ -150,7 +151,7 @@ class DocumentB2Tests(unittest.TestCase):
     def test_cache_accepts_extra_document_fields(self):
         with tempfile.TemporaryDirectory() as td:
             db = Path(td) / 'album.sqlite3'
-            with sqlite3.connect(db) as con:
+            with closing(sqlite3.connect(db)) as con, con:
                 con.execute('CREATE TABLE admin_purged(photo TEXT PRIMARY KEY)')
             cache = ds.Cache(db)
             sample = base_scores(paper=.72, id_card=.88, id_checked=1, words_all=14, digits=2, id_terms=1, id_general=1)
@@ -166,7 +167,7 @@ class DocumentB2Tests(unittest.TestCase):
             db_path = root / 'album.sqlite3'
             img = root / 'u1.jpg'
             Image.new('RGB', (60, 40), (180, 180, 180)).save(img, 'JPEG')
-            with sqlite3.connect(db_path) as con:
+            with closing(sqlite3.connect(db_path)) as con, con:
                 con.execute('CREATE TABLE admin_purged(photo TEXT PRIMARY KEY)')
                 con.execute('CREATE TABLE photo_hold(photo TEXT, reason TEXT, released TEXT)')
                 con.execute('CREATE TABLE upload_files(id TEXT PRIMARY KEY, batch TEXT, status TEXT, payload TEXT)')
@@ -204,7 +205,7 @@ class DocumentB2Tests(unittest.TestCase):
             mark = ds.stamp(img, None)
             # Pre-seed a legacy cached score without id_card.
             worker.cache.write('upload-u1', 'documents', worker.model, mark, base_scores(paper=.65))
-            with sqlite3.connect(db_path) as con:
+            with closing(sqlite3.connect(db_path)) as con, con:
                 # Round 1: asks once because reader claims has_id_head and photo lacks id_card/id_checked.
                 self.assertEqual(worker.request(con).photos, ('upload-u1',))
                 worker.score('upload-u1', None)
@@ -227,7 +228,7 @@ class DocumentB2Tests(unittest.TestCase):
             db_path = root / 'album.sqlite3'
             img = root / 'u2.jpg'
             Image.new('RGB', (60, 40), (180, 180, 180)).save(img, 'JPEG')
-            with sqlite3.connect(db_path) as con:
+            with closing(sqlite3.connect(db_path)) as con, con:
                 con.execute('CREATE TABLE admin_purged(photo TEXT PRIMARY KEY)')
 
             class BuggyIdReader:
