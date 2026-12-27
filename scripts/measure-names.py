@@ -22,6 +22,7 @@ import sys
 import tempfile
 import time
 from types import SimpleNamespace
+from unittest.mock import patch
 
 ALBUM = Path(__file__).resolve().parents[1] / 'album'
 sys.path.insert(0, str(ALBUM))
@@ -29,13 +30,16 @@ sys.path.insert(0, str(ALBUM))
 from hosting import library_names, own_adds, people_generation, people_input
 from hosting.shared_edits import Admin, Store
 from hosting.uploads import UploadStore
-from recognition import evaluation
+from recognition import evaluation, library_exam, shared_exam
 from recognition.calibration import number
 from recognition.library_exam import EACH, OTHERS, PEOPLE, WRONG, within
 from recognition.plan import execute
 from recognition.read import VERSION
 
 ROUNDS = 5
+TODAY, EVERYBODY = 'today', 'as if everybody had passed'
+BEST = shared_exam.VARIANTS[2].name     # the one that the table of other limits shows beside today's
+library_exam_today = library_exam.examine
 STEP = dict(score=.02, margin=.02)
 AGES = ((3, '0 to 2 years'), (6, '3 to 5 years'), (12, '6 to 11 years'), (16, '12 to 15 years'), (999, '16 and older'))
 GAPS = ((8, 'up to a week'), (31, 'up to a month'), (183, 'up to half a year'), (366, 'up to a year'),
@@ -148,6 +152,22 @@ class Album:
                     saved=[s for s in self.source.data['saved'] if s['photo'] not in hidden])
         return replace(self.source, data=data, files={p['photo']: self.source.files[p['photo']] for p in photos})
 
+    def exams(self, **limits):
+        """The album with all names: its exam of today, and the proposals of shared_exam on exactly the same input."""
+        seen = []
+
+        def examine(*given):
+            seen.append(given)
+            return library_exam_today(*given)
+        with patch.object(library_exam, 'examine', examine):
+            output = self.learn(self.input(**limits), 'all')
+        results, shared = {TODAY: {m: s.get('exam') for m, s in output['people'].items()}}, {}
+        answers = shared_exam.ask(*seen[0])
+        for variant in shared_exam.VARIANTS:
+            results[variant.name], shared[variant.name] = shared_exam.decide(answers, sorted(self.born), variant)
+        results[EVERYBODY] = {m: dict(checked=1, enough=True, passed=True) for m in self.born}
+        return SimpleNamespace(results=results, shared=shared, doubtful=len(answers.doubtful))
+
     def learn(self, source, cache):
         """The album's own planner, started on files as the background reader starts it."""
         given, result = self.work / 'input.json', self.work / 'output.json'
@@ -156,32 +176,34 @@ class Album:
         return json.loads(result.read_text(encoding='utf-8'))
 
     def goes_in(self, source, output, hidden, results):
-        """{photo: members} that the album would add by itself, when these are the results of the exam."""
+        """{exam: {photo: members}} that the album would add by itself, for each exam with its results."""
         waiting = {}
         for p in hidden & self.truth.keys():
             event, photo, _ = self.index[p]
             waiting[p] = event, {k: photo[k] for k in ('id', 'date', 'dateFrom') if k in photo}
         rest = SimpleNamespace(site_settings=self.admin.store.site_settings, events=lambda: [
             {**e, 'photos': [p for p in e.get('photos', ()) if p['id'] not in hidden]} for e in self.events])
-        path = self.work / 'index.sqlite3'
+        path, added = self.work / 'index.sqlite3', {}
         with closing(sqlite3.connect(path)) as index:
             people_generation.build(index, self.db, self.readings, source, output, secrets.token_hex(16))
             rules = {m: s['auditKey'] for m, s in json.loads(index.execute('SELECT data FROM summary').fetchone()[0]).items()}
-            with closing(self.admin.store.connect()) as db:
-                db.execute('BEGIN IMMEDIATE')
-                try:
-                    for table in DECISIONS:
-                        db.executemany(f'DELETE FROM {table} WHERE photo=?', ((p,) for p in hidden))
-                    for table in ('person_audit', 'person_sample'):
-                        db.execute(f'DELETE FROM {table}')
-                    db.execute('INSERT OR REPLACE INTO settings VALUES(?,?,?)', (own_adds.ANNOUNCED, '[]', ''))
-                    for member, result in results.items():
-                        library_names.record(db, member, rules, result)
-                    chosen = library_names.choose(db, index, waiting, rest, self.source.birthdays, rules, len(waiting))
-                finally:
-                    db.rollback()
+            for name, exam in results.items():
+                with closing(self.admin.store.connect()) as db:
+                    db.execute('BEGIN IMMEDIATE')
+                    try:
+                        for table in DECISIONS:
+                            db.executemany(f'DELETE FROM {table} WHERE photo=?', ((p,) for p in hidden))
+                        for table in ('person_audit', 'person_sample'):
+                            db.execute(f'DELETE FROM {table}')
+                        db.execute('INSERT OR REPLACE INTO settings VALUES(?,?,?)', (own_adds.ANNOUNCED, '[]', ''))
+                        for member, result in exam.items():
+                            library_names.record(db, member, rules, result)
+                        chosen = library_names.choose(db, index, waiting, rest, self.source.birthdays, rules, len(waiting))
+                    finally:
+                        db.rollback()
+                added[name] = {p: {m for _, m in names} for p, (_, names) in chosen.items()}
         path.unlink()
-        return {p: {m for _, m in names} for p, (_, names) in chosen.items()}
+        return added
 
 
 def band(value, bands):
@@ -201,7 +223,7 @@ def outcome(rows, name):
 class Counts:
     def __init__(self):
         self.one, self.age, self.gap = Counter(), defaultdict(Counter), defaultdict(Counter)
-        self.group, self.added = Counter(), {k: Counter() for k in ('exam', 'everybody')}
+        self.group, self.added = Counter(), defaultdict(Counter)
         self.photos = self.faceless = self.groups = self.unclear = 0
 
     def named(self, album, output, hidden):
@@ -273,11 +295,13 @@ def missing(exam):
     return result
 
 
-def exams(output):
-    return sorted((s['exam'] for s in output['people'].values() if 'exam' in s), key=lambda e: (-e['checked'], -e['others']))
+def person(result):
+    """Why somebody has not passed one of the proposals, in a few words."""
+    return {'passed': 'passed', 'confused': 'confused with somebody', 'alone': 'too few other people',
+            'few': f"only {result['checked']} of their own", 'shared': 'waits for the shared evidence'}[result['why']]
 
 
-def report(album, counts, full):
+def report(album, counts):
     c, one = counts, sum(counts.one.values())
     print(f'{c.photos} photos with names on {len({album.block[p] for p in album.truth})} separate occasions were each hidden once.')
     print(f'Not asked: {album.unjudged} with a name that is nobody of the family or from before the birth, '
@@ -300,15 +324,27 @@ def report(album, counts, full):
           [[names, *(share(c.group[k], names) for k in ('right', 'asked', 'none'))]])
     print(f"  Given, but not among the names of the library: {c.group['other']}. "
           'Some of them can be right: a library does not name everybody.')
-    print('\n3. Photos that go into the album by themselves')
-    table(['', 'photos', 'one face', 'of these wrong', 'groups', 'with a name not in the library'],
-          [[text, share(a['photos'], c.photos), a['one'], share(a['wrongOne'], a['one']), a['photos']-a['one'],
-            share(a['otherGroup'], a['photos']-a['one'])]
-           for text, a in (('with the exam of today', c.added['exam']), ('if everybody had passed', c.added['everybody']))])
-    print('\n4. The exam on all names of the library')
-    for n, exam in enumerate(exams(full), 1):
-        print(f'  Person {n}: ' + ('passed' if exam['passed'] else 'no clear face with this name alone' if not exam['others'] else
-                                   'not passed. ' + '; '.join(missing(exam))))
+    print('\n3. The exam of today and the proposals, and what goes into the album by itself')
+    rows = []
+    for name, exam in c.exams.results.items():
+        a, shared = c.added[name], c.exams.shared.get(name)
+        rows.append([name, '' if name == EVERYBODY else sum(bool(e and e['passed']) for e in exam.values()),
+                     f"{shared['checked']}, {shared['wrong']} wrong, needs {needed(shared['wrong'], WRONG)}" if shared else '',
+                     shared['pairs'] if shared else '', share(a['photos'], c.photos), a['one'], share(a['wrongOne'], a['one']),
+                     a['photos']-a['one'], share(a['otherGroup'], a['photos']-a['one'])])
+    table(['', 'people passed', 'shared occasions', 'confused pairs', 'photos go in', 'one face', 'of these wrong', 'groups',
+           'with a name not in the library'], rows)
+    print(f'  Photos where the library itself may have the wrong name, to ask the family about: {c.exams.doubtful}')
+    print('\n4. Each person')
+    today = c.exams.results[TODAY]
+    order = sorted((m for m in today if today[m]), key=lambda m: (-today[m]['checked'], -today[m]['others']))
+    for n, m in enumerate(order, 1):
+        exam = today[m]
+        print(f'  Person {n}, today: ' + ('passed' if exam['passed'] else 'no clear face with this name alone' if not exam['others'] else
+                                          'not passed. ' + '; '.join(missing(exam))))
+        if exam['others']:
+            print('    ' + '. '.join(f'{v.name[0]}: {person(c.exams.results[v.name][m])}'
+                                     for v in shared_exam.VARIANTS))
 
 
 def limits(album):
@@ -325,11 +361,9 @@ def measure(folder, web, quick=False):
         steps = {}
         for score, margin in limits(album)[:1 if quick else None]:
             counts = steps[score, margin] = Counts()
-            counts.full = album.learn(album.input(score=score, margin=margin), 'all')
             # A fifth fewer names can fail an exam that the album passes. The permission is that of all names,
             # what the album knows about a hidden face comes from the rest alone.
-            results = {'exam': {m: s.get('exam') for m, s in counts.full['people'].items()},
-                       'everybody': {m: dict(checked=1, enough=True, passed=True) for m in album.born}}
+            counts.exams = album.exams(score=score, margin=margin)
             for turn in range(ROUNDS):
                 hidden = album.hidden(turn)
                 if not hidden & album.truth.keys():
@@ -337,20 +371,22 @@ def measure(folder, web, quick=False):
                 source = album.input(hidden, score=score, margin=margin)
                 output = album.learn(source, turn)
                 counts.named(album, output, hidden)
-                for kind in counts.added:
-                    counts.adds(album, output, kind, album.goes_in(source, output, hidden, results[kind]))
+                for name, chosen in album.goes_in(source, output, hidden, counts.exams.results).items():
+                    counts.adds(album, output, name, chosen)
         base = next(iter(steps))
-        report(album, steps[base], steps[base].full)
+        report(album, steps[base])
         if not quick:
             print('\n5. One step more or less. The first line is the rule of today')
             rows = []
             for (score, margin), c in steps.items():
-                one, passed = sum(c.one.values()), exams(c.full)
-                a, b = c.added['exam'], c.added['everybody']
-                rows.append([f'{score:.2f} / {margin:.2f}', share(c.one['right'], one), share(c.one['wrong'], one),
-                             f"{sum(e['passed'] for e in passed)} of {len(passed)}",
-                             a['photos'], a['wrongOne'], b['photos'], b['wrongOne']])
-            table(['limit / margin', 'right', 'wrong', 'exam passed', 'go in', 'one face, wrong', 'go in, all passed', 'one face, wrong'], rows)
+                one, row = sum(c.one.values()), [f'{score:.2f} / {margin:.2f}']
+                row += [share(c.one['right'], one), share(c.one['wrong'], one)]
+                for name in (TODAY, BEST):
+                    a = c.added[name]
+                    row += [sum(bool(e and e['passed']) for e in c.exams.results[name].values()), a['photos'], a['wrongOne'], a['otherGroup']]
+                rows.append(row)
+            table(['limit / margin', 'right', 'wrong', *(f'{name[:5].rstrip()}{text}' for name in ('today', 'C') for text in (
+                ': passed', ': go in', ': one face wrong', ': group not in library'))], rows)
         return steps
 
 

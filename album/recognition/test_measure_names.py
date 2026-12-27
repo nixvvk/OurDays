@@ -76,7 +76,7 @@ class MeasureNamesTests(unittest.TestCase):
   c=self.measure(quick=False)
   self.assertEqual((dict(c.one),c.photos),({'right':160},160))
   for private in ('Anna','anna','Ben','Leo','Mia','upload','2018','2019',str(self.folder)):self.assertNotIn(private,self.text)
-  self.assertIn('Person 5: no clear face with this name alone',self.text)
+  self.assertIn('Person 5, today: no clear face with this name alone',self.text)
   self.assertEqual([l.split()[0] for l in self.text.splitlines() if ' / ' in l and l.strip()[0]=='0'],['0.68','0.66','0.70','0.68','0.68'])
   self.assertEqual([p.name for p in self.folder.iterdir() if p.name.startswith('.')],[])
   with contextlib.closing(sqlite3.connect(self.folder/'album.sqlite3')) as db:
@@ -94,14 +94,14 @@ class MeasureNamesTests(unittest.TestCase):
   self.assertEqual((c.one['right'],c.one['wrong'],c.one['asked']+c.one['askedOther'],c.one['none']),(160,1,1,2))
   self.assertEqual((c.unclear,c.faceless),(1,1))
   self.assertIn('Not asked: 1 with a name that is nobody of the family or from before the birth, 1 without a stored face reading, 1 on',self.text)
-  self.assertEqual((c.added['everybody']['photos'],c.added['everybody']['one'],c.added['everybody']['wrongOne']),(161,161,1))
-  self.assertEqual(c.added['exam']['photos'],0)   # nobody has passed the exam with 40 occasions
+  self.assertEqual((c.added[tool.EVERYBODY]['photos'],c.added[tool.EVERYBODY]['one'],c.added[tool.EVERYBODY]['wrongOne']),(161,161,1))
+  self.assertEqual(c.added[tool.TODAY]['photos'],0)   # nobody has passed the exam with 40 occasions
 
  def test_a_group_is_compared_with_all_its_names(self):
   self.add(0,['Anna','Ben'],1);self.add(0,['Anna'],2,day='2018-05-05',event='y');self.add(0,['Anna','Mia'],day='2018-05-09',event='z')
   c=self.measure()
   self.assertEqual({k:c.group[k] for k in ('names','right','asked','none','other')},dict(names=5,right=4,asked=0,none=1,other=1))
-  a=c.added['everybody'];self.assertEqual((a['photos']-a['one'],a['otherGroup'],a['wrongOne']),(3,1,0))
+  a=c.added[tool.EVERYBODY];self.assertEqual((a['photos']-a['one'],a['otherGroup'],a['wrongOne']),(3,1,0))
 
  def test_what_belongs_together_is_hidden_together(self):
   # A look that Anna had on one day only, in three events: with one of them known, the others would be named.
@@ -126,7 +126,7 @@ class MeasureNamesTests(unittest.TestCase):
   c=self.measure();self.assertEqual((c.photos,c.one['right'],c.one['none']+c.one['asked']),(162,160,2))
  def test_an_answer_does_not_stop_a_photo_that_is_new_again(self):
   self.answer(self.photos[0]['id'],1,'anna');self.answer(self.photos[1]['id'],2,'','dismiss')
-  c=self.measure();self.assertEqual((c.photos,c.added['everybody']['photos']),(160,160))
+  c=self.measure();self.assertEqual((c.photos,c.added[tool.EVERYBODY]['photos']),(160,160))
 
  def test_age_and_distance_in_time(self):
   self.photos=[p for p in self.photos if p['names'] in (['Anna'],['Ben'])]
@@ -141,9 +141,9 @@ class MeasureNamesTests(unittest.TestCase):
   self.assertIn('occasions with a sure name: 40 with 0 wrong, needs 149; occasions of other people: 120 with 0 wrong, needs 598',self.text)
  def test_only_people_who_passed_the_exam_go_in(self):
   self.photos=library(200);self.photos[0]['faces']=[near(1,self.draw)]
-  c=self.measure(born=ADULTS);a=c.added['exam']
+  c=self.measure(born=ADULTS);a=c.added[tool.TODAY]
   # One face of Anna's photos is Ben's. With 200 occasions one wrong name is too many for him, so none of his photos goes in.
-  self.assertEqual((a['photos'],a['wrongOne'],c.added['everybody']['wrongOne']),(599,0,1));self.assertEqual(self.text.count(': passed'),3)
+  self.assertEqual((a['photos'],a['wrongOne'],c.added[tool.EVERYBODY]['wrongOne']),(599,0,1));self.assertEqual(self.text.count('today: passed'),3)
   self.assertIn('not passed. occasions with a sure name: 201 with 1 wrong, needs 236; ',self.text)
 
  def test_an_error_names_the_place_and_nothing_private(self):
