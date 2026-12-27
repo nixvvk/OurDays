@@ -19,7 +19,7 @@ test(lang+' a new album asks for the setup code and makes the first administrato
  const {ctx,html}=adminPage(lang);
  const form=html.match(/<form id="admin-setup"[^]*?<\/form>/)[0];
  assert.match(form,/^<form id="admin-setup" class="admin-login" hidden>/);
- assert.match(form,/name="code" inputmode="numeric" autocomplete="off" required/);
+ assert.match(form,/name="code" inputmode="numeric" autocomplete="off" placeholder="[^"]+" required/);
  const nodes=new Map(),sent=[];
  const node=key=>{if(!nodes.has(key))nodes.set(key,{textContent:'',hidden:true,focus(){this.focused=true}});return nodes.get(key)};
  ctx.document.querySelector=node;ctx.location.protocol='http:';ctx.location.hostname='album.local';

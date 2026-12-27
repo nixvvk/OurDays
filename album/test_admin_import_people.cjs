@@ -138,7 +138,7 @@ test('code box shows the firewall port line only when the album answers on an ap
   await withPort.load();await withPort.press('code-new');
   assert.match(withPort.box.innerHTML,/8780/);
   assert.match(withPort.box.innerHTML,lang==='uk'?/брандмауер.*8780/:(/firewall.*8780/));
-  if(lang==='uk')assert.doesNotMatch(withPort.box.innerHTML.replace(/<[^>]*>/g,' ').replace(/Anna|Mac/g,''),/[A-Za-z]{2,}/);
+  if(lang==='uk')assert.doesNotMatch(withPort.box.innerHTML.replace(/<[^>]*>/g,' ').replace(/Anna|Our Days|Mac|Windows/g,''),/[A-Za-z]{2,}/);
   const noPort=page([list(person('anna')),{code:'123456789012',until},list(person('anna',{until}))],lang);
   await noPort.load();await noPort.press('code-new');
   assert.doesNotMatch(noPort.box.innerHTML,/8780|firewall|брандмауер/);
