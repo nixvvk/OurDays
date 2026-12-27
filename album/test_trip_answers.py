@@ -220,6 +220,19 @@ class TripAnswers(AdminBase):
         self.assertEqual([left[k] for k in ('start', 'end', 'cover', 'title')],
                          ['2018-02-05', '2018-02-05', 'upload-b', 'Family days · 5 February 2018'])
 
+    def test_undo_takes_a_photo_out_of_a_home_week_with_a_cover_vote(self):
+        self.elsewhere()
+        self.coast()
+        self.answer('a', 'home')
+        with opened(self.db) as db:
+            db.execute("INSERT INTO event_cover_vote(event,photo,delta,actor) VALUES(?,'upload-a','{}','Jo')",
+                       ('uploaded-event-' + self.where()['a'],))
+        start, rest = self.events(), self.rest()
+        done = self.answer('b', 'home')
+        self.moved(start, {'b': self.where()['a']})
+        self.undo(done)
+        self.assertEqual((self.events(), self.rest()), (start, rest))
+
 
 if __name__ == '__main__':
     unittest.main()
