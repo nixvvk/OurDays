@@ -87,9 +87,18 @@ WORK_STATUS_PROBE = (
     "    'videos_waiting': scalar(\"SELECT count(*) FROM video_files WHERE status IN ('similar','ready')\"),\n"
     "    'videos_error': scalar(\"SELECT count(*) FROM video_files WHERE status='error'\"),\n"
     "    'videos_read_v2': scalar('SELECT count(*) FROM video_read WHERE version>=2'),\n"
-    "    'videos_unread': scalar(\"SELECT count(*) FROM video_files f WHERE f.status IN ('similar','ready','published') \"\n"
-    "        \"AND NOT EXISTS (SELECT 1 FROM video_read r WHERE r.video=f.id AND r.version>=2)\"),\n"
+    "    'videos_read_fail': scalar('SELECT count(*) FROM video_read_failure WHERE attempts>=3'),\n"
+    "    'videos_unread': scalar(\"SELECT count(*) FROM video_files f JOIN upload_batches b ON b.id=f.batch \"\n"
+    "        \"WHERE b.published=1 AND json_type(b.payload,'$.discarded') IS NULL \"\n"
+    "        \"AND ((f.status='similar' AND json_type(f.details,'$.awaitPeople')='true' \"\n"
+    "        \"AND json_type(f.details,'$.asked.recognize')='true' AND json_type(f.details,'$.likeHidden') IS NULL \"\n"
+    "        \"AND json_extract(f.details,'$.made')=1 AND json_extract(f.details,'$.privacy')='clear') \"\n"
+    "        \"OR (f.status='published' AND coalesce(json_array_length(f.details,'$.asked.members'),0)=0)) \"\n"
+    "        \"AND NOT EXISTS (SELECT 1 FROM video_read r WHERE r.video=f.id AND r.version>=2) \"\n"
+    "        \"AND NOT EXISTS (SELECT 1 FROM video_read_failure e WHERE e.video=f.id AND e.attempts>=3)\"),\n"
     "    'video_statuses': dict(con.execute('SELECT status, count(*) FROM video_files GROUP BY status')),\n"
+    "    'video_breakdown': [list(r) for r in con.execute(\"SELECT status, coalesce(json_extract(details,'$.privacy'),''), \"\n"
+    "        \"coalesce(json_type(details,'$.awaitPeople'),''), count(*) FROM video_files GROUP BY 1,2,3\")],\n"
     "    'jobs_active': scalar(\"SELECT count(*) FROM processing_job WHERE state IN ('queued','working')\"),\n"
     "    'jobs_failed': scalar(\"SELECT count(*) FROM processing_job WHERE state='failed'\"),\n"
     "}\n"
@@ -213,33 +222,38 @@ def generate_media(dest: Path, photo_count: int, video_count: int, video_seconds
         face_pngs = {}
         for who, spec in (("anna", ANNA), ("ben", BEN)):
             fp = videos_dir / f"face-{who}.png"
-            person(*spec).resize((360, 360)).save(fp)
+            person(*spec).resize((260, 260)).save(fp)
             face_pngs[who] = fp
-        bg_noise = Image.effect_noise((1280, 720), 55).convert("RGB")
+        bg_noise = Image.effect_noise((1280, 720), 45).convert("RGB")
         for i in range(video_count):
-            rng = random.Random(5000 + i)
+            rng = random.Random(7000 + i)
             who = "anna" if i % 2 == 0 else "ben"
             day = base_days[i % len(base_days)]
             out = videos_dir / f"v-{i:02d}.mp4"
-            # Build a natural outdoor landscape backdrop (same style that passes photo screening)
-            # so synthetic videos are not classified as flat-color screenshots.
-            sky = (rng.randrange(95, 170), rng.randrange(150, 210), rng.randrange(190, 240))
-            ground = (rng.randrange(60, 115), rng.randrange(110, 165), rng.randrange(70, 125))
-            bg = Image.new("RGB", (1280, 720), sky)
+            # Outdoor blue-sky / green-hills / pine-tree landscape (no skin-colored shapes, no flat screenshot look).
+            bg = Image.new("RGB", (1280, 720), (110 + (i * 5) % 35, 170 + (i * 4) % 30, 225))
             bdraw = ImageDraw.Draw(bg)
-            bdraw.rectangle((0, 410, 1280, 720), fill=ground)
-            for _ in range(6):
-                cx = rng.randrange(80, 1200)
-                cy = rng.randrange(100, 620)
-                r = rng.randrange(50, 160)
-                col = (rng.randrange(65, 200), rng.randrange(65, 200), rng.randrange(65, 200))
-                bdraw.ellipse((cx - r, cy - r, cx + r, cy + r), fill=col)
-            bg = Image.blend(bg, bg_noise, 0.20)
+            for y in range(0, 380, 12):
+                shade = int(y / 380 * 40)
+                bdraw.rectangle((0, y, 1280, y + 12), fill=(105 + shade, 165 + shade // 2, 228 - shade // 4))
+            # Soft white clouds
+            for _ in range(4):
+                cx, cy = rng.randrange(120, 1160), rng.randrange(40, 180)
+                bdraw.ellipse((cx - 90, cy - 28, cx + 90, cy + 28), fill=(242, 246, 250))
+            # Distant blue-green hills + sunlit green meadow + lake band
+            bdraw.polygon([(0, 390), (260, 250), (580, 360), (920, 230), (1280, 370), (1280, 720), (0, 720)], fill=(78, 132, 92))
+            bdraw.rectangle((0, 410, 1280, 500), fill=(68, 138, 178))
+            bdraw.rectangle((0, 495, 1280, 720), fill=(64, 126, 66))
+            # Pine trees on left and right edges
+            for tx in (90, 180, 270, 1010, 1110, 1190):
+                th = rng.randrange(140, 220)
+                bdraw.polygon([(tx, 510 - th), (tx - 48, 510), (tx + 48, 510)], fill=(34, 82, 46))
+            bg = Image.blend(bg, bg_noise, 0.16)
             bg_png = videos_dir / f"bg-{i:02d}.png"
             bg.save(bg_png)
             overlay = (
-                f"[0:v]noise=alls=6:allf=t[bg];"
-                f"[bg][1:v]overlay=x='440+60*sin(t*{1 + (i % 3) * 0.3:.2f})':y='190+18*sin(t*2)'[v]"
+                f"[0:v]noise=alls=5:allf=t[bg];"
+                f"[bg][1:v]overlay=x='500+45*sin(t*{1 + (i % 3) * 0.3:.2f})':y='210+14*sin(t*2)'[v]"
             )
             run([
                 ffmpeg_bin, "-v", "error", "-y",
