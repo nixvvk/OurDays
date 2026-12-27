@@ -13,7 +13,7 @@ DEFAULT_EXPOSURE = .25
 DEFAULT_CONTEXT = .40
 # Proposed numbers when outdoor.f32 and private_scene.f32 are present (draft; pending owner approval).
 # Change any limit on one line here; without those tables, an album keeps the previous rule below.
-BREAST_HOLD = .55          # Starting breast zone hold when the new scene tables are active (previous: .25).
+BREAST_HOLD = .25          # Starting breast zone hold (same as today; Safe answers may raise it up to .70).
 ANUS_HOLD = .25            # Direct anus zone hold (never weakened by Safe answers).
 BUTTOCKS_HOLD = .25        # Direct buttocks zone hold (never weakened by Safe answers).
 OUTDOOR_CLEAR = .20        # Outdoor score below which a scene hold is confirmed (indoor/home).

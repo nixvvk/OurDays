@@ -31,7 +31,7 @@ def scene_scores(**extra):
 
 class PrivateOutdoorRuleTests(unittest.TestCase):
     def test_single_block_constants_and_prompt_tables(self):
-        self.assertEqual(screening.BREAST_HOLD, .55)
+        self.assertEqual(screening.BREAST_HOLD, .25)
         self.assertEqual(screening.ANUS_HOLD, .25)
         self.assertEqual(screening.BUTTOCKS_HOLD, .25)
         self.assertEqual(screening.OUTDOOR_CLEAR, .20)
@@ -51,9 +51,11 @@ class PrivateOutdoorRuleTests(unittest.TestCase):
         for zone in ('FEMALE_GENITALIA_EXPOSED', 'MALE_GENITALIA_EXPOSED', 'ANUS_EXPOSED', 'BUTTOCKS_EXPOSED'):
             self.assertEqual(screening.classify(scene_scores(outdoor=.99, scene_v3=.0, **{zone: .249})), 'clear', zone)
             self.assertEqual(screening.classify(scene_scores(outdoor=.99, scene_v3=.0, **{zone: .25})), 'hold', zone)
-        # 2) Breast holds at >= .55 by default when outdoor + scene_v3 are present.
-        self.assertEqual(screening.classify(scene_scores(outdoor=.95, scene_v3=.0, FEMALE_BREAST_EXPOSED=.549)), 'clear')
-        self.assertEqual(screening.classify(scene_scores(outdoor=.95, scene_v3=.0, FEMALE_BREAST_EXPOSED=.55)), 'hold')
+        # 2) Breast holds at >= .25 by default when outdoor + scene_v3 are present (same as today).
+        self.assertEqual(screening.classify(scene_scores(outdoor=.95, scene_v3=.0, FEMALE_BREAST_EXPOSED=.249)), 'clear')
+        self.assertEqual(screening.classify(scene_scores(outdoor=.95, scene_v3=.0, FEMALE_BREAST_EXPOSED=.25)), 'hold')
+        # Guard against silently raising the starting breast limit: breast .30 with everything else low must hold.
+        self.assertEqual(screening.classify(scene_scores(outdoor=.95, scene_v3=.0, context=.0, FEMALE_BREAST_EXPOSED=.30)), 'hold')
         # 3) Scene: context >= .40 AND (outdoor < .20 OR scene_v3 >= .50).
         self.assertEqual(screening.classify(scene_scores(context=.40, outdoor=.199, scene_v3=.0)), 'hold')
         self.assertEqual(screening.classify(scene_scores(context=.40, outdoor=.20, scene_v3=.499)), 'clear')
@@ -98,12 +100,12 @@ class PrivateOutdoorRuleTests(unittest.TestCase):
         self.assertEqual(screening.classify(scene_scores(FEMALE_BREAST_EXPOSED=.60), lims_raised), 'clear')
         self.assertEqual(screening.classify(scene_scores(FEMALE_BREAST_EXPOSED=.65), lims_raised), 'hold')
 
-        # An explicit Hide on breast at .42 pulls breast_limit down to .40 even below the .55 start.
-        breast_hide = [privacy_limits.Example(scene_scores(FEMALE_BREAST_EXPOSED=.42), 'hide', 'breast', 1)]
+        # An explicit Hide on breast at .22 pulls breast_limit down to .20 below the .25 start.
+        breast_hide = [privacy_limits.Example(scene_scores(FEMALE_BREAST_EXPOSED=.22), 'hide', 'breast', 1)]
         lims_tight = screening.limits(privacy_limits.fit(breast_hide))
-        self.assertEqual(screening.breast_limit(lims_tight), .40)
-        self.assertEqual(screening.classify(scene_scores(FEMALE_BREAST_EXPOSED=.42), lims_tight), 'hold')
-        self.assertEqual(screening.classify(scene_scores(FEMALE_BREAST_EXPOSED=.39), lims_tight), 'clear')
+        self.assertEqual(screening.breast_limit(lims_tight), .20)
+        self.assertEqual(screening.classify(scene_scores(FEMALE_BREAST_EXPOSED=.22), lims_tight), 'hold')
+        self.assertEqual(screening.classify(scene_scores(FEMALE_BREAST_EXPOSED=.19), lims_tight), 'clear')
 
     def test_scene_learning_ignores_already_cleared_outdoor_safe_answers(self):
         # 5 indoor hides at context=.62 + 12 Safe answers on outdoor beach photos (already cleared by outdoor>=.20).
