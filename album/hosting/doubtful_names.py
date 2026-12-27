@@ -4,8 +4,9 @@ recognition/shared_exam.py finds them: the face looks like somebody else in the 
 the person whom the library names. One such name can stand between a family and the exam. The answers are stored like all
 others about a face. "No" takes the photo out of what the album learns from and tests itself on. "Yes" keeps it there, so it
 counts as a mistake of the album. The name in the photo library itself is never changed."""
-import json
+from contextlib import closing
 import re
+import sqlite3
 
 if __package__:
     from . import shared_edits as edits
@@ -15,10 +16,14 @@ else:
 SHOWN = 6    # for each person at a time
 
 
+def table(index):
+    return index.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='doubt'").fetchone()    # not in older indexes
+
+
 def waiting(index, db, people, private):
     """{member: [(face, photo, who it looks like)]} that nobody has answered. private: photos in the privacy check."""
-    if not index.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='doubt'").fetchone():
-        return {}       # the index of an earlier version
+    if not table(index):
+        return {}
     refused = set(db.execute('SELECT face,member FROM person_exclusion'))
     answered = {i for i, in db.execute('SELECT face FROM person_choice')}
     result = {}
@@ -27,6 +32,20 @@ def waiting(index, db, people, private):
                 and m in people.tagged.get(p, ()) and i not in answered and (i, m) not in refused):
             result.setdefault(m, []).append((i, p, other))
     return result
+
+
+def count(admin):
+    """How many questions wait, for the overview. Without one the album does not have to be read."""
+    people = admin.people
+    with people.lock, closing(admin.store.connect()) as db:
+        if not people.available() or people.path == people.original:
+            return 0
+        with closing(sqlite3.connect(people.path.absolute().as_uri()+'?mode=ro', uri=True)) as index:
+            if not table(index) or not index.execute('SELECT 1 FROM doubt').fetchone():
+                return 0
+            people.refresh(people.version()[0])
+            private = {p for p, in db.execute("SELECT photo FROM review_items WHERE kind='sensitive' AND state='open'")}
+            return sum(map(len, waiting(index, db, people, private).values()))
 
 
 def listed(rows, item):

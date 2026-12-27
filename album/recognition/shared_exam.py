@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 
 from . import evaluation
 from .calibration import number
-from .library_exam import ROUNDS, WRONG, named_alone, near, sure, within
+from .library_exam import ROUNDS, WRONG, named_alone, near, needed, sure, within
 from .matcher import Gallery, resolve_photo
 
 OWN = 10        # occasions with a sure name that each person needs
@@ -180,7 +180,8 @@ def ask(photos, faces, labels, members, limits, born, refused=(), right_time=Fal
 
 
 def decide(answers, members, variant):
-    """({member: result}, shared result). A result has the fields that library_names.record reads, and `why`."""
+    """({member: result}, shared result). A result has the fields that library_names.record reads, and `why`,
+    with what the family has to know about it: the confused people, the occasions needed for the person and for all together."""
     def total(found, m):
         return {(kind, b) for kind in ((False, True) if variant.groups else (False,)) for b in found.get((kind, m), ())}
 
@@ -213,5 +214,5 @@ def decide(answers, members, variant):
                'passed' if shared['passed'] else 'shared')
         mixed = sorted({o for pair in stopped if m in pair for o in pair} - {m})
         result[m] = dict(checked=len(sure_[m]), wrong=len(wrong[m]), enough=why == 'passed', passed=why == 'passed', why=why,
-                         mixed=mixed)
+                         mixed=mixed, own=variant.own, family=count, familyNeeds=needed(errors, WRONG))
     return result, shared

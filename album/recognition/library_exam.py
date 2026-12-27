@@ -29,6 +29,17 @@ def within(n, wrong, limit):
     return n > 0 and wrong < n*limit and tail(n, wrong, limit) <= .05
 
 
+def needed(wrong, limit):
+    """The smallest number of cases that passes with so many wrong ones."""
+    low, high = wrong, 1
+    while not within(high, wrong, limit):
+        low, high = high, high*2
+    while high-low > 1:
+        middle = (low+high)//2
+        low, high = (low, middle) if within(middle, wrong, limit) else (middle, high)
+    return high
+
+
 def upper(n, wrong):
     """That upper limit itself, for the report."""
     if not n:

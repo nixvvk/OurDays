@@ -194,7 +194,11 @@ def request(admin, action, member, payload, offset):
     if action == 'added':
         if payload is not None:
             raise ValueError('Invalid request')
-        return listed(admin, member, offset)
+        try:
+            from . import doubtful_names
+        except ImportError:
+            import doubtful_names
+        return dict(listed(admin, member, offset), doubts=doubtful_names.count(admin))
     if action == 'seen':
         return seen(admin, payload.get('members') if payload else None)
     photo = payload.get('photo') if payload else None

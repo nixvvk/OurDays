@@ -64,6 +64,9 @@ class SharedExamTests(unittest.TestCase):
             self.add('b', (.74*UNIT[0] + .15*UNIT[1] + (1-.74**2-.15**2)**.5*UNIT[90+n]).astype(np.float32))
         self.assertEqual(self.result(C), dict(a='confused', b='confused', c='passed', d='passed', e='passed'))
         self.assertEqual((self.shared['checked'], self.shared['wrong'], self.shared['pairs']), (240, 0, 1))
+        result = decide(self.answers, sorted(self.members), C)[0]      # what the page tells the family
+        self.assertEqual([result[m]['mixed'] for m in 'abc'], [['b'], ['a'], []])
+        self.assertEqual({k: result['c'][k] for k in ('own', 'family', 'familyNeeds')}, dict(own=10, family=240, familyNeeds=149))
 
     def test_one_wrong_name_stops_the_pair_and_still_counts_for_all(self):
         self.family(60, 60, 60)

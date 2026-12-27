@@ -66,7 +66,7 @@ test('the overview says once whom the album has learned',async()=>{
  const html=ctx.element.innerHTML;
  assert.equal(ctx.element.hidden,false);for(const words of ['· Anna, Ben','href="?own=-#admin-held"','· 1</a>','data-own-seen="anna ben"'])assert.ok(html.includes(words),words);
  const button={dataset:{ownSeen:'anna ben'}};
- await ctx.element.onclick({target:{closest:s=>s==='[data-own-seen]'?button:null}});
+ await ctx.element.onclick({target:{closest:s=>s.includes('[data-own-seen]')?button:null}});
  assert.deepEqual(ctx.calls[1],['/api/admin/people/auto-name/seen',{members:['anna','ben']}]);assert.equal(ctx.element.hidden,true);
  await ctx.Own.news(1);assert.equal(ctx.element.hidden,true);
  await ctx.Own.news(1);assert.equal(ctx.element.hidden,true);
@@ -90,11 +90,55 @@ test('a missing birthday is explained, also after the test is passed',()=>{
  for(const p of [passed,exam()]){const html=Own.exam({...p,birthday:false});assert.ok(html.includes('No birthday is saved')&&html.includes('href="#admin-members"'))}
  assert.equal(Own.exam({...passed,birthday:undefined}),'');
 });
+test('a family that is tested together reads why somebody still waits',()=>{
+ const {Own}=page(),said=(why,more={})=>Own.exam(exam({why,own:10,family:96,familyNeeds:149,...more}));
+ assert.ok(said('few',{checked:7}).includes('needs more photos of this person')&&said('few',{checked:7}).includes(' 7 / 10.'));
+ assert.ok(said('shared').includes('more photos of the whole family')&&said('shared').includes(' 96 / 149.'));
+ assert.ok(said('confused',{mixed:['leo','anna']}).includes('asking you about them: Ben, Leo, Anna.'));assert.ok(said('confused').includes('keeps asking you.'));
+ assert.ok(said('alone').includes('at least two more people'));
+ for(const why of ['few','shared','confused','alone'])assert.doesNotMatch(said(why),/exam|test|passed|%|about 150/);
+});
+const doubt=(more={})=>({member:'ben',doubts:{total:8,photos:[{face:'5',photo:'upload-a',date:'2020-05-01',eventTitle:'Lake <day>',crop:'/api/admin/people/5/crop',looksLike:'anna',...more}]}});
+test('a name of the library that looks wrong is a question with two answers',async()=>{
+ const ctx=page(),html=ctx.Own.doubts(doubt()),plain=html.replace(/<[^>]*>/g,'').replace(/\s+/g,' ');
+ for(const words of ['may be wrong · 8','Is this really Ben?','Your photo library says: Ben.','To the album it looks like: Anna.','Yes, this is Ben','No, this isn’t Ben','Lake &lt;day>'])assert.ok(plain.includes(words),words);
+ assert.ok(html.includes('data-full="/api/admin/media/upload-a/full"')&&html.includes('src="/api/admin/people/5/crop"'));
+ for(const p of [{member:'ben'},{member:'ben',doubts:{total:0,photos:[]}}])assert.equal(ctx.Own.doubts(p),'');
+ ctx.autoNameState={revision:'r1'};ctx.read=0;ctx.loadAutoName=async()=>{ctx.read++};
+ for(const [says,words] of [['yes','keeps learning from this photo'],['no','no longer learns from this photo']]){
+  const row={children:[]},button={dataset:{nameSays:says,face:'5',photo:'upload-a',member:'ben'},parentElement:row};row.children=[button,{}];
+  ctx.autoNameWrite=async(slot,path,body,done)=>{assert.ok(row.children.every(b=>b.disabled));ctx.sent=[slot,path,JSON.parse(JSON.stringify(body))];await done({ok:true})};
+  await ctx.Own.answer(button);
+  assert.deepEqual(ctx.sent,['name-label:ben:5','/api/admin/people/auto-name/label',{member:'ben',face:'5',photo:'upload-a',answer:says,revision:'r1'}]);
+  assert.ok(ctx.said.at(-1).includes(words));assert.ok(row.children.every(b=>!b.disabled));
+ }
+ assert.equal(ctx.read,2);
+});
+test('the overview says that questions wait, with and without news',async()=>{
+ const ctx=page({answers:[list([],{news:[],doubts:3}),list([],{news:['ben'],started:true,doubts:3}),list([],{news:[],doubts:0})]});await ctx.Own.news(1);
+ assert.equal(ctx.element.hidden,false);assert.ok(ctx.element.innerHTML.includes('may be wrong · 3')&&ctx.element.innerHTML.includes('data-own-ask')&&!ctx.element.innerHTML.includes('Got it'));
+ await ctx.Own.news(1);assert.ok(ctx.element.innerHTML.includes('may be wrong · 3')&&ctx.element.innerHTML.includes('Got it'));
+ await ctx.Own.news(1);assert.equal(ctx.element.hidden,true);assert.equal(ctx.element.innerHTML,'');
+});
+test('the questions open on the overview, and the last answer closes them',async()=>{
+ const news=doubts=>list([],{news:[],doubts}),ctx=page({answers:[news(2),news(2),news(1),news(0)]}),error={textContent:''};
+ ctx.$=id=>id==='#training-error'?error:ctx.element;ctx.focused=0;ctx.element.querySelector=()=>({focus(){ctx.focused++}});
+ ctx.loadAutoName=async()=>{ctx.autoNameState={revision:'r',people:[{member:'anna',doubts:{total:0,photos:[]}},doubt()]}};
+ const press=(kind,dataset={})=>ctx.element.onclick({target:{closest:()=>({dataset:{[kind]:'',...dataset},parentElement:{children:[]}})}});
+ await ctx.Own.news(1);assert.ok(!ctx.element.innerHTML.includes('Is this really'));
+ await press('ownAsk');assert.ok(ctx.element.innerHTML.includes('Is this really')&&ctx.element.innerHTML.includes('may be wrong · 2')&&ctx.element.innerHTML.includes('leave the question open'));
+ ctx.autoNameWrite=async(slot,path,body,done)=>done({ok:true});
+ await press('nameSays',{nameSays:'no'});assert.ok(ctx.element.innerHTML.includes('may be wrong · 1')&&ctx.element.innerHTML.includes('Is this really'));assert.equal(ctx.focused,1);
+ ctx.autoNameWrite=async()=>{error.textContent='No connection'};await press('nameSays',{nameSays:'no'});assert.equal(ctx.said.at(-1),'No connection');
+ error.textContent='';ctx.autoNameWrite=async(slot,path,body,done)=>done({ok:true});
+ await press('nameSays',{nameSays:'yes'});assert.equal(ctx.element.hidden,true);
+});
 test('the Ukrainian page has no English left',async()=>{
  const ctx=page({lang:'uk',search:'?own=ben',answers:[list([photo('a',{eventTitle:'',names:[]}),photo('b',{canReturn:false,eventTitle:''})],{total:120})]});await ctx.Own.load();
- const text=(ctx.element.innerHTML.replace(/<[^>]*>/g,' ')+ctx.Own.told({sentBack:1,stayed:1})+ctx.Own.others({others:2},'x').replace(/<[^>]*>/g,'')+[exam(),exam({enough:true})].map(p=>ctx.Own.exam({...p,birthday:false})).join('').replace(/<[^>]*>/g,' ')).replace(/Ben/g,'');
+ const text=(ctx.element.innerHTML.replace(/<[^>]*>/g,' ')+ctx.Own.told({sentBack:1,stayed:1})+ctx.Own.others({others:2},'x').replace(/<[^>]*>/g,'')+[exam(),exam({enough:true}),...['few','shared','alone','confused'].map(why=>exam({why,own:10,family:96,familyNeeds:149})),exam({why:'confused',mixed:['x']})].map(p=>ctx.Own.exam({...p,birthday:false})).join('').replace(/<[^>]*>/g,' ')+ctx.Own.doubts(doubt({eventTitle:'',looksLike:'x'})).replace(/<[^>]*>/g,' ')).replace(/Ben/g,'');
+ assert.ok(text.includes('Це справді'));
  for(const started of [true,false]){
-  const first=page({lang:'uk',answers:[list([photo('a')],{news:['ben'],started})]});await first.Own.news(1);
+  const first=page({lang:'uk',answers:[list([photo('a')],{news:['ben'],started,doubts:2})]});await first.Own.news(1);
   assert.doesNotMatch(first.element.innerHTML.replace(/<[^>]*>/g,' ').replace(/Ben/g,''),/[A-Za-z]{3}/);
  }
  assert.doesNotMatch(text,/[A-Za-z]{3}/);

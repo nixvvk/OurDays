@@ -34,7 +34,7 @@ from hosting.shared_edits import Admin, Store
 from hosting.uploads import UploadStore
 from recognition import evaluation, incremental, library_exam, shared_exam
 from recognition.calibration import number
-from recognition.library_exam import EACH, OTHERS, PEOPLE, WRONG, within
+from recognition.library_exam import EACH, OTHERS, PEOPLE, WRONG, needed, within
 from recognition.plan import execute
 from recognition.read import VERSION
 
@@ -411,17 +411,6 @@ def table(head, rows):
     widths = [max(len(str(row[i])) for row in [head, *rows]) for i in range(len(head))]
     for row in [head, *rows]:
         print('  ' + '  '.join(str(v).ljust(w) if not i else str(v).rjust(w) for i, (v, w) in enumerate(zip(row, widths))).rstrip())
-
-
-def needed(wrong, limit):
-    """The smallest number of cases that passes with so many wrong ones."""
-    low, high = wrong, 1
-    while not within(high, wrong, limit):
-        low, high = high, high*2
-    while high-low > 1:
-        middle = (low+high)//2
-        low, high = (low, middle) if within(middle, wrong, limit) else (middle, high)
-    return high
 
 
 def missing(exam):

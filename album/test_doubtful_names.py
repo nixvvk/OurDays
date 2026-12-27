@@ -119,6 +119,15 @@ class DoubtfulNames(AdminBase):
         self.hide(['photo-b'])
         self.assertEqual(self.page()['total'], 0)
 
+    def test_the_overview_counts_the_questions(self):
+        self.assertEqual(doubtful_names.count(self.admin), 2)
+        self.answer('no')
+        self.assertEqual(doubtful_names.count(self.admin), 1)
+        self.answer('yes')
+        self.assertEqual(doubtful_names.count(self.admin), 0)
+        self.index(None)
+        self.assertEqual(doubtful_names.count(self.admin), 0)
+
     def test_an_index_without_questions(self):
         self.index(None)
         self.assertEqual(self.page()['total'], 0)
@@ -127,7 +136,7 @@ class DoubtfulNames(AdminBase):
         with opened(self.generation.path) as index:     # as an earlier version wrote it
             index.execute('DROP TABLE doubt')
             index.commit()
-        self.assertEqual(self.page()['total'], 0)
+        self.assertEqual((self.page()['total'], doubtful_names.count(self.admin)), (0, 0))
 
     def test_a_long_list_comes_in_parts(self):
         rows = [(n, 'p', 'anna') for n in range(9)]
