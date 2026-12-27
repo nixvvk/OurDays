@@ -8,11 +8,12 @@ from contextlib import closing
 import json
 
 try:
-    from . import error_log, uploads as photos, video_own, video_twins
+    from . import error_log, uploads as photos, video_own, video_private, video_twins
 except ImportError:
     import error_log
     import uploads as photos
     import video_own
+    import video_private
     import video_twins
 
 LATE = """FROM video_files f JOIN upload_batches b ON b.id=f.batch WHERE f.status='ready' AND b.published=1
@@ -34,7 +35,7 @@ def settle(db, batch, copies, uploads):
     gone, back = [], video_own.withdrawn(db, batch, photos.MEMBERS, uploads)
     for row in db.execute("SELECT * FROM video_files WHERE batch=? AND status='ready' ORDER BY rowid", (batch,)).fetchall():
         details = json.loads(row['details'])
-        if 'asked' not in details:
+        if 'asked' not in details or video_private.stopped(db, uploads, row):
             continue
         # Two copies that were held at the same time can both be allowed.
         twin = db.execute("""SELECT id FROM video_files WHERE sha256=? AND size=? AND id!=? AND (status='published' OR
@@ -57,6 +58,7 @@ def settle(db, batch, copies, uploads):
             if 'ownStep' in details:                # the album wanted to add it by itself, but now a person has to look at it
                 video_own.restore(details)
                 db.execute('DELETE FROM video_system WHERE video=?', (row['id'],))
+            details.pop('secondLook', None)
             status = 'similar'                      # it waits for an administrator, out of sight
         if status != 'similar':
             gone.append(row['id'])
@@ -100,8 +102,11 @@ def place(uploads, batch):
         try:
             with closing(uploads.connect()) as db, db:
                 db.execute('BEGIN IMMEDIATE')
-                if [row['id'] for row in db.execute(ready, (batch,))] != [row['id'] for row in rows]:
+                current = db.execute(ready, (batch,)).fetchall()
+                if [(r['id'], r['details']) for r in current] != [(r['id'], r['details']) for r in rows]:
                     raise ValueError('The videos of this import have changed. Finish it again.')
+                if any(video_private.stopped(db, uploads, row) for row in rows):
+                    return
                 if video_own.withdrawn(db, batch, photos.MEMBERS, uploads):
                     return                          # changed a moment ago: the next round lets them wait
                 before = {event['id']: event for event in uploads.events(db)}
@@ -109,6 +114,8 @@ def place(uploads, batch):
                                              on_trip={'upload-' + ident for ident in behind})     # the video it repeats is there
                 video_twins.stack(db, behind, {event['id']: event for event in uploads.events(db)} if behind else {})
                 db.executemany("UPDATE video_files SET status='published' WHERE id=?", [(row['id'],) for row in rows])
+                db.execute("""UPDATE video_files SET details=json_remove(details,'$.secondLook')
+                              WHERE batch=? AND status='published' AND json_type(details,'$.secondLook')='object'""", (batch,))
                 spec['import']['newEvents'] = sorted(set(spec['import'].get('newEvents', [])) | {event['id'] for event in told} - set(before))
                 db.execute('UPDATE upload_batches SET payload=? WHERE id=?', (json.dumps(spec), batch))
             return

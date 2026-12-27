@@ -4,8 +4,12 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from hosting import screening, video_private
-from test_video_frames import CALM, StateTests as _States
+from PIL import Image
+
+from hosting import screening, video_frames, video_places, video_private
+from test_video_places import HOME, Placing
+from test_video_review import PRIVATE
+from test_video_frames import CALM, LOOK_NEXT, StateTests as _States
 
 BODY, SCENE = ['private'], ['private', 'scene']
 
@@ -101,6 +105,90 @@ class SecondLookTests(_States):
 for _name in [name for name in dir(_States) if name.startswith('test_')]:
     setattr(SecondLookTests, _name, None)       # they run in their own file
 del _States
+
+class ReturningVideos(Placing):
+    """Use a finished import with names. A clear second look can put it straight into a family event."""
+
+    def old_video(self, mixed=False):
+        video = self.ready(where=HOME, status='similar', frames=20, **PRIVATE)
+        (self.root / 'uploads' / 'originals' / (video + '.mp4')).write_bytes(b'v-1' * 50)
+        if mixed:
+            self.ready('v-2', where=HOME)
+            self.added(self.finish('v-1', 'v-2'), 1, 0, 1, 0)
+        else:
+            self.added(self.finish(), 0, 0, 1, 0)
+        self.enterContext(patch.object(self.store, 'screening', SimpleNamespace(check=lambda path: 'clear', failed=False, close=lambda: None)))
+        self.enterContext(patch.object(video_frames, 'picture', lambda ff, play, at, out, stop: Image.new('RGB', (480, 320)).save(out)))
+        self.enterContext(patch.object(self.store.videos, 'prints', return_value=[]))
+        return video
+
+    def remains_private(self, video):
+        LOOK_NEXT(self.store.videos)
+        video_places.place_next(self.store)
+        self.assertEqual(self.where(video), [])
+        self.assertEqual(self.fetch(f'/api/upload-media/{video}/play')[0], 404)
+        self.assertEqual(self.state(video)[0], 'similar')
+
+    def test_missing_playback_copy_does_not_delete_the_original(self):
+        video = self.old_video()
+        original = self.root / 'uploads' / 'originals' / (video + '.mp4')
+        self.assertEqual(video_private.look_again(self.store), 1)
+        self.store.videos.target(video, 'play').unlink()
+        LOOK_NEXT(self.store.videos)
+        self.assertTrue(original.is_file())
+        self.assertEqual(original.read_bytes(), b'v-1' * 50)
+        self.assertEqual(self.state(video)[0], 'similar')
+
+    def test_resume_without_screening_does_not_clear_a_video(self):
+        video = self.old_video()
+        self.assertEqual(video_private.look_again(self.store), 1)
+        self.restart()
+        self.enterContext(patch.object(self.store, 'screening', None))
+        self.enterContext(patch.object(self.store.videos, 'prints', return_value=[]))
+        self.remains_private(video)
+
+    def test_copy_replaced_while_waiting_for_a_second_look(self):
+        video = self.old_video()
+        self.assertEqual(video_private.look_again(self.store), 1)
+        self.store.videos.target(video, 'play').write_bytes(b'different video')
+        self.remains_private(video)
+
+    def test_hide_between_queuing_and_processing(self):
+        video = self.old_video(mixed=True)
+        self.assertEqual(video_private.look_again(self.store), 1)
+        path = '/api/admin/imports/'
+        code, preview = self.admin(path+'preview', dict(batch=self.batch))
+        self.assertEqual((code, preview.get('count')), (200, 1), preview)
+        self.assertEqual(self.admin(path+'hide', dict(batch=self.batch, ticket=preview['ticket']))[0], 200)
+        self.remains_private(video)
+
+    def test_undo_still_counts_after_the_next_start(self):
+        video = self.old_video()
+        self.decide('allow', video, privacyChecked=True)
+        self.settled(video, 'published')
+        last = self.waiting()['last']
+        self.assertEqual(self.admin('/api/admin/held/undo', {'batch': last['step']})[0], 200)
+        self.assertFalse(self.where(video))
+        self.restart()
+        reader = SimpleNamespace(check=lambda path: 'clear', failed=False, close=lambda: None)
+        self.enterContext(patch.object(self.store, 'screening', reader))
+        self.enterContext(patch.object(self.store.videos, 'prints', return_value=[]))
+        video_private.look_again(self.store)
+        self.remains_private(video)
+
+    def test_copy_changes_just_before_the_event_is_written(self):
+        video = self.old_video()
+        self.assertEqual(video_private.look_again(self.store), 1)
+        group = self.store.auto_groups
+
+        def changed(*args, **kwargs):
+            result = group(*args, **kwargs)
+            self.store.videos.target(video, 'play').write_bytes(b'new copy')
+            return result
+
+        with patch.object(self.store, 'auto_groups', changed):
+            self.remains_private(video)
+
 
 if __name__ == '__main__':
     unittest.main()

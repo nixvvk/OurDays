@@ -21,7 +21,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 try:
-    from . import video_album, video_copies, video_frames, video_groups, video_names, video_own
+    from . import video_album, video_copies, video_frames, video_groups, video_names, video_own, video_private
 except ImportError:
     import video_album
     import video_copies
@@ -29,6 +29,7 @@ except ImportError:
     import video_groups
     import video_names
     import video_own
+    import video_private
 
 PAGE = 12
 ASIDE_DAYS = 30                             # to undo; the page says this number too
@@ -182,6 +183,9 @@ def give_back(db, step, keep=()):
     for row in rows:
         details = json.loads(row['details'])
         held = details.pop('held')
+        if details.get('frames') and details.get('found') and details.get('rule', 1) < video_private.RULE:
+            # Undo is a decision to keep this video waiting, even after a restart.
+            details['reviewUndone'] = True
         details.pop('named', None)
         if held.get('dated'):
             details.pop('date'), details.pop('dateFrom')

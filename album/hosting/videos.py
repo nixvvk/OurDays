@@ -749,6 +749,8 @@ class Videos:
             return True
         with closing(self.uploads.connect()) as db, db:
             db.execute("UPDATE video_files SET status='processing' WHERE id=? AND status='queued'", (ident,))
+            if video_private.stopped(db, self.uploads, row):
+                return True
         work = self.uploads.root / 'video' / f'.work-{ident}'
         try:
             shutil.rmtree(work, ignore_errors=True)
@@ -774,6 +776,8 @@ class Videos:
         first or a check cannot run now."""
         ffmpeg, play, stop = self.tools().get('ffmpeg'), self.target(ident, 'play'), self.uploads.stop
         if not play.is_file():
+            if 'secondLook' in details:
+                return False  # retry from the checkpoint, never discard the existing original
             self.settle(ident, 'processing', 'storage')
             return False
         look = details.get('look')
@@ -841,21 +845,18 @@ class Videos:
         with closing(self.uploads.connect()) as db, db:
             db.execute('BEGIN IMMEDIATE')
             row = db.execute("SELECT * FROM video_files WHERE id=? AND status='processing'", (ident,)).fetchone()
-            if not row:
+            if not row or video_private.stopped(db, self.uploads, row):
                 return
             details = json.loads(row['details'])
-            look = details.pop('look')
-            details.update(frames=look.get('of', len(look['times'])), rule=video_private.RULE)
-            found = video_private.settle(found, details['frames'])
-            why = {reason for item in found for reason in item['why']}
-            if min(details.get('width', SMALL), details.get('height', SMALL)) < SMALL:
-                found, why = [*found, {'at': 0, 'why': ['small']}], why | {'small'}
+            found, why = video_private.verdict(details, found, SMALL)
             if prints:
                 details['prints'] = prints
             status, more = self.known_copy(db, row)         # the same video may have been added or removed since
             if not status:
                 more = {'privacy': 'hold' if 'private' in why else 'unavailable' if why & {'unavailable', 'small'} else 'clear', **({'found': found} if found else {})}
                 status = 'document' if why & {'document', 'screenshot'} else 'similar' if why or not details.get('date') else 'ready'
+            if status != 'ready':
+                details.pop('secondLook', None)
             db.execute('UPDATE video_files SET status=?,details=? WHERE id=?', (status, json.dumps({**details, **more}), ident))
         if status in ('duplicate', 'removed'):
             self.remove_files(ident)
