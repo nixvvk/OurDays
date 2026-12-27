@@ -1494,11 +1494,11 @@ class HeldInboxTests(AdminBase):
   store.close()
   private=privacy_rounds.Privacy(admin)
   values=dict.fromkeys(s.FIELDS,0.)
-  values[s.ZONES[0]]=.52
+  values[s.ZONES[2]]=.52
   private.extract=lambda *_:values.copy()
   private.index=admin.review_index()
   private.score('photo-a',private.index['photo-a'][1])
-  values[s.ZONES[0]]=.34
+  values[s.ZONES[2]]=.34
   private.score('photo-b',private.index['photo-b'][1])
   with opened(admin.store.db) as db:
    c=training.Card(('photo-a',),'border',1,'event')
@@ -1509,7 +1509,7 @@ class HeldInboxTests(AdminBase):
     self.assertFalse(db.in_transaction)
     return prior(*args,**kwargs)
    with patch.object(private.cache,'all',read),db:
-    post=dict(retry='first',revision=0,answer='keep',question=q,reason='female')
+    post=dict(retry='first',revision=0,answer='keep',question=q,reason='breast')
     self.assertTrue(training.request(admin,db,'nudity/answer',True,post)[1]['closed'])
    # One answer is saved but opens nothing. The answers of the last version did, and stay.
    self.assertEqual(private.admit(values)[0],'hold')

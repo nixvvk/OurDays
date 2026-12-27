@@ -2,6 +2,7 @@
 Invented pictures and invented scores only."""
 import io
 import json
+import time
 import unittest
 from contextlib import closing
 from unittest.mock import patch
@@ -79,10 +80,15 @@ class PrivateAnswers(AdminBase):
             return [tuple(r) for r in db.execute("SELECT signal,answer FROM training_answer WHERE module='nudity'"
                                                  + ('' if everything else ' AND undone IS NULL') + ' ORDER BY id')]
 
-    def work(self):
+    def work(self, kind='run'):
+        """Until no such job is left. The album's own worker takes jobs at the same time and may still be at one."""
+        end = time.monotonic()+30
         with closing(self.server.admin.store.connect()) as db:
-            while processing.work(db, dict(nudity=self.worker)):
-                pass
+            while db.execute("""SELECT 1 FROM processing_job WHERE module='nudity' AND kind=?
+                             AND state IN ('queued','working')""", (kind,)).fetchone():
+                self.assertLess(time.monotonic(), end, 'the jobs did not finish')
+                if not processing.work(db, dict(nudity=self.worker)):
+                    time.sleep(.02)
 
     def test_adding_private_photos_teaches_and_clears_the_mark_of_others_without_adding_them(self):
         self.login()
@@ -232,6 +238,7 @@ class PrivateAnswers(AdminBase):
     def test_an_open_round_waits_only_when_it_has_an_answer(self):
         self.login()
         ids = self.waiting(12, breast=.42)
+        self.work('index-new')
         with closing(self.store.connect()) as db, db:
             # The import has opened a round by itself. Nobody has answered it yet.
             self.assertTrue(training.pending(db, 'nudity'))
@@ -244,6 +251,20 @@ class PrivateAnswers(AdminBase):
         self.add(ids[5:10])
         with closing(self.store.connect()) as db:
             self.assertEqual(journal.rule(db, 'nudity')[0], version)
+
+    def test_other_writers_do_not_keep_the_check_from_learning(self):
+        self.login()
+        ids = self.waiting(5, breast=.42)
+        read = self.worker.snapshot
+
+        def slow(db, extra=()):
+            view = read(db, extra)
+            with closing(self.store.connect()) as other, other:
+                other.execute("INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES('','other','','','','')")
+            return view
+        with patch.object(self.worker, 'snapshot', slow):
+            self.add(ids)
+        self.assertEqual(self.limits()[BREAST], .45)
 
     def test_a_failure_to_learn_does_not_undo_the_step_and_answers_are_not_logged(self):
         self.login()
@@ -262,6 +283,7 @@ class PrivateAnswers(AdminBase):
     def test_a_stricter_limit_marks_waiting_photos_and_hides_nothing_in_the_album(self):
         self.login()
         waits, = self.waiting(1, recognize=True, breast=.23)
+        self.work()
         shown = self.published(2, breast=.23)
         self.assertEqual(self.privacy([waits]), ['clear'])
         self.decide(shown[:1], 'hide')
