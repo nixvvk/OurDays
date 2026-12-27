@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-27 — The check for intimate photos learns from Sort imports
+
+- **Safe to share** followed by adding the photo, and the two buttons of the review list, now teach the check like an answer in a private round. Several answers are needed, one click on many photos counts as three, and newer answers can correct an old one.
+- The limit for a private scene learns, too, once a family has given answers of both kinds.
+- **No answer loosens the limits for exposed genitals.** Their starting value is also their highest. A limit that an earlier version had raised returns to it.
+- Waiting photos are judged again after the limits changed. A photo that lost the mark still waits for a person.
+
 ## 2026-12-27 — A stranger beside the family does not hold a photo back
 
 - A waiting photo goes into the album by itself when the album is sure of at least one person of the family on it. Faces that it does not know, or cannot compare, stay without a name. Before, one such face kept the whole photo in Sort imports.

@@ -217,8 +217,9 @@ class PrivateAnswers(AdminBase):
     def test_an_open_round_waits_only_when_it_has_an_answer(self):
         self.login()
         ids = self.waiting(12, breast=.42)
+        self.work()
         with closing(self.store.connect()) as db, db:
-            # The import has opened a round by itself. Nobody has answered it yet.
+            # The work after the import has opened a round by itself. Nobody has answered it yet.
             self.assertTrue(training.pending(db, 'nudity'))
         self.add(ids[:5])
         self.assertEqual(self.limits()[BREAST], .45)
