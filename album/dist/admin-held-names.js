@@ -28,7 +28,8 @@ const HeldNames=(()=>{
     b.classList.toggle('own',!!own.get(b.closest('.held-card').dataset.held)?.has(b.dataset.person));
   },
   note(p,labels){
-   if(!p.names)return '';
+   if(!p.names)return p.unread?'<small>The album has not looked at the faces on this photo yet. Names follow by themselves.</small>':'';
+   if(!p.names.others&&!p.names.confirmed.length&&!p.names.sure.length&&!p.names.maybe.length)return '<small>The album found no face here that it can compare.</small>';
    const list=ids=>ids.filter(id=>labels.has(id)).map(id=>esc(labels.get(id))).join(', '),line=(text,ids)=>list(ids)?`<small class="held-own">${text} · ${list(ids)}</small>`:'';
    return line('Named in Confirm people',p.names.confirmed)+line('Suggested by the album, please check',p.names.sure)+
     line('Perhaps also, not filled in',p.names.maybe)+(p.names.others?`<small>Faces without a sure name · ${Number(p.names.others)}</small>`:'');

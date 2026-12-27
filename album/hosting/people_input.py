@@ -93,28 +93,36 @@ def answers(db, photos, members, files, pets):
     return [s for s in positions.values() if s['photo'] not in withheld], blocked, conflicts
 
 
-def awaiting(admin):
-    """Private candidates for the local reader only. Never extend album_index."""
+HELD = 'pending-private-'     # the event of a photo that a check holds back. Also a 'pending-' one, so `sure` counts for it
+
+
+def awaiting(admin, *, held=False):
+    """Private candidates for the local reader only. Never extend album_index.
+
+    With `held` also the photos that the check for intimate photos, documents or pets holds back, for the names on their cards
+    in Sort imports. Only the reader and that page may ask so: nothing else may show such a photo or add it by itself."""
     store = admin.store
     uploads = getattr(store, 'uploads', None)
     if not uploads or not uploads.screening or getattr(store, 'recognition_block', None):
         return {}
     result = {}
     with closing(store.connect()) as db:
-        rows = db.execute("""SELECT f.id,json_extract(f.payload,'$.date'),json_extract(b.payload,'$.import.minimumMembers')
+        rows = db.execute("""SELECT f.id,json_extract(f.payload,'$.date'),json_extract(b.payload,'$.import.minimumMembers'),
+                      f.status='similar' AND json_extract(f.payload,'$.privacy')='clear'
+                        AND json_extract(f.payload,'$.privacyReview') IS NULL AND json_extract(f.payload,'$.document.suspected')=0
+                        AND NOT coalesce(json_extract(f.payload,'$.petFound'),0)
                FROM upload_files f JOIN upload_batches b ON b.id=f.batch
-               WHERE f.status='similar' AND b.published=1 AND json_type(b.payload,'$.import')='object'
+               WHERE f.status IN ('similar','document') AND b.published=1 AND json_type(b.payload,'$.import')='object'
                  AND json_type(f.payload,'$.awaitPeople')='true'
-                 AND json_extract(f.payload,'$.privacy')='clear'
-                 AND json_extract(f.payload,'$.privacyReview') IS NULL
-                 AND json_extract(f.payload,'$.document.suspected')=0
-                 AND NOT coalesce(json_extract(f.payload,'$.petFound'),0)
+                 AND coalesce(json_extract(f.payload,'$.privacyReview'),'')!='hide'
                  AND NOT EXISTS(SELECT 1 FROM photo_hold WHERE photo='upload-'||f.id AND released IS NULL)
                  AND NOT EXISTS(SELECT 1 FROM admin_purged WHERE photo='upload-'||f.id)""")
-        for ident, date, need in rows:
+        for ident, date, need, clear in rows:
+            if not clear and not held:
+                continue
             key = 'upload-' + ident
             # Group one source day for independent evidence, including undated scans.
-            event = dict(id='pending-'+(date or '')[:10],title='')
+            event = dict(id=('pending-' if clear else HELD)+(date or '')[:10],title='')
             photo = dict(id=key,date=date or '',src='/api/upload-media/'+ident+'/full',awaitPeople=True)
             if need:
                 photo['needPeople'] = need
@@ -147,7 +155,7 @@ def snapshot(admin, rule=None, *, include_pending=False):
                 added.setdefault(photo,set()).add(member)
     pictures = dict(admin.album_index())
     if include_pending:
-        for key, (event,photo) in awaiting(admin).items():
+        for key, (event,photo) in awaiting(admin, held=True).items():
             pictures.setdefault(key,(event,photo,False))
     for key, (event, photo, hidden) in sorted(pictures.items()):
         if hidden or not stills.is_still(photo):

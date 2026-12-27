@@ -28,7 +28,8 @@ const HeldNames=(()=>{
     b.classList.toggle('own',!!own.get(b.closest('.held-card').dataset.held)?.has(b.dataset.person));
   },
   note(p,labels){
-   if(!p.names)return '';
+   if(!p.names)return p.unread?'<small>Альбом ще не переглянув обличчя на цьому фото. Імена з’являться самі.</small>':'';
+   if(!p.names.others&&!p.names.confirmed.length&&!p.names.sure.length&&!p.names.maybe.length)return '<small>Альбом не знайшов тут обличчя, яке можна порівняти.</small>';
    const list=ids=>ids.filter(id=>labels.has(id)).map(id=>esc(labels.get(id))).join(', '),line=(text,ids)=>list(ids)?`<small class="held-own">${text} · ${list(ids)}</small>`:'';
    return line('Імена, підтверджені в розділі «Люди»',p.names.confirmed)+line('Пропонує альбом, перевірте',p.names.sure)+
     line('Можливо, ще (не позначено)',p.names.maybe)+(p.names.others?`<small>Обличчя без певного імені · ${Number(p.names.others)}</small>`:'');

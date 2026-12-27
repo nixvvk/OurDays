@@ -3082,13 +3082,15 @@ class Admin:
   ordinary.intersection_update(i['id'] for i in waiting if kind(i)=='document')
   if ordinary:totals['ordinary']=len(ordinary)
   # Suggestions only. Use the existing colour samples and face index.
-  prints={}
+  prints={};guessed={}
   if gated:
-   undated={i['id'] for i in waiting if not i['date'] and not i.get('guess') and kind(i)=='unmatched'}
+   undated={i['id'] for i in waiting if not i['date'] and kind(i)=='unmatched'}
    if undated:
     try:from . import old_prints
     except ImportError:import old_prints
     with opened(self.store.db) as db:prints=old_prints.suggest(self,db,undated)
+    # The day of saving says nothing about the picture: it may be an old one. Such a card has the button, no list of its own.
+    guessed={i['id']:prints.pop(i['id'])[1] for i in waiting if i.get('guess') and i['id'] in prints}
    if prints or category in ('prints','undated'):
     totals['prints']=sum(bool(result[0]) for result in prints.values())
     totals['undated']=len(prints)-totals['prints']
@@ -3128,9 +3130,9 @@ class Admin:
    exact=con.execute("SELECT COUNT(*) FROM upload_files WHERE status='duplicate'").fetchone()[0]
    pet_labels=self.store.pet_labels(con)
    source={i['id']:con.execute("SELECT json_extract(payload,'$.members'),json_extract(payload,'$.document.screenshot'),json_extract(payload,'$.awaitPeople') FROM upload_files WHERE id=?",(i['id'],)).fetchone() for i in page}
-  # Only these photos were read for faces: see people_input.awaiting.
-  read={i['id']:i['date'] for i in page if source[i['id']] and source[i['id']][2] and i['status']=='similar' and not i.get('private') and not i.get('petFound')}
-  suggested=held_names.suggest(self,read if gated else {},members)
+  # Only these photos are read for faces: see people_input.awaiting. A held one gets names on its card and nothing else.
+  read={i['id']:i['date'] for i in page if source[i['id']] and source[i['id']][2]}
+  suggested=held_names.suggest(self,read if gated else {},members);unread=held_names.unread(self,read) if gated else ()
   for i in page:
    card={'id':i['id'],'batch':i['batch'],'sender':labels.get(i['batch']),'date':i['date'],'document':i['status']=='document'}
    if i.get('guess') and not i['date']:card['guess']=i['guess']
@@ -3141,6 +3143,7 @@ class Admin:
    for size in ('thumb','preview','full'):card[size]=f"/api/admin/held-media/{i['id']}/{size}"
    card['category']=kind(i)
    if i['id'] in document_prints:card['documentPrintProof']=document_prints[i['id']][2]
+   if i['id'] in guessed and category in ('all','unmatched'):card['archiveProof']=guessed[i['id']]
    if i['id'] in prints:
     reason,proof=prints[i['id']]
     card['printKind']=reason or 'undated'
@@ -3149,6 +3152,7 @@ class Admin:
    raw=source[i['id']]
    if raw and raw[2]:card['awaitPeople']=True
    if i['id'] in suggested:card['names']=suggested[i['id']]
+   elif gated and i['id'] in unread:card['unread']=True
    if raw and raw[1] and not card.get('private'):card['screenshot']=True
    imported=json.loads(raw[0]) if raw and raw[0] else []
    card['suggested']=[m for m in imported if m in names]

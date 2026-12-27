@@ -6,6 +6,7 @@ try:
     from . import test_admin_inbox as inbox
 except ImportError:
     import test_admin_inbox as inbox
+from hosting import people_input
 from hosting.database import opened
 
 Base = next(c for c in vars(inbox).values() if isinstance(c, type) and hasattr(c, 'recognition_fixture'))
@@ -52,9 +53,50 @@ class HeldNames(Base):
         photo, document, private = self.ready()
         cards = self.cards()
         self.assertEqual(cards[photo]['names'], dict(confirmed=[], sure=['ben'], maybe=[], others=0))
-        self.assertNotIn('names', cards[document])
-        self.assertNotIn('names', cards[private])
+        # These were read too, and nobody is on them.
+        for other in (document, private):
+            self.assertEqual(cards[other]['names'], dict(confirmed=[], sure=[], maybe=[], others=0))
         self.assertNotIn('upload-'+photo, self.server.admin.album_index())
+        self.index(('DELETE FROM image WHERE photo=?', 'upload-'+private))
+        waiting = self.cards()[private]
+        self.assertNotIn('names', waiting)
+        self.assertTrue(waiting['unread'])
+
+    def test_a_held_photo_gets_a_name_on_its_card_and_nothing_else(self):
+        photo, document, private = self.ready(automatic=True)
+        admin = self.server.admin
+        with opened(self.path) as db:
+            for n, ident in enumerate((document, private), 1):
+                columns = [d[0] for d in db.execute('SELECT * FROM face').description]
+                row = dict(zip(columns, db.execute('SELECT * FROM face WHERE photo=?', ('upload-'+photo,)).fetchone()))
+                row.update(id=row['id']+n, photo='upload-'+ident)
+                db.execute(f"INSERT INTO face({','.join(columns)}) VALUES({','.join('?'*len(columns))})", list(row.values()))
+                db.execute("INSERT INTO proposal VALUES(?,'ben','sure')", (row['id'],))
+                db.execute("INSERT INTO sure VALUES(?,'ben')", (row['id'],))
+            db.commit()
+        cards = self.cards()
+        self.assertTrue(cards[private]['private'])
+        for ident in (document, private):
+            self.assertEqual(cards[ident]['names']['sure'], ['ben'])
+            self.assertNotIn('upload-'+ident, people_input.awaiting(admin))
+            self.assertIn('upload-'+ident, people_input.awaiting(admin, held=True))
+            self.assertEqual(self.request(f'/api/upload-media/{ident}/full', raw=True)[0], 404)
+        shown = json.dumps(admin.people.state())
+        self.assertNotIn(document, shown)
+        self.assertNotIn(private, shown)
+
+    def test_the_reader_takes_held_photos_but_never_a_hidden_one(self):
+        photo, document, private = self.ready()
+        admin = self.server.admin
+        source = people_input.snapshot(admin, include_pending=True)
+        events = {p['photo'][7:]: p['event'] for p in source.data['photos']}
+        self.assertFalse(events[photo].startswith(people_input.HELD))
+        for ident in (document, private):
+            self.assertTrue(events[ident].startswith(people_input.HELD))
+        self.store(("UPDATE upload_files SET payload=json_set(payload,'$.privacyReview','hide') WHERE id=?", private))
+        later = people_input.snapshot(admin, include_pending=True)
+        self.assertNotIn('upload-'+private, later.files)
+        self.assertNotIn('upload-'+private, people_input.snapshot(admin).files)
 
     def test_sure_unsure_and_unknown_faces_are_told_apart(self):
         photo = self.ready()[0]

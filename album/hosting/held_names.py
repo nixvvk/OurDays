@@ -35,6 +35,22 @@ def suggest(admin, photos, members):
     return result
 
 
+def unread(admin, photos):
+    """Those of the waiting photos whose faces the album has not looked at yet. Empty while it cannot say."""
+    people = admin.people
+    if not photos or getattr(admin.store, 'recognition_block', None):
+        return set()
+    try:
+        with people.lock:
+            if people.path == people.original or not people.available():
+                return set()
+            index = sqlite3.connect(people.path.absolute().as_uri()+'?mode=ro', uri=True)
+        with closing(index):
+            return {i for i in photos if not index.execute('SELECT 1 FROM image WHERE photo=?', ('upload-'+i,)).fetchone()}
+    except (sqlite3.Error, OSError):
+        return set()
+
+
 def one(index, db, photo, date, order, birthdays, *, has_sure=None):
     # Both load this module themselves.
     if __package__:

@@ -6,8 +6,10 @@ import json
 
 if __package__:
     from .face_audit import eligible_age
+    from .people_input import HELD
 else:
     from face_audit import eligible_age
+    from people_input import HELD
 
 
 def digest(value):
@@ -65,7 +67,8 @@ def plan(source, output):
     for r in sorted(output['faces'], key=lambda row:(row['photo'],row['index'])):
         m,p = r.get('eligible'),r['photo']
         scene = root((p,))
-        if (not m or m not in policies or scene in excluded or (m,scene) in seen or
+        # A photo that a check holds back is nobody's test question.
+        if (not m or photos[p]['event'].startswith(HELD) or m not in policies or scene in excluded or (m,scene) in seen or
                 m in photos[p].get('ineligible',()) or r.get('saved') or
                 not eligible_age(source.calendar[p],source.birthdays.get(m),verified[m])):
             continue

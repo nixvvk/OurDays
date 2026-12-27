@@ -146,6 +146,22 @@ class GuessedDatesTests(AdminBase):
             self.assertTrue(by_id[r_ok['id']].get('awaitPeople'))
             self.assertNotIn('printKind', by_id[r_ok['id']])
             self.assertNotIn('guess', by_id[r_bad['id']])
+
+            # The day of saving is no reason to keep an old picture out of Old photos: the card has the button.
+            for tab in ('prints', 'undated'):
+                listed = self.request('/api/admin/held?category='+tab)[1]
+                self.assertNotIn(r_ok['id'], [c['id'] for c in listed['unsure']])
+            old = dict(photo=r_ok['id'], members=[], differentPhoto=True, printProof=by_id[r_ok['id']]['archiveProof'])
+            status, done = self.request('/api/admin/held/add-many', {'photos': [old], 'oldPhotos': True})
+            self.assertEqual((status, done.get('added')), (200, 1), done)
+            event, shown, _ = self.server.admin.album_index()['upload-'+r_ok['id']]
+            self.assertFalse(shown.get('date'))
+            self.assertFalse(event.get('start'))
+            # Undo: it waits again and still knows the day it was saved.
+            status, _ = self.request('/api/admin/held/undo', {'batch': done['batch']})
+            self.assertEqual(status, 200)
+            again = {c['id']: c for c in self.request('/api/admin/held')[1]['unsure']}[r_ok['id']]
+            self.assertEqual(again['guess'], '2026-05-03T08:00:00')
         finally:
             u.screening = None
 

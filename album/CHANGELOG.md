@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-27 — Names on flagged photos, and old photos with a guessed date
+
+- **What was wrong.** A photo in Sort imports that is marked "May be intimate", as a document or as a pet never reached the face reader. Its card had no suggested name, however clear the face was, and did not say why.
+- **Now** the album also reads the faces on these photos, on your server as before, and only for the names on their cards. They still wait for a person: they do not appear in Confirm people, are not added by themselves and are not used to test the album. A photo that an administrator hid is not read.
+- **A card without a name says why:** the album has not looked at the faces yet, or it found no face that it can compare.
+- **Add to Old photos** is now also on the cards of photos whose date is only a guess (the day of saving). Before, the guessed day took the button away, and old pictures from a phone could only be added under a wrong day.
+- After the update the album reads the faces of the photos that wait already. That can take a while on a small server.
+
 ## 2026-12-27 — The list of imports says what became of every photo
 
 - **What was wrong.** "Last imports" in Overview and the list in the activity log counted only photos that are in the album already. An import whose photos all wait in Sort imports said "0 photos", as if nothing had arrived.

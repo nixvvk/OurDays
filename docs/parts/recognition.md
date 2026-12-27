@@ -124,7 +124,7 @@ Forgetting a person clears their tracks and unlabelled tracks that could belong 
 
 ### Photos without names
 
-An import app with a key can ask whether a photo without names shows the family, before it sends the photo (`POST /api/import/look`, [contract](../plans/preview-6-people-contract.md), section 10). No app does it yet.
+An import app with a key can ask whether a photo without names shows the family, before it sends the photo (`POST /api/import/look`, [contract](../plans/preview-6-people-contract.md), section 10). The Mac app does it for photos without names.
 
 `hosting/people_look.py` starts `recognition.look` and gives it the examples and up to eight JPEG copies through a pipe. The worker answers one word for each and ends. The copies stay in memory: no file, no face print and no log line about them.
 

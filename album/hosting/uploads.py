@@ -2582,7 +2582,7 @@ class UploadStore:
   if photo_shoots.is_shoot_batch(spec,current):
    return photo_shoots.place_held_shoot(self,con,current,r['batch'],spec,ident,d,members,reviewed,recognized,entered,pet=pet)
   if not date and not entered:
-   if 'import' in spec and not d.get('guess'):
+   if 'import' in spec and (old_print==ident or not d.get('guess')):
     item={'id':ident,'members':members,'notDocument':True,'differentPhoto':True}
     if pet is True:item['pet']=True
     groups={}

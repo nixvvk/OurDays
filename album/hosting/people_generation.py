@@ -60,7 +60,7 @@ def observe(db):
         # Keep the existing revision guard around reads of pending imports.
         # Ordinary uploads do not invalidate a face pass.
         for op, aliases in [('INSERT',['NEW']), ('UPDATE',['OLD','NEW']), ('DELETE',['OLD'])]:
-            changed = ' OR '.join(f"({a}.status='similar' AND json_type({a}.payload,'$.awaitPeople')='true')"
+            changed = ' OR '.join(f"({a}.status IN ('similar','document') AND json_type({a}.payload,'$.awaitPeople')='true')"
                                   for a in aliases)
             install(f'plan_pending_{op}', f'AFTER {op} ON upload_files WHEN {changed}'
                     ' BEGIN UPDATE people_generation SET revision=revision+1; END')
