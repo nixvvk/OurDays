@@ -133,8 +133,8 @@ for (const lang of ['en', 'uk']) {
   const fam = dom.$('#grown-up-family');
   assert.ok(ov && !ov.hidden);
   assert.ok(fam && !fam.hidden);
-  assert.ok(ov.innerHTML.includes(lang === 'uk' ? 'Хто дорослий?' : 'Who is grown-up?'));
-  assert.ok(ov.innerHTML.includes(lang === 'uk' ? 'Дорослий на всіх цих фото' : 'Grown-up on all these photos'));
+  assert.ok(ov.innerHTML.includes(lang === 'uk' ? 'Хто вже дорослий?' : 'Who is grown-up?'));
+  assert.ok(ov.innerHTML.includes(lang === 'uk' ? 'На всіх цих фото – вже доросла людина' : 'Grown-up on all these photos'));
   assert.ok(ov.innerHTML.includes(lang === 'uk' ? 'Усі дорослі' : 'All are grown-up'));
   assert.ok(ov.innerHTML.includes(lang === 'uk' ? 'фото з 2009' : 'photos since 2009'));
   assert.ok(ov.innerHTML.includes(lang === 'uk' ? 'Анна' : 'Anna'));
@@ -189,8 +189,12 @@ for (const lang of ['en', 'uk']) {
   assert.equal(fam._rows[1].yrInput.value, '2016');
   assert.ok(toasts.at(-1).includes(lang === 'uk' ? 'Альбом знову порівняє обличчя' : 'compare faces again'));
 
-  // Saving from Family reloads the members list too.
+  // Saving from Family reloads the members list ONLY when the Family form has no unsaved edits.
   ctx.activeTool = 'members';
+  ctx.editingFamily = true;
+  await fam.onclick({ target: fam._buttons.save });
+  assert.equal(ctx.membersReloaded || 0, 0, 'must not wipe unsaved Family form edits');
+  ctx.editingFamily = false;
   await fam.onclick({ target: fam._buttons.save });
   assert.equal(ctx.membersReloaded, 1);
 

@@ -35,8 +35,10 @@ def eligible_age(photo, born, verified):
         day = datetime.fromisoformat(photo['date']).date()
     except (ValueError, KeyError, TypeError):
         return False
-    if born == 'adult':
-        return True
+    if isinstance(born, str) and born.startswith('adult:'):
+        if day.year >= int(born[6:]):
+            return True
+        born = None
     if not born:
         return day.year in verified
     year = int(born[:4])

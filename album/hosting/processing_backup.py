@@ -35,7 +35,7 @@ UPLOADS = {
     'photo_dates': ('source,photo,target,day','source,photo'),
     'import_hidden': ('batch,photo,token','photo'),
     'privacy_gate': ('enabled','enabled'),
-    'person_grown_up': ('member','member'),
+    'person_grown_up': ('member,since','member'),
 }
 
 

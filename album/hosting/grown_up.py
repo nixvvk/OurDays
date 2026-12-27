@@ -26,23 +26,65 @@ GUESSED = ('estimated', 'unknown', 'event')
 
 
 def migrate(db):
-    db.execute('CREATE TABLE IF NOT EXISTS person_grown_up(member TEXT PRIMARY KEY)')
+    db.execute('CREATE TABLE IF NOT EXISTS person_grown_up(member TEXT PRIMARY KEY,since INTEGER NOT NULL)')
+    cols = {r[1] for r in db.execute('PRAGMA table_info(person_grown_up)')}
+    if 'since' not in cols:
+        db.execute(f'ALTER TABLE person_grown_up ADD COLUMN since INTEGER NOT NULL DEFAULT {datetime.now().year}')
 
 
 def load(db):
-    """Frozenset of member IDs marked grown-up on all photos in the album."""
+    """{member: since_year} for members marked grown-up from that year on."""
     try:
-        return frozenset(m for m, in db.execute('SELECT member FROM person_grown_up'))
+        return {m: int(s) for m, s in db.execute('SELECT member,since FROM person_grown_up')}
     except sqlite3.OperationalError:
-        return frozenset()
+        return {}
 
 
 def effective_born(member, births, adults):
-    """Real birthday when known, otherwise 'adult' for members marked grown-up, else None."""
+    """Real birthday when known, otherwise 'adult:<since>' for members marked grown-up, else None."""
     born = births.get(member)
     if born:
         return born
-    return 'adult' if member in adults else None
+    since = adults.get(member) if isinstance(adults, dict) else None
+    return f'adult:{since}' if since is not None else None
+
+
+def _read_dismissed(db):
+    row = db.execute('SELECT value FROM settings WHERE key=?', (LATER_KEY,)).fetchone()
+    if not row or not row[0]:
+        return {}
+    try:
+        parsed = json.loads(row[0])
+    except (TypeError, ValueError):
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _write_dismissed(db, mapping):
+    if mapping:
+        db.execute("INSERT OR REPLACE INTO settings(key,value,updated_at) VALUES(?,?,?)",
+                   (LATER_KEY, json.dumps(mapping, sort_keys=True, separators=(',', ':')), now()))
+    else:
+        db.execute("DELETE FROM settings WHERE key=?", (LATER_KEY,))
+
+
+def _revision(births, adults, member_ids):
+    return hashlib.sha256(json.dumps(
+        [sorted(births.items()), sorted(adults.items()), list(member_ids)], separators=(',', ':')
+    ).encode('utf-8')).hexdigest()
+
+
+def _needs_ask(born, since, first_year, mid, dismissed_map):
+    if born:
+        return False
+    if since is not None:
+        if first_year is None or first_year >= since:
+            return False
+    if mid in dismissed_map:
+        seen = dismissed_map[mid]
+        if first_year is None or (seen is not None and first_year >= seen):
+            return False
+    return True
 
 
 def _first_years(admin, db, settings):
@@ -154,7 +196,7 @@ def state(admin):
         migrate(db)
         births = admin.store.birthdays(db)
         adults = load(db)
-        dismissed = bool(db.execute('SELECT 1 FROM settings WHERE key=?', (LATER_KEY,)).fetchone())
+        dismissed_map = _read_dismissed(db)
         years = _first_years(admin, db, settings)
         crops = _face_crops(admin, db, member_ids)
         has_photos = _has_imported_photos(admin, db)
@@ -163,25 +205,28 @@ def state(admin):
     for m in members:
         mid = m['id']
         born = births.get(mid, '')
+        since = adults.get(mid)
+        first_year = years.get(mid)
         label = (m['name'].get(language) or next((v for v in m['name'].values() if v), '') or mid).strip()
+        needs_ask = _needs_ask(born, since, first_year, mid, dismissed_map)
         rows.append(dict(
             id=mid,
             name=label,
             names=m.get('name') or {},
             group=m.get('group') or 'family',
             face=crops.get(mid) or '',
-            firstYear=years.get(mid),
-            grownUp=mid in adults,
+            firstYear=first_year,
+            grownUp=since is not None,
+            grownSince=since,
+            needsAsk=needs_ask,
             birthday=born,
             hasFullBirthday=len(born) == 10,
         ))
-    needs = any(not r['grownUp'] and not r['birthday'] for r in rows)
-    revision = hashlib.sha256(json.dumps(
-        [sorted(births.items()), sorted(adults), [r['id'] for r in rows]], separators=(',', ':')
-    ).encode('utf-8')).hexdigest()
+    needs = any(r['needsAsk'] for r in rows)
+    revision = _revision(births, adults, [r['id'] for r in rows])
     return dict(
-        askOverview=bool(has_photos and not busy and not dismissed and needs),
-        dismissed=dismissed,
+        askOverview=bool(has_photos and not busy and needs),
+        dismissed=bool(dismissed_map),
         revision=revision,
         people=rows,
     )
@@ -194,10 +239,26 @@ def save(admin, payload):
     if action == 'later':
         with closing(admin.store.connect()) as db, db:
             migrate(db)
-            db.execute("INSERT OR REPLACE INTO settings(key,value,updated_at) VALUES(?,?,?)", (LATER_KEY, '1', now()))
+            db.execute('BEGIN IMMEDIATE')
+            settings = admin.store.site_settings(db)
+            births = admin.store.birthdays(db)
+            adults = load(db)
+            dismissed_map = _read_dismissed(db)
+            years = _first_years(admin, db, settings)
+            for m in settings['members']:
+                if m.get('kind') == 'pet':
+                    continue
+                mid = m['id']
+                first_year = years.get(mid)
+                if _needs_ask(births.get(mid, ''), adults.get(mid), first_year, mid, dismissed_map):
+                    dismissed_map[mid] = first_year
+            _write_dismissed(db, dismissed_map)
         return state(admin)
     if action != 'save':
         raise ValueError('Invalid action')
+    expected_rev = payload.get('revision')
+    if not isinstance(expected_rev, str) or not expected_rev:
+        raise ValueError('Invalid revision')
     items = payload.get('people')
     if not isinstance(items, list) or not items:
         raise ValueError('Invalid people list')
@@ -233,26 +294,41 @@ def save(admin, payload):
     with closing(admin.store.connect()) as db, db:
         migrate(db)
         db.execute('BEGIN IMMEDIATE')
+        live_settings = admin.store.site_settings(db)
+        live_ids = [m['id'] for m in live_settings['members'] if m.get('kind') != 'pet']
         prior_births = admin.store.birthdays(db)
         prior_adults = load(db)
+        if _revision(prior_births, prior_adults, live_ids) != expected_rev:
+            raise FileExistsError('Family or photo tags changed. Reload and check again.')
+        years = _first_years(admin, db, live_settings)
+        dismissed_map = _read_dismissed(db)
         for mid, grown, year in cleaned:
-            was_adult = mid in prior_adults
+            old_since = prior_adults.get(mid)
             old_born = prior_births.get(mid, '')
             if grown:
-                if not was_adult:
-                    db.execute('INSERT OR IGNORE INTO person_grown_up(member) VALUES(?)', (mid,))
+                target_since = years.get(mid, current_year)
+                if old_since is None:
+                    db.execute('INSERT OR REPLACE INTO person_grown_up(member,since) VALUES(?,?)', (mid, target_since))
                     changed.add(mid)
+                elif mid in years and years[mid] < old_since:
+                    db.execute('UPDATE person_grown_up SET since=? WHERE member=?', (years[mid], mid))
+                    changed.add(mid)
+                dismissed_map.pop(mid, None)
             else:
-                if was_adult:
+                if old_since is not None:
                     db.execute('DELETE FROM person_grown_up WHERE member=?', (mid,))
                     changed.add(mid)
                 if year:
                     if len(old_born) != 10 and old_born != year:
                         db.execute('INSERT OR REPLACE INTO person_birthday(member,born) VALUES(?,?)', (mid, year))
                         changed.add(mid)
-                elif len(old_born) == 4:
-                    db.execute('DELETE FROM person_birthday WHERE member=?', (mid,))
-                    changed.add(mid)
+                    dismissed_map.pop(mid, None)
+                else:
+                    if len(old_born) == 4:
+                        db.execute('DELETE FROM person_birthday WHERE member=?', (mid,))
+                        changed.add(mid)
+                    if len(old_born) != 10:
+                        dismissed_map[mid] = years.get(mid)
         if changed:
             # Allow the re-run exam to record a newly passing result without waiting for 25% more photos.
             db.executemany(
@@ -262,7 +338,7 @@ def save(admin, payload):
             # Ensure people_generation advances even if triggers were created before person_grown_up existed.
             if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='people_generation'").fetchone():
                 db.execute('UPDATE people_generation SET revision=revision+1')
-        db.execute("INSERT OR REPLACE INTO settings(key,value,updated_at) VALUES(?,?,?)", (LATER_KEY, '1', now()))
+        _write_dismissed(db, dismissed_map)
     if changed:
         admin.log('grown-up', '; '.join(sorted(changed)))
     # Wake background worker immediately so the album compares faces again by itself.

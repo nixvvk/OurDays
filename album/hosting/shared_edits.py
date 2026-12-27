@@ -204,7 +204,7 @@ class Store:
    people_generation.observe(db)
  @classmethod
  def ensure_revision_triggers(cls,db):
-  db.execute('CREATE TABLE IF NOT EXISTS person_grown_up(member TEXT PRIMARY KEY)')
+  db.execute('CREATE TABLE IF NOT EXISTS person_grown_up(member TEXT PRIMARY KEY,since INTEGER NOT NULL)')
   tables={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
   if 'settings' not in tables:return
   triggers={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='trigger'")}
@@ -458,9 +458,7 @@ class Store:
  def birthdays(self,db=None):
   with opened(self.db) if db is None else contextlib.nullcontext(db) as con:return dict(con.execute('SELECT member,born FROM person_birthday'))
  def grown_ups(self,db=None):
-  with opened(self.db) if db is None else contextlib.nullcontext(db) as con:
-   try:return frozenset(m for m, in con.execute('SELECT member FROM person_grown_up'))
-   except sqlite3.OperationalError:return frozenset()
+  with opened(self.db) if db is None else contextlib.nullcontext(db) as con:return dict(con.execute('SELECT member,since FROM person_grown_up'))
  def site_settings(self,db=None):
   """What pages need to know about this album: its name, caption, decoration and family members.
   The family settings file is the base; values changed on the admin page replace its values."""
@@ -2095,6 +2093,7 @@ class Admin:
    if members!=live['members']:
     db.execute("INSERT OR REPLACE INTO settings VALUES('members',?,?)",(json.dumps(members,ensure_ascii=False),now()))
    for i in prior.keys()-birthdays.keys():db.execute('DELETE FROM person_birthday WHERE member=?',(i,))
+   for i in old.keys()-new:db.execute('DELETE FROM person_grown_up WHERE member=?',(i,))
    db.executemany('INSERT OR REPLACE INTO person_birthday VALUES(?,?)',[(i,b) for i,b in birthdays.items() if prior.get(i)!=b])
   if members!=live['members'] and getattr(self.store,'uploads',None):self.store.uploads.set_members(members,source)
   # The log records member codes only, never names.

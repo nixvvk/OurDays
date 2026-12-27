@@ -299,11 +299,13 @@ const AdminGrownUp=(()=>{
     state=await api(URL,{action:'save',people:entries,revision:state?.revision||''});
     draw();
     toast('Збережено. Альбом знову порівняє обличчя.');
-    if(typeof loadMembers==='function'&&activeTool==='members')loadMembers();
-    else if(typeof load==='function'&&activeTool==='members')load();
+    if(activeTool==='members'&&!(typeof editingFamily!=='undefined'&&editingFamily)){
+     if(typeof loadMembers==='function')loadMembers();
+     else if(typeof load==='function')load();
+    }
    }catch(err){
     saveBtn.disabled=false;
-    if(errEl){errEl.textContent=err.message;errEl.hidden=false}
+    if(errEl){errEl.textContent=err.status===409?'Склад родини або позначки на фото змінилися. Оновіть сторінку й перевірте ще раз.':err.message;errEl.hidden=false}
    }
   };
  }
@@ -313,7 +315,7 @@ const AdminGrownUp=(()=>{
   const famBox=ensureBox('grown-up-family','#members-form');
   if(!state||!Array.isArray(state.people)){hide(ovBox);hide(famBox);return}
   if(ovBox){
-   const pending=state.people.filter(p=>!p.grownUp&&!p.birthday);
+   const pending=state.people.filter(p=>p.needsAsk===undefined?(!p.grownUp&&!p.birthday):p.needsAsk).map(p=>({...p,grownUp:false}));
    if(state.askOverview&&!importing&&pending.length)renderInto(ovBox,pending,true);
    else hide(ovBox);
   }

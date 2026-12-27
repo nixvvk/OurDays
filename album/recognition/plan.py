@@ -126,8 +126,8 @@ def plan(data, readings, dimensions=None, *, links=None):
     if version == 2 and rule.get('calibrate'):
         from .calibration import calibrate
         from .library_exam import examine, near, sure
-        born = {p['id']: (p['born'] if p.get('born') is not None else 'adult')
-                for p in data['people'] if p.get('born') is not None or p.get('adult')}
+        born = {p['id']: (p['born'] if p.get('born') is not None else f"adult:{p['adultSince']}")
+                for p in data['people'] if p.get('born') is not None or p.get('adultSince') is not None}
         personal, agreement = calibrate(photos, faces, labels, known, limits)
         exams = examine(photos, faces, labels, known, limits, born)
 

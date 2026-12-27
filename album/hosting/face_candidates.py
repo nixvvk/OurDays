@@ -45,7 +45,7 @@ def plan(source, output):
             born = source.birthdays.get(member) or ''
             if member not in photos[p].get('ineligible',()) and day.isoformat() >= born:
                 verified[member].add(day.year)
-    adults = getattr(source, 'adults', frozenset())
+    adults = getattr(source, 'adults', {})
     policies = {}
     for member,stats in output['people'].items():
         agreement = stats.get('agreement',{})
