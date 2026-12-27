@@ -222,6 +222,26 @@ class WaitingPhotoTests(AdminBase):
   self.assertEqual(self.shown(),set())  # from before the birth: not shown
  def test_nor_does_a_year_of_birth(self):self.keeps('2012')
  def test_nor_does_an_unknown_birthday(self):self.keeps(None)
+ def test_the_rows_of_the_first_exam_after_the_update(self):
+  """One person in each state of the first exam. The update compares all faces again, and the shared exam decides."""
+  from hosting import people_input
+  before={'anna':(200,1,'passed',1),'ben':(90,0,'insufficient',0),'leo':(200,1,'paused',0),'mia':(200,1,'off',0)}
+  self.waiting(sure=None)
+  for name,result,after in (
+    ('passed',exam(300),{'anna':(300,1,'passed',1),'ben':(300,1,'passed',1),'leo':(300,1,'paused',0),'mia':(300,1,'off',0)}),
+    ('only their own evidence is enough',exam(300,False,True),{**before,'anna':(300,1,'passed',1),'leo':(300,1,'paused',0),'mia':(300,1,'off',0)}),
+    # No new names. Those on photos stay, because the row stays "passed" and enabled.
+    ('failed',exam(300,False),{**before,'anna':(300,0,'passed',1),'leo':(300,0,'paused',0),'mia':(300,0,'off',0)})):
+   with self.subTest(name):
+    with patch.object(people_input,'EXAM','older'):self.install()
+    with opened(self.admin.store.db) as db:
+     db.execute('DELETE FROM person_audit')
+     db.executemany('INSERT INTO person_audit VALUES(?,?,1,?,?,?,?)',[(m,RULE,*row) for m,row in before.items()]);db.commit()
+    self.result['people']={m:dict(exam=result) for m in before};self.install()
+    with opened(self.admin.store.db) as db:
+     self.assertEqual({m:tuple(names.row(db,m).values()) for m in before},after)
+     self.assertEqual(names.allowed(db),{m for m,row in after.items() if row[1:]==(1,'passed',1)})
+     names.start(db,'leo');self.assertEqual('leo' in names.allowed(db),bool(after['leo'][1]))   # an administrator turns it on
  def test_an_updated_album_compares_again_by_itself(self):
   """Without a new import, and without ending a check that an administrator has begun: its key stays the same."""
   from hosting import auto_name,people_input,people_live
