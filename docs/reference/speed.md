@@ -283,6 +283,8 @@ Compare with the Preview 5 runs directly above (100 photos in 73.2s, 808–824 M
 | Mid-first-import (1 GB, 1 CPU) | 944.6s | 1,024.0 MB | 0 | Yes | Yes | 568.8 ms (6 errors) |
 | Mid-second-reading (1 GB, 1 CPU) | 590.1s | 739.0 MB | 0 | Yes | Yes | 374.5 ms (6 errors) |
 
+The four parts ran on different GitHub computers, which are not equally fast. Compare 1 GB with 2 GB inside one table, not the seconds of one table with another: the import with a restart did not really take less time than the one without.
+
 **What these runs show.** At **1 GB** with no swap, Preview 6 finished all four parts with zero OOM kills, flat idle memory, and nothing lost or done twice, but peak memory during initial import reached the full **1,024 MB** container limit (leaving no headroom and producing a 947.7 ms browse spike under page-cache pressure). **The recommendation therefore stays 2 GB of RAM or more** when local recognition is on. During a container restart, the album does not answer for a few seconds (~4 seconds here, which accounts for the 5–7 browse errors above) before resuming pending uploads, rescore rounds, and video face scans automatically.
 
 ## Comparison with 10,000-photo target limits

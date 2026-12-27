@@ -69,14 +69,17 @@ jobs:
       - name: Unit-test measurement helpers
         run: python -B scripts/test_measure_weak_host.py
       - name: Run weak home computer benchmark
+        env:
+          PART: ${{ inputs.part || '1' }}
+          MEMORIES: ${{ inputs.memories || '2g,1g' }}
+          CPUS: ${{ inputs.cpus || '1' }}
+          PHOTOS: ${{ inputs.photos || '300' }}
+          VIDEOS: ${{ inputs.videos || '10' }}
+          IDLE: ${{ inputs.idle_minutes || '30' }}
         run: |
           python -B scripts/measure-weak-host.py \
-            --part "${{ inputs.part || '1' }}" \
-            --memory "${{ inputs.memories || '2g,1g' }}" \
-            --cpus "${{ inputs.cpus || '1' }}" \
-            --photos "${{ inputs.photos || '300' }}" \
-            --videos "${{ inputs.videos || '10' }}" \
-            --idle-minutes "${{ inputs.idle_minutes || '30' }}" \
+            --part "$PART" --memory "$MEMORIES" --cpus "$CPUS" \
+            --photos "$PHOTOS" --videos "$VIDEOS" --idle-minutes "$IDLE" \
             --out weak-host-report
       - name: Publish summary
         if: always()
