@@ -139,11 +139,13 @@ for(const lang of ['en','uk']){
    await new Promise(r=>setImmediate(r));await new Promise(r=>setImmediate(r));
    const timeline=node('#timeline').innerHTML;
    if(!configured){
+    assert.equal(node('header .upload-link').hidden,true,'Add photos stays hidden before setup');
     assert.match(timeline,uk?/Завершіть налаштування цього альбому/:/Finish setting up this album/);
     assert.ok(timeline.includes(uk?'href="/admin-uk.html"':'href="/admin.html"'));
     assert.doesNotMatch(timeline,/setup code|terminal|log|docker|password|код налаштування|термінал|журнал|пароль/i);
     assert.equal(node('#year-stats').textContent,uk?'Ще не налаштовано':'Not set up yet');
    }else{
+    assert.equal(node('header .upload-link').hidden,false,'Add photos is shown once setup is done');
     assert.match(timeline,uk?/Альбом порожній/:/The album is empty/);
     assert.ok(timeline.includes(uk?'href="/upload-uk.html"':'href="/upload.html"'));
    }
@@ -531,5 +533,37 @@ for(const lang of ['en','uk']){
    vm.runInContext('reviewParams=new URLSearchParams('+JSON.stringify(search)+')',ctx);
    assert.equal(vm.runInContext('destination()',ctx),tool,search);
   }
+ });
+ test(lang+' empty Overview avoids duplicate backup prompt and Settings collapses Experimental tools with Backup link on Off',()=>{
+  const html=fs.readFileSync(uk?'dist/admin-uk.html':'dist/admin.html','utf8');
+  assert.match(html,/<details class="experimental-tools">/);
+  assert.doesNotMatch(html,/<details class="experimental-tools"[^>]*\bopen\b/);
+  const {ctx}=adminPage(lang);
+  const makeEl=tag=>({tag,textContent:'',innerHTML:'',href:'',className:'',hidden:false,dataset:{},children:[],
+   classList:{add(){},remove(){},toggle(){}},replaceChildren(){this.children=[]},append(...kids){this.children.push(...kids)},
+   firstElementChild:{append(){}},content:{firstElementChild:{cloneNode:()=>({})}},
+   querySelector:()=>({textContent:'',append(){},cloneNode:()=>({})}),querySelectorAll:()=>[],
+   getAttribute:a=>a==='href'?'#admin-x':''});
+  const nodes=new Map();
+  const node=k=>{if(!nodes.has(k)){const el=makeEl(k);el.getAttribute=a=>a==='href'?(k==='.care-add'?(uk?'/upload-uk.html':'/upload.html'):'#admin-'+k):'';nodes.set(k,el)}return nodes.get(k)};
+  ctx.document.querySelector=node;
+  ctx.document.createElement=tag=>makeEl(tag);
+  ctx.AdminCounts={total:()=>'0 photos',videos:()=>0};
+  const toolsMap=vm.runInContext('tools',ctx);
+  for(const k of ['people','members','backup','held','review','series','covers','discover','homes'])toolsMap.set(k,node(k));
+  // Empty album with AdminOverview active: #care-tasks must not repeat Back up the album (notices card covers it).
+  ctx.window.AdminOverview={};
+  vm.runInContext('drawOverview({totalPhotos:0,totalEvents:0},{review:0,held:{copy:0,frame:0,unsure:0}},null,{folder:"",running:false})',ctx);
+  const taskHrefs=node('#care-tasks').children.map(el=>el.href);
+  assert.ok(!taskHrefs.includes('#admin-backup'),'empty Overview omits duplicate backup task row');
+  // Settings "Is everything ready?": Backup on another disk (Off) links directly to #admin-backup in the same tab.
+  vm.runInContext('drawReady({points:[{id:"backupDisk",state:"off"}]})',ctx);
+  const bk=node('#care-ready-list').children.find(li=>li.dataset.readyId==='backupDisk');
+  assert.ok(bk);
+  const meta=bk.children[1];
+  const link=meta.children.find(el=>el.className==='ready-link');
+  assert.ok(link,'Backup on another disk Off includes Open Backup link');
+  assert.equal(link.href,'#admin-backup');
+  assert.equal(link.target,undefined);
  });
 }
