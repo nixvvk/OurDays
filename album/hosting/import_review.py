@@ -3,6 +3,17 @@ import json
 import re
 
 
+def hide(db, batch, changed, token):
+    try:
+        from . import video_again, video_own
+    except ImportError:
+        import video_again
+        import video_own
+    db.executemany('INSERT INTO import_hidden VALUES(?,?,?)', ((batch, p, token) for p in changed))
+    video_own.cancel_pending(db, batch=batch)
+    video_again.cancel(db, batch)
+
+
 def waiting_count(db, batch):
     """Include automatic videos between the decision and placement."""
     photos = db.execute("SELECT count(*) FROM upload_files WHERE batch=? AND status IN ('similar','document')", (batch,)).fetchone()[0]

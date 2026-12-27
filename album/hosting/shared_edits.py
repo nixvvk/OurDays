@@ -2957,7 +2957,7 @@ class Admin:
     db.execute('DELETE FROM import_hidden WHERE batch=?',(batch,))
    else:
     self.store.hold(db,changed,'import',batch)
-    db.executemany('INSERT INTO import_hidden VALUES(?,?,?)',((batch,p,token) for p in changed))
+    import_review.hide(db,batch,changed,token)
    for key,(rev,photos) in plan.items():
     edit=edits.get(key,({},0))[0];before=set(edit.get('hiddenPhotos',[]))
     edit['hiddenPhotos']=sorted(before.difference(photos) if undo else before.union(photos))

@@ -137,13 +137,26 @@ def write(videos, row, look):
 def stopped(db, uploads, row):
     """Between the decision and the event: let the video wait again when the copy changed, a check is missing or its import
     was hidden. Never discards a file."""
-    details = json.loads(row['details'])
-    prior = details.pop('secondLook', None)
+    prior = json.loads(row['details']).get('secondLook')
     if not prior:
         return False
     same = prior['stamp'] == copy_stamp(uploads, row['id'])
     if same and readers(uploads) and not hidden(db, row['batch']):
         return False
+    wait_again(db, row, same)
+    return True
+
+
+def wait_again(db, row, same=True):
+    """Take the decision back: the video waits with its old findings. `same`: its copy is still the one that was checked."""
+    details = json.loads(row['details'])
+    prior = details.pop('secondLook')
     details.update(found=prior['found'], privacy=prior['privacy'] if same else 'unavailable')
     db.execute("UPDATE video_files SET status=?,details=? WHERE id=? AND status='ready'", (prior['status'], json.dumps(details), row['id']))
-    return True
+
+
+def cancel(db, batch):
+    """In the step that hides an import, so that also an older version of the album finds these videos waiting."""
+    for row in db.execute("""SELECT id,details FROM video_files WHERE batch=? AND status='ready'
+            AND json_type(details,'$.secondLook')='object'""", (batch,)).fetchall():
+        wait_again(db, row)

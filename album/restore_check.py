@@ -136,7 +136,7 @@ def check_catalog(web, archive, folded, legacy):
 
 
 def check_digests(block, actual):
-    checks = {'holdsSHA256':'processing holds', 'decisionsSHA256':'processing decisions',
+    checks = {'grownUpSHA256':'grown-up answers', 'holdsSHA256':'processing holds', 'decisionsSHA256':'processing decisions',
               'checkpointsSHA256':'processing checkpoints'}
     failed = [label for key,label in checks.items() if not actual.get(key) or block.get(key) != actual[key]]
     if failed:
@@ -161,6 +161,11 @@ def verify_processing(db, record, source_schema=None):
         actual = processing_backup.proof(db, source_schema)
     except (sqlite3.Error, TypeError, ValueError):
         raise BackupFault('Unreadable processing decisions.') from None
+    # Only a pre-Preview 6 source without the table can lack this check.
+    # Return the complete proof so the scratch startup must preserve the empty set too.
+    if 'grownUpSHA256' not in block and not db.execute(
+            "SELECT 1 FROM sqlite_master WHERE name='person_grown_up'").fetchone():
+        block = dict(block, grownUpSHA256=actual['grownUpSHA256'])
     check_digests(block, actual)
     return actual
 

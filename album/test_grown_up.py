@@ -182,7 +182,7 @@ class GrownUpApiTests(AdminBase):
         _, initial = self.request(URL)
         with closing(self.server.admin.store.connect()) as db:
             rev_before = people_generation.revision(db)
-            proof_empty = processing_backup.proof(db)['decisionsSHA256']
+            proof_empty = processing_backup.proof(db)['grownUpSHA256']
         snap_before = people_input.snapshot(self.server.admin)
         woken = []
         orig_set = self.server.uploads.wake.set
@@ -216,7 +216,7 @@ class GrownUpApiTests(AdminBase):
         self.assertTrue(woken)
         with closing(self.server.admin.store.connect()) as db:
             rev_after = people_generation.revision(db)
-            proof_after = processing_backup.proof(db)['decisionsSHA256']
+            proof_after = processing_backup.proof(db)['grownUpSHA256']
             audits = dict(db.execute("SELECT member,total||':'||state FROM person_audit WHERE rule='library-1'"))
         self.assertGreater(rev_after, rev_before)
         self.assertNotEqual(proof_after, proof_empty)

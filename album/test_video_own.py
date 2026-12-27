@@ -410,6 +410,34 @@ class Adding(Sure):
         self.assertFalse(self.waiting()['own']['comparisonFailed'])
         self.assertTrue(self.look())
 
+    def test_switch_off_returns_video_before_placement_or_restart(self):
+        video = self.on_its_way()
+        with closing(self.store.connect()) as db, db:
+            db.execute('BEGIN IMMEDIATE')
+            library_names.stop(db, self.member, 'off')
+            status, raw = db.execute('SELECT status,details FROM video_files WHERE id=?', (video,)).fetchone()
+            self.assertEqual(status, 'similar')
+            self.assertTrue(json.loads(raw)['asked']['recognize'])
+            self.assertNotIn('ownStep', json.loads(raw))
+            self.assertFalse(db.execute('SELECT 1 FROM video_system WHERE video=?', (video,)).fetchone())
+            db.rollback()
+        self.assertEqual(self.state(video)[0], 'ready')
+
+    def test_hide_returns_video_before_placement_or_restart(self):
+        sibling = self.ready('v-2', where=HOME)
+        self.finish('v-2')
+        self.assertTrue(self.where(sibling))
+        video = self.on_its_way()
+        self.change('UPDATE video_files SET batch=? WHERE id=?', self.batch, video)
+        path = '/api/admin/imports/'
+        preview = self.admin(path+'preview', dict(batch=self.batch))[1]
+        status, result = self.admin(path+'hide', dict(batch=self.batch, ticket=preview['ticket']))
+        self.assertEqual(status, 200, result)
+        self.assertEqual(self.state(video)[0], 'similar')
+        self.assertTrue(self.state(video)[1]['awaitPeople'])
+        self.assertFalse(self.where(video))
+        self.assertEqual(self.change_and_read('SELECT count(*) FROM video_system')[0], 0)
+
     def test_hidden_import_stops_a_video_on_its_way(self):
         video = self.on_its_way()
         batch, = self.change_and_read('SELECT batch FROM video_files WHERE id=?', video)

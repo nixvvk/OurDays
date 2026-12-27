@@ -300,6 +300,23 @@ def restore(details):
     details['awaitPeople'] = True
 
 
+def cancel_pending(db, *, batch=None, member=None):
+    """Cancel placement inside the hide or permission transaction, before an older worker can resume it."""
+    if member is not None:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='video_system'").fetchone():
+            return
+        condition, value = 'id IN (SELECT video FROM video_system WHERE member=?)', member
+    else:
+        condition, value = 'batch=?', batch
+    rows = db.execute(f"""SELECT id,details FROM video_files WHERE status='ready' AND {condition}
+                          AND json_type(details,'$.ownStep')='object'""", (value,)).fetchall()
+    for video, raw in rows:
+        details = json.loads(raw)
+        restore(details)
+        db.execute("UPDATE video_files SET status='similar',details=? WHERE id=?", (json.dumps(details), video))
+        db.execute('DELETE FROM video_system WHERE video=?', (video,))
+
+
 def send_back(db, photo):
     """Prepare a video for `uploads.held_return_in`, which takes it out of its event. False for a photo."""
     ident = photo[7:]
