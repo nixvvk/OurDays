@@ -198,8 +198,10 @@ def step(store, admin):
     with closing(store.connect()) as db:
         if not matching.current(db, store) or not own_adds.started(db) or not library_names.allowed(db):
             return False
-        # Everything that can change an answer: names, videos, faces, permissions, and what an administrator said.
-        mark = (matching.state(db), db.execute('SELECT revision FROM video_epoch').fetchone()[0], db.execute('SELECT max(id) FROM admin_log').fetchone()[0])
+        # Everything that can change an answer: names, videos, faces, permissions, and what an administrator said. The photo
+        # input counts too: when a video enters the album it changes, and the others on their way wait again (`withdrawn`).
+        mark = (matching.state(db), *(db.execute(sql).fetchone()[0] for sql in (
+            'SELECT revision FROM video_epoch', 'SELECT revision FROM people_generation', 'SELECT max(id) FROM admin_log')))
         if mark == store.videos.own_seen:
             return False
         go = [video for video, (why, _) in judge(db, people=family(admin)).items() if why == 'go'][:ONCE]

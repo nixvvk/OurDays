@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-27 — Videos of several imports go into the album one after the other
+
+- **Why.** On a test album with a real library the album was sure of videos from eleven imports. The first one went in. The others stopped until something else changed in the album.
+- **What.** A video that enters changes the photo input, so the last check rightly lets the videos of other imports wait again. The album had already noted that there was nothing more to look at, and that note did not count this change. Now it does: after the faces are compared again, the next import follows by itself.
+- **Checked.** A test with three imports, which fails without the correction. Photos are not concerned.
+
 ## 2026-12-27 — Preview 6 measured on a weak home computer
 
 - A check for a computer with one core and 1 or 2 GB of memory: a first import, the second reading after an update, a quiet evening and restarts in the middle of the work. Nothing was lost or done twice. At 1 GB a first import used all the memory, so the recommendation stays 2 GB. The numbers are in `docs/reference/speed.md`; the check runs by hand with `weak-host.yml`.

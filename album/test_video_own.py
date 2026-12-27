@@ -506,6 +506,25 @@ class Adding(Sure):
         self.change("INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES('','x','','','','')")
         self.assertTrue(self.look())
 
+    def test_the_next_import_goes_on_after_the_first_one_is_in(self):
+        """The first video in the album changes the photo input, and the last check lets the videos of other imports wait again.
+        The comparison itself stays the same, so nothing but the revision of the input tells that they can go on."""
+        place, here = video_places.place_next, threading.get_ident()
+        self.enterContext(patch.object(video_places, 'place_next', lambda store: threading.get_ident() == here and place(store)))
+        videos = [self.waits(f'v-{n}') for n in range(3)]
+        self.compare({self.ids(video)[0]: self.member for video in videos})
+        compared = self.change_and_read('SELECT done FROM video_match')
+        for left in (2, 1, 0):
+            self.assertTrue(self.look(), f'{left + 1} videos are sure and wait')
+            self.assertFalse(self.look(), 'all of them are on their way')
+            for _ in range(12):
+                video_places.place_next(self.store)
+            states = sorted(self.state(video)[0] for video in videos)
+            self.assertEqual(states, ['published'] * (3 - left) + ['similar'] * left)
+            self.verified()
+        self.assertEqual(self.change_and_read('SELECT done FROM video_match'), compared)
+        self.assertFalse(self.look())
+
     def test_what_changed_during_the_look_counts(self):
         video = self.waits()
         self.compare({self.ids(video)[0]: self.member})
