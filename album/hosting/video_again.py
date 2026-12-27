@@ -143,20 +143,20 @@ def stopped(db, uploads, row):
     same = prior['stamp'] == copy_stamp(uploads, row['id'])
     if same and readers(uploads) and not hidden(db, row['batch']):
         return False
-    wait_again(db, row, same)
+    wait_again(db, row['id'], row['details'], same)
     return True
 
 
-def wait_again(db, row, same=True):
+def wait_again(db, ident, raw, same=True):
     """Take the decision back: the video waits with its old findings. `same`: its copy is still the one that was checked."""
-    details = json.loads(row['details'])
+    details = json.loads(raw)
     prior = details.pop('secondLook')
     details.update(found=prior['found'], privacy=prior['privacy'] if same else 'unavailable')
-    db.execute("UPDATE video_files SET status=?,details=? WHERE id=? AND status='ready'", (prior['status'], json.dumps(details), row['id']))
+    db.execute("UPDATE video_files SET status=?,details=? WHERE id=? AND status='ready'", (prior['status'], json.dumps(details), ident))
 
 
 def cancel(db, batch):
     """In the step that hides an import, so that also an older version of the album finds these videos waiting."""
-    for row in db.execute("""SELECT id,details FROM video_files WHERE batch=? AND status='ready'
+    for ident, raw in db.execute("""SELECT id,details FROM video_files WHERE batch=? AND status='ready'
             AND json_type(details,'$.secondLook')='object'""", (batch,)).fetchall():
-        wait_again(db, row)
+        wait_again(db, ident, raw)
