@@ -621,11 +621,9 @@ def read_document(tsv,path,*,features=None):
  if features is not None:
   try:from . import document_scores as _ds
   except ImportError:import document_scores as _ds
-  words_all,digits,id_terms=_ds.mid_ocr_signals(mid_tokens)
   features.update(lines=len(good),words=len(words),unique=len({w[0].casefold() for w in words}),
                   height=(max(w[2] for w in words)-min(w[2] for w in words))/height if words else 0.,
-                  clock=int(top_clock),screenshot=int(screenshot),
-                  words_all=words_all,digits=digits,id_terms=id_terms)
+                  clock=int(top_clock),screenshot=int(screenshot),**_ds.mid_ocr_features(mid_tokens))
  result=document_signals(' '.join(all_words),dense=dense,features=features)
  return screenshot_hold() if screenshot else result
 
@@ -892,7 +890,7 @@ except ImportError:import screening as protocol
 
 class PrivacyGate:
  """Local, persistent child. No DB handles, filenames or network API in the protocol."""
- failed=False
+ failed=False;supports_id=True;id_head=None
  def __init__(self,root):
   self.root=root;self.child=None;self.lock=threading.RLock()
  @property
@@ -901,7 +899,7 @@ class PrivacyGate:
   return win if os.name=='nt' and win.is_file() else self.root/'venv/bin/python'
  def close(self):
   with self.lock:
-   proc,self.child=self.child,None
+   proc,self.child,self.id_head=self.child,None,None
    if proc:
     if proc.poll() is None:proc.kill()
     proc.wait()
@@ -957,7 +955,9 @@ class PrivacyGate:
      self.close()
      return 'unavailable'
     if not self.legacy:
-     return protocol.decode(reply,request,include_pet=include_pet,include_id=True) if include_id else protocol.decode(reply,request,include_pet=include_pet)
+     if not include_id:return protocol.decode(reply,request,include_pet=include_pet)
+     out=protocol.decode(reply,request,include_pet=include_pet,include_id=True);self.id_head=out[-1] is not None;return out
+    self.id_head=False
     if reply in (b'clear\n',b'hold\n',b'document\n',b'screenshot\n'):return reply.strip().decode('ascii')
    except (OSError,ValueError,RecursionError,subprocess.SubprocessError):pass
    self.close()
@@ -1657,12 +1657,11 @@ class UploadStore:
      except Exception:verdict='unavailable'
      visual='clear'
      if isinstance(verdict,protocol.Admission):
-      pet_visual=getattr(verdict,'pet',None)
-      visual_scores=verdict.scores
-      visual=verdict[1]
+      pet_visual,id_visual=getattr(verdict,'pet',None),verdict.id_card
+      visual_scores,visual=verdict.scores,verdict[1]
       if private:verdict=private.admit(visual_scores)
       features.update({k:visual_scores[k] for k in ('paper','screen')})
-      if getattr(verdict,'id_card',None) is not None:features['id_card']=verdict.id_card
+      if id_visual is not None:features['id_card']=id_visual
      if isinstance(verdict,tuple):verdict,visual=verdict
      elif verdict in ('document','screenshot'):visual,verdict=verdict,'clear'
      self.privacy_ok=verdict in ('clear','hold')

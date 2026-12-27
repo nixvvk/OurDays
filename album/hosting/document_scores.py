@@ -23,7 +23,7 @@ FIELDS = ('ocr', 'lines', 'words', 'unique', 'height', 'mrz', 'bank', 'identity'
           'travel', 'medical', 'fields', 'dense', 'ratio', 'bar', 'clock', 'marker',
           'paper', 'screen', 'screenshot')
 # Extra evidence stored beside FIELDS without changing the 21-weight learned rule layout.
-EXTRA_FIELDS = ('id_card', 'words_all', 'digits', 'id_terms')
+EXTRA_FIELDS = ('id_card', 'id_checked', 'words_all', 'digits', 'id_terms', 'id_general')
 STORED_FIELDS = FIELDS + EXTRA_FIELDS
 SCALES = dict(lines=12, words=60, unique=25, ratio=2.2, fields=2)
 
@@ -43,29 +43,61 @@ QUESTION_CUTOFF = .20     # Combined probability cutoff for a training question.
 LEGACY_PAPER_HOLD = .50
 LEGACY_SCREEN_HOLD = .80
 
-_ID_TERMS_RE = re.compile(
-    r'(?<!\w)(?:'
-    r'passport|identity|driving|driver|licen[cs]e|surname|forenames|given\s+names?|date\s+of\s+birth|dob|'
-    r'nationality|expiry|expiration|valid\s+thru|valid\s+until|expires\s+end|cardholder|specimen|'
-    r'document\s+no|personal\s+no|member\s+id|health\s+insurance|united\s+kingdom|european\s+union|'
-    # Portuguese (diacritics stripped so eng-only Tesseract matches too)
-    r'passaporte|identidade|cartao\s+de\s+cidadao|bilhete\s+de\s+identidade|carta\s+de\s+conducao|'
-    r'titulo\s+de\s+residencia|apelidos?|nome\s+proprio|nomes\s+proprios|data\s+de\s+nascimento|'
-    r'nacionalidade|validade|valido\s+ate|numero\s+de\s+identificacao|contribuinte|niss|'
-    r'republica\s+portuguesa|republica\s+federativa|carteira\s+de\s+identidade|carteira\s+nacional|'
+def _norm_text(text):
+    """Strip combining marks and casefold, used identically for patterns and OCR text."""
+    text = text.replace('\u2019', "'")
+    return ''.join(c for c in unicodedata.normalize('NFKD', text) if not unicodedata.combining(c)).casefold()
+
+
+def _compile_terms(terms):
+    parts = sorted((re.escape(_norm_text(term)).replace(r'\ ', r'\s+') for term in terms), key=len, reverse=True)
+    return re.compile(r'(?<!\w)(?:' + '|'.join(parts) + r')(?!\w)')
+
+
+# Specific document/ID names and field labels: one hit suffices in the middle paper band.
+ID_SPECIFIC_TERMS = (
+    # English
+    'passport', 'driving licence', 'driving license', 'driver licence', 'driver license',
+    "driver's licence", "driver's license", 'identity card', 'id card', 'residence permit',
+    'surname', 'forenames', 'given name', 'given names', 'date of birth', 'date of issue',
+    'valid thru', 'valid until', 'expires end', 'document no', 'personal no', 'record no',
+    'member id', 'health insurance',
+    # Portuguese (matched both with diacritics and with eng-only Tesseract stripping them)
+    'passaporte', 'cartão de cidadão', 'bilhete de identidade', 'carta de condução',
+    'título de residência', 'apelidos', 'nome próprio', 'nomes próprios', 'data de nascimento',
+    'válido até', 'número de identificação', 'contribuinte', 'niss',
+    'carteira de identidade', 'carteira nacional',
     # Ukrainian (Cyrillic and Latin/bilingual fields printed on UA IDs, passports and licences)
-    r'паспорт|посвідчення|водія|посвідка|прізвище|ім[’\']я|по\s+батькові|дата\s+народження|'
-    r'громадянство|дійсний\s+до|орган\s+видачі|унікальний\s+номер|ідентифікаційний|зразок|україна|'
-    r'ukraine|ukraina|pasport|posvidchennya|prizvyshche|gromadyanstvo|diysnyy\s+do|record\s+no|date\s+of\s+issue|'
+    'паспорт', 'посвідчення', 'посвідка', 'прізвище', 'по батькові',
+    'дата народження', 'громадянство', 'дійсний до', 'орган видачі',
+    'унікальний номер', 'ідентифікаційний',
+    'pasport', 'posvidchennya', 'prizvyshche', 'gromadyanstvo', 'diysnyy do',
     # German, French, Polish, Spanish, Italian, Dutch
-    r'passeport|reisepass|paszport|pasaporte|passaporto|identite|identita|identitat|identitatskarte|'
-    r'identiteitskaart|personalausweis|ausweis|dowod|osobisty|documento\s+nacional|fuhrerschein|'
-    r'permis|conduire|rijbewijs|vorname|vornamen|nachname|prenoms|nazwisko|imiona|apellidos|cognome|'
-    r'geburtsdatum|naissance|urodzenia|nascita|geboortedatum|fecha\s+nac|nationalite|'
-    r'staatsangehorigkeit|obywatelstwo|cittadinanza|nacionalidad|nationaliteit|gultig|scadenza|'
-    r'waznosci|validez|geldig|muster|wzor|fac-simile|republic|republique|bundesrepublik|'
-    r'rzeczpospolita|repubblica|koninkrijk|reino\s+de'
-    r')(?!\w)', re.I)
+    'passeport', 'reisepass', 'paszport', 'pasaporte', 'passaporto',
+    'identitätskarte', 'identiteitskaart', 'personalausweis', 'ausweis',
+    'dowód osobisty', 'documento nacional', 'führerschein', 'permis de conduire', 'rijbewijs',
+    'vorname', 'vornamen', 'nachname', 'prénoms', 'nazwisko', 'imiona', 'apellidos', 'cognome',
+    'geburtsdatum', 'date de naissance', 'data urodzenia', 'data di nascita',
+    'geboortedatum', 'fecha nac', 'staatsangehörigkeit', 'obywatelstwo', 'cittadinanza',
+    'nationalité', 'nacionalidad', 'nationaliteit', 'gültig bis', 'ważności', 'scadenza',
+)
+
+# General country, state or generic words that also appear on signs, monuments or T-shirts:
+# count only together with a second OCR sign (a structured digit group).
+ID_GENERAL_TERMS = (
+    'ukraine', 'ukraina', 'україна', 'united kingdom', 'european union',
+    'republic', 'république', 'bundesrepublik', 'rzeczpospolita', 'repubblica',
+    'koninkrijk', 'reino de', 'república portuguesa', 'república federativa',
+    'identity', 'identidade', 'identité', 'identità', 'identität',
+    'driving', 'driver', 'licence', 'license', 'dob', 'nationality', 'nacionalidade',
+    'expiry', 'expiration', 'validade', 'validez', 'validité', 'gültig', 'geldig',
+    'cardholder', 'specimen', 'muster', 'wzór', 'зразок', 'fac-simile',
+    'dowód', 'osobisty', 'permis', 'conduire', 'naissance', 'urodzenia', 'nascita',
+    "ім'я", 'водія', 'apelido',
+)
+
+_ID_SPECIFIC_RE = _compile_terms(ID_SPECIFIC_TERMS)
+_ID_GENERAL_RE = _compile_terms(ID_GENERAL_TERMS)
 
 _DIGIT_GROUPS_RE = re.compile(
     r'(?:'
@@ -79,12 +111,18 @@ _DIGIT_GROUPS_RE = re.compile(
 
 
 def mid_ocr_signals(tokens):
-    """Language-resilient secondary OCR cues (all-word count, digit groups, multilingual ID terms)."""
+    """Language-resilient secondary OCR cues (all-word count, digit groups, specific & general ID terms)."""
     words_all = sum(1 for t in tokens if len(re.sub(r'\W', '', t)) >= 2)
-    norm = ''.join(c for c in unicodedata.normalize('NFKD', ' '.join(tokens)) if not unicodedata.combining(c)).casefold()
+    norm = _norm_text(' '.join(tokens))
     digits = len(_DIGIT_GROUPS_RE.findall(norm))
-    id_terms = len({m.group(0).casefold() for m in _ID_TERMS_RE.finditer(norm)})
-    return words_all, digits, id_terms
+    id_terms = len({m.group(0) for m in _ID_SPECIFIC_RE.finditer(norm)})
+    id_general = len({m.group(0) for m in _ID_GENERAL_RE.finditer(norm)})
+    return words_all, digits, id_terms, id_general
+
+
+def mid_ocr_features(tokens):
+    words_all, digits, id_terms, id_general = mid_ocr_signals(tokens)
+    return dict(words_all=words_all, digits=digits, id_terms=id_terms, id_general=id_general)
 
 
 def stamp(*paths):
@@ -286,6 +324,7 @@ _PAGE_START = (-.5401, *(_PAGE_WEIGHTS.get(k, 0.) for k in FIELDS))
 def mid_ocr_match(s):
     """Second OCR sign required in the middle CLIP paper band (PAPER_MID..PAPER_HOLD)."""
     return (s.get('id_terms', 0) >= 1
+            or (s.get('id_general', 0) >= 1 and s.get('digits', 0) >= 1)
             or s.get('digits', 0) >= 2
             or (s.get('digits', 0) >= 1 and s.get('words_all', 0) >= MID_OCR_DIGIT_WORDS)
             or (s.get('words', 0) >= MID_OCR_WORDS and s.get('lines', 0) >= MID_OCR_LINES))

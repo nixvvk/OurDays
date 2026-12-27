@@ -11,7 +11,10 @@ sys.path.insert(0, str(ALBUM))
 sys.path.insert(0, str(ALBUM / 'hosting'))
 
 import privacy_worker
-from hosting import document_scores as ds, screening, uploads
+from hosting import document_rounds, document_scores as ds, screening, uploads
+from PIL import Image
+import sqlite3
+from types import SimpleNamespace
 
 
 def base_scores(**extra):
@@ -37,19 +40,25 @@ class DocumentB2Tests(unittest.TestCase):
 
     def test_b2_middle_band_and_screen_clock_rules(self):
         # Birthday card in middle paper band with no OCR second sign -> question, NOT held.
-        card = base_scores(paper=.78, id_card=.22, words_all=3, digits=0, id_terms=0)
+        card = base_scores(paper=.78, id_card=.22, words_all=3, digits=0, id_terms=0, id_general=0)
         self.assertEqual(ds.verdict(card, {}), 'question')
         # Same paper band with a structured digit group and >=6 OCR tokens -> held.
-        doc_digits = base_scores(paper=.62, id_card=.35, words_all=8, digits=1, id_terms=0)
+        doc_digits = base_scores(paper=.62, id_card=.35, words_all=8, digits=1, id_terms=0, id_general=0)
         self.assertEqual(ds.verdict(doc_digits, {}), 'document')
-        # Same paper band with an ID term -> held.
-        doc_id = base_scores(paper=.45, id_card=.30, words_all=4, digits=0, id_terms=1)
+        # Same paper band with a specific ID term -> held.
+        doc_id = base_scores(paper=.45, id_card=.30, words_all=4, digits=0, id_terms=1, id_general=0)
         self.assertEqual(ds.verdict(doc_id, {}), 'document')
+        # General word alone ("Ukraine", "republic", "Україна", "identity", "muster") does NOT hold.
+        sign = base_scores(paper=.60, id_card=.15, words_all=3, digits=0, id_terms=0, id_general=1)
+        self.assertEqual(ds.verdict(sign, {}), 'question')
+        # General word together with a structured digit group DOES hold.
+        id_gen_digits = base_scores(paper=.60, id_card=.15, words_all=3, digits=1, id_terms=0, id_general=1)
+        self.assertEqual(ds.verdict(id_gen_digits, {}), 'document')
         # Separate CLIP ID head holds blurred/non-OCR ID card even with low paper.
-        blur_id = base_scores(paper=.30, id_card=.84, words_all=0, digits=0, id_terms=0)
+        blur_id = base_scores(paper=.30, id_card=.84, words_all=0, digits=0, id_terms=0, id_general=0)
         self.assertEqual(ds.verdict(blur_id, {}), 'document')
         # High paper alone (>= 0.98) holds receipts without OCR.
-        receipt = base_scores(paper=.99, id_card=.12, words_all=2, digits=0, id_terms=0)
+        receipt = base_scores(paper=.99, id_card=.12, words_all=2, digits=0, id_terms=0, id_general=0)
         self.assertEqual(ds.verdict(receipt, {}), 'document')
         # Screenshot with clock + moderate CLIP screen holds; without clock requires >= 0.93.
         android = base_scores(paper=.02, screen=.56, id_card=.01, clock=1)
@@ -63,6 +72,9 @@ class DocumentB2Tests(unittest.TestCase):
         old_scr = base_scores(paper=.05, screen=.84)
         self.assertEqual(ds.verdict(old_doc, {}), 'document')
         self.assertEqual(ds.verdict(old_scr, {}), 'screenshot')
+        # A score with id_checked=1 (reader had no ID head) still keeps the legacy starter decision.
+        checked_old = base_scores(paper=.65, screen=.05, id_checked=1)
+        self.assertEqual(ds.verdict(checked_old, {}), 'document')
 
     def test_saved_household_rule_stays_compatible_with_new_features(self):
         weights = [0.] * (1 + len(ds.FIELDS))
@@ -70,27 +82,49 @@ class DocumentB2Tests(unittest.TestCase):
         rule = ds.compatible(raw, 'v1:eng:5:vision1')
         self.assertEqual(rule['count'], 25)
         # Blending works with both legacy and B2* scores carrying EXTRA_FIELDS.
-        p, c = ds.probabilities(base_scores(paper=.99, id_card=.90, words_all=12, digits=2, id_terms=1), rule)
+        p, c = ds.probabilities(base_scores(paper=.99, id_card=.90, words_all=12, digits=2, id_terms=1, id_general=1), rule)
         self.assertTrue(0. <= p <= 1. and 0. <= c <= 1.)
+
+    def test_every_id_term_matches_itself_after_normalization(self):
+        for term in ds.ID_SPECIFIC_TERMS:
+            _, _, spec, _ = ds.mid_ocr_signals(term.split())
+            self.assertGreaterEqual(spec, 1, f'Specific term failed to match itself: {term!r}')
+            _, _, spec_upper, _ = ds.mid_ocr_signals(term.upper().split())
+            self.assertGreaterEqual(spec_upper, 1, f'Uppercase specific term failed: {term!r}')
+        for term in ds.ID_GENERAL_TERMS:
+            _, _, _, gen = ds.mid_ocr_signals(term.split())
+            self.assertGreaterEqual(gen, 1, f'General term failed to match itself: {term!r}')
+            _, _, _, gen_upper = ds.mid_ocr_signals(term.upper().split())
+            self.assertGreaterEqual(gen_upper, 1, f'Uppercase general term failed: {term!r}')
+        # Explicitly verify Ukrainian words with й / ї / curly apostrophe and Portuguese/German diacritics.
+        for phrase in ('Дійсний до', 'Унікальний номер', 'Ідентифікаційний', 'Cartão de Cidadão', 'Carta de Condução', 'Führerschein'):
+            _, _, spec, _ = ds.mid_ocr_signals(phrase.split())
+            self.assertGreaterEqual(spec, 1, phrase)
+        for phrase in ('Україна', 'УКРАЇНА', 'Ім’я', "Ім'я", 'Ukraine', 'republic', 'identity', 'muster'):
+            _, _, spec, gen = ds.mid_ocr_signals(phrase.split())
+            self.assertEqual(spec, 0, phrase)
+            self.assertGreaterEqual(gen, 1, phrase)
 
     def test_portuguese_and_ukrainian_ocr_signals_work_with_eng_only_tesseract(self):
         # Portuguese with diacritics stripped (as eng-only Tesseract reads it)
-        w, d, t = ds.mid_ocr_signals(['REPUBLICA', 'PORTUGUESA', 'Cartao', 'de', 'Cidadao', '14.08.1985', 'NIF', '123456789'])
+        w, d, t, g = ds.mid_ocr_signals(['REPUBLICA', 'PORTUGUESA', 'Cartao', 'de', 'Cidadao', '14.08.1985', 'NIF', '123456789'])
         self.assertGreaterEqual(w, 6)
         self.assertGreaterEqual(d, 2)
-        self.assertGreaterEqual(t, 2)
+        self.assertGreaterEqual(t, 1)
+        self.assertGreaterEqual(g, 1)
         # Ukrainian Cyrillic (when ukr traineddata is installed)
-        w2, d2, t2 = ds.mid_ocr_signals(['УКРАЇНА', 'ПАСПОРТ', 'Прізвище', 'Дата', 'народження', '01.02.1990'])
+        w2, d2, t2, g2 = ds.mid_ocr_signals(['УКРАЇНА', 'ПАСПОРТ', 'Прізвище', 'Дата', 'народження', 'Дійсний', 'до', '01.02.1990'])
         self.assertGreaterEqual(d2, 1)
-        self.assertGreaterEqual(t2, 3)
+        self.assertGreaterEqual(t2, 4)
+        self.assertGreaterEqual(g2, 1)
         # Ukrainian bilingual Latin/digits (when only eng traineddata is installed)
-        w3, d3, t3 = ds.mid_ocr_signals(['UKRAINE', 'PASSPORT', '1990-02-01', 'Record', 'No', '19900201-00012'])
+        w3, d3, t3, g3 = ds.mid_ocr_signals(['UKRAINE', 'PASSPORT', '1990-02-01', 'Record', 'No', '19900201-00012'])
         self.assertGreaterEqual(d3, 2)
         self.assertGreaterEqual(t3, 2)
-        # Ordinary birthday card text must trigger 0 digits and 0 id_terms
-        w4, d4, t4 = ds.mid_ocr_signals(['Happy', 'Birthday', 'Lia', 'Wishing', 'you', 'joy'])
-        self.assertEqual(d4, 0)
-        self.assertEqual(t4, 0)
+        self.assertGreaterEqual(g3, 1)
+        # Ordinary birthday card text must trigger 0 digits, 0 id_terms, 0 id_general
+        w4, d4, t4, g4 = ds.mid_ocr_signals(['Happy', 'Birthday', 'Lia', 'Wishing', 'you', 'joy'])
+        self.assertEqual((d4, t4, g4), (0, 0, 0))
 
     def test_screening_decode_optional_id_card(self):
         req = secrets.token_bytes(16)
@@ -111,15 +145,113 @@ class DocumentB2Tests(unittest.TestCase):
     def test_cache_accepts_extra_document_fields(self):
         with tempfile.TemporaryDirectory() as td:
             db = Path(td) / 'album.sqlite3'
-            import sqlite3
             with sqlite3.connect(db) as con:
                 con.execute('CREATE TABLE admin_purged(photo TEXT PRIMARY KEY)')
             cache = ds.Cache(db)
-            sample = base_scores(paper=.72, id_card=.88, words_all=14, digits=2, id_terms=1)
+            sample = base_scores(paper=.72, id_card=.88, id_checked=1, words_all=14, digits=2, id_terms=1, id_general=1)
             cache.write('upload-1', 'documents', 'v1:eng:5:vision1', 'fp1', sample)
             loaded = cache.read('upload-1', 'documents', 'v1:eng:5:vision1', 'fp1')
             self.assertEqual(loaded['id_card'], .88)
-            self.assertEqual(loaded['digits'], 2)
+            self.assertEqual(loaded['id_checked'], 1)
+            self.assertEqual(loaded['id_general'], 1)
+
+    def test_document_rounds_never_rereads_endlessly_when_reader_omits_id_card(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            db_path = root / 'album.sqlite3'
+            img = root / 'u1.jpg'
+            Image.new('RGB', (60, 40), (180, 180, 180)).save(img, 'JPEG')
+            with sqlite3.connect(db_path) as con:
+                con.execute('CREATE TABLE admin_purged(photo TEXT PRIMARY KEY)')
+                con.execute('CREATE TABLE photo_hold(photo TEXT, reason TEXT, released TEXT)')
+                con.execute('CREATE TABLE upload_files(id TEXT PRIMARY KEY, batch TEXT, status TEXT, payload TEXT)')
+                con.execute("INSERT INTO upload_files VALUES('u1', 'b1', 'document', '{\"privacy\":\"clear\"}')")
+            # 1) Slim PrivacyGate without id_card.f32 (--manual-readers / old table): has_id_head is False.
+            slim_root = root / 'slim'
+            (slim_root / 'clip').mkdir(parents=True)
+            (slim_root / 'clip/prompts.f32').write_bytes(b'x')
+            slim_gate = uploads.PrivacyGate(slim_root)
+            self.assertFalse(screening.has_id_head(slim_gate))
+            # 2) Reader claiming supports_id + id_head=True that NEVER returns id_card (e.g. corrupt table):
+            #    must be queried at most once per photo and reader, even across restarts.
+            class NoIdReader:
+                supports_id = True
+                id_head = True
+                def __init__(self):
+                    self.calls = 0
+                def exchange(self, path, *, include_id=False):
+                    self.calls += 1
+                    assert include_id
+                    return ({**dict.fromkeys(screening.FIELDS, 0.0), 'paper': 0.65}, None)
+
+            reader = NoIdReader()
+            fake_uploads = SimpleNamespace(
+                document_reader=False, screening=reader, languages='eng', reader_version='5',
+                media=lambda ident, size: img, upload_media=lambda ident, size, **kw: img,
+                scoring_original=lambda ident: None,
+            )
+            fake_store = SimpleNamespace(db=db_path, uploads=fake_uploads)
+            fake_admin = SimpleNamespace(
+                store=fake_store, live_stills=set(),
+                hidden_ids=lambda: None, review_index=lambda events=None: {},
+            )
+            worker = document_rounds.Documents(fake_admin)
+            mark = ds.stamp(img, None)
+            # Pre-seed a legacy cached score without id_card.
+            worker.cache.write('upload-u1', 'documents', worker.model, mark, base_scores(paper=.65))
+            with sqlite3.connect(db_path) as con:
+                # Round 1: asks once because reader claims has_id_head and photo lacks id_card/id_checked.
+                self.assertEqual(worker.request(con).photos, ('upload-u1',))
+                worker.score('upload-u1', None)
+                self.assertEqual(reader.calls, 1)
+                cached = worker.cache.read('upload-u1', 'documents', worker.model, mark)
+                self.assertNotIn('id_card', cached)
+                self.assertEqual(cached['id_checked'], 1)
+                # Round 2: sampling job returns 1 photo, but score() does NOT re-read it.
+                worker.score('upload-u1', None)
+                self.assertEqual(reader.calls, 1)
+                # Round 3 (fresh worker instance, simulating restart): still never re-reads it!
+                worker2 = document_rounds.Documents(fake_admin)
+                self.assertFalse(worker2._needs_id_refresh('upload-u1', cached, worker2.model))
+                worker2.score('upload-u1', None)
+                self.assertEqual(reader.calls, 1)
+
+    def test_document_rounds_protocol_dispatch_does_not_hide_type_errors(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            db_path = root / 'album.sqlite3'
+            img = root / 'u2.jpg'
+            Image.new('RGB', (60, 40), (180, 180, 180)).save(img, 'JPEG')
+            with sqlite3.connect(db_path) as con:
+                con.execute('CREATE TABLE admin_purged(photo TEXT PRIMARY KEY)')
+
+            class BuggyIdReader:
+                supports_id = True
+                def exchange(self, path, *, include_id=False):
+                    raise TypeError('real internal bug')
+
+            class LegacyReader:
+                def __init__(self):
+                    self.seen = []
+                def exchange(self, path):
+                    self.seen.append(path)
+                    return {**dict.fromkeys(screening.FIELDS, 0.0), 'paper': 0.30}
+
+            fake_uploads = SimpleNamespace(
+                document_reader=False, screening=BuggyIdReader(), languages='eng', reader_version='5',
+                scoring_original=lambda ident: None,
+            )
+            fake_admin = SimpleNamespace(store=SimpleNamespace(db=db_path, uploads=fake_uploads))
+            worker = document_rounds.Documents(fake_admin)
+            with self.assertRaisesRegex(TypeError, 'real internal bug'):
+                worker.extract(img, None)
+            # Legacy reader without supports_id is called without include_id.
+            legacy = LegacyReader()
+            fake_uploads.screening = legacy
+            extracted = worker.extract(img, None)
+            self.assertEqual(len(legacy.seen), 1)
+            self.assertEqual(extracted['paper'], 0.30)
+            self.assertNotIn('id_card', extracted)
 
 
 if __name__ == '__main__':

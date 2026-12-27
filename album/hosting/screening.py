@@ -109,6 +109,22 @@ def classify(scores, thresholds=None):
     return 'hold' if any(scores[k] >= levels[k] for k in (*ZONES, 'context')) else 'clear'
 
 
+def has_id_head(gate):
+    """True when the screening gate has the ID head or has not yet ruled it out."""
+    if gate is None:
+        return False
+    known = getattr(gate, 'id_head', None)
+    if known is not None:
+        return bool(known)
+    root = getattr(gate, 'root', None)
+    if root is None:
+        return False
+    clip = root / 'clip'
+    id_file = clip / 'id_card.f32'
+    return (not id_file.is_symlink() and id_file.is_file()) or (
+        not (clip / 'prompts.f32').exists() and (clip / 'text_model.onnx').is_file())
+
+
 class Admission(tuple):
     """Only the pair is a verdict. The numeric evidence is for the private cache."""
     def __new__(cls, privacy, document, scores, id_card=None):
