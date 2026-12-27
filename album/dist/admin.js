@@ -1927,6 +1927,7 @@ function renderHeld(){
   guide.innerHTML=guide.hidden?'':heldKind==='document'?
    'Decide which withheld items belong in the album. <a href="?sort=sensitive#admin-held">Next · Private review</a>':
    'A flag is a suggestion. An incomplete scan means the album could not check that photo. <a href="#admin-review">Check photo privacy</a>';
+  if(held.arriving){guide.hidden=false;guide.innerHTML+=' An import is still running. Its photos are not in this list yet.'}
  }
  $('#held-tabs').hidden=!c.unsure;
  $('#held-tabs').innerHTML=Object.entries(categories).map(([id,label])=>
@@ -2136,7 +2137,7 @@ async function loadHeld(){
 async function heldRun(fn){
  const panel=$('#admin-held');if(panel.inert)return;
  panel.inert=true;panel.setAttribute('aria-busy','true');
- try{await fn()}catch(err){toast(err.message)}finally{panel.inert=false;panel.removeAttribute('aria-busy')}
+ try{await fn()}catch(err){toast(await heldRefused(err))}finally{panel.inert=false;panel.removeAttribute('aria-busy')}
 }
 async function heldPage(offset,limit,category=heldKind){
  if(heldSelected.size&&!await askAdmin('held','Clear your selection?','Clear selection',

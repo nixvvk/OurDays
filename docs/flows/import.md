@@ -150,7 +150,7 @@ The album decides by the status of each file at finish.
 | `error` | Counted "Failed" | Same |
 | App import without a date | Appears under Old photos after approval | Cleared folder imports wait for approval. A hold still needs review |
 
-A held photo is not shown to the family. It waits on the admin page under "Sort imports" with the people the app named. Each automatic step ("copy set aside", "frame added behind") shows there as the last step and a parent can undo it.
+A held photo is not shown to the family. It waits on the admin page under "Sort imports" with the people the app named. Each automatic step ("copy set aside", "frame added behind") shows there as the last step and a parent can undo it. Photos of an import that is still at work are not in this list yet: the album lists them once their batch is finished, or after a day if the app never came back.
 
 The four counts in the answer always add up to the number of photos the app named. A photo the app named but never sent counts as failed.
 

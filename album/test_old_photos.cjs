@@ -16,3 +16,25 @@ for(const lang of ['en','uk'])test(lang+' a print that kept the day of its secon
  assert.match(asked[0],lang==='uk'?/Рік невідомий/:/Year unknown/);
  await ctx.addOldPhotos([guessed,{...dated,private:true}],true);assert.equal(calls.length,1);
 });
+for(const lang of ['en','uk'])test(lang+' a list that is out of date is shown anew and the ticks stay',async()=>{
+ const page=fs.readFileSync(`dist/admin${lang==='uk'?'.uk':''}.js`,'utf8'),said=[];let loads=0;
+ const a=page.indexOf('async function heldRun('),panel={inert:false,setAttribute(){},removeAttribute(){}};
+ const ctx={$:()=>panel,toast:text=>said.push(text),load:async()=>{loads++},heldSelected:new Set(['p'])};
+ const more=fs.readFileSync(`dist/admin-held-dates${lang==='uk'?'.uk':''}.js`,'utf8');
+ vm.runInNewContext(page.slice(a,page.indexOf('\n}\n',a)+3)+more.slice(more.indexOf('async function heldRefused(')),ctx);
+ const fail=status=>()=>{throw Object.assign(Error('told by the album'),{status})};
+ await ctx.heldRun(fail(409));assert.equal(loads,1);assert.match(said[0],lang==='uk'?/Вибране збережено/:/selection is kept/);
+ await ctx.heldRun(fail(400));assert.equal(loads,1);assert.equal(said[1],'told by the album');
+ ctx.load=async()=>{throw Error('offline')};await ctx.heldRun(fail(409));assert.equal(said[2],'told by the album');
+ assert.deepEqual([[...ctx.heldSelected],panel.inert],[['p'],false]);
+});
+test('a suggested name that the album has taken back leaves the card, the choice of a person stays',()=>{
+ const code=fs.readFileSync('dist/admin-held-names.js','utf8'),labels=new Map([['anna','Anna'],['ben','Ben'],['eva','Eva']]);
+ const card=(id,sure)=>({id,names:{confirmed:[],sure,maybe:[],others:0}});
+ const ctx={held:{unsure:[card('a',['anna']),card('b',['anna']),card('c',['anna'])]},heldPeople:new Map(),heldEligible:()=>true,document:{querySelectorAll:()=>[]}};
+ vm.runInNewContext(code+';this.names=HeldNames',ctx);ctx.names.fill(labels);
+ ctx.heldPeople.get('b').add('ben');
+ ctx.held={unsure:[card('a',['eva']),card('b',['eva']),card('c',['anna'])]};ctx.names.fill(labels);
+ assert.deepEqual(['a','b','c'].map(id=>[...ctx.heldPeople.get(id)]),[['eva'],['ben'],['anna']]);
+ assert.deepEqual(JSON.parse(JSON.stringify(['a','b','c'].map(id=>ctx.names.sent(id)))),[{suggested:['eva']},{},{suggested:['anna']}]);
+});

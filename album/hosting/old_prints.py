@@ -88,7 +88,10 @@ def available(admin, db, ids, *, documents=False, chosen=False):
             continue
         sample = data.get('fingerprint') or {}
         visual = appearance(sample.get('rgb')) if 'lat' not in data and 'lon' not in data else ''
-        proof = hmac.new(admin.recheck_key, json.dumps([documents,ident,batch,raw,stamp,preview]).encode(), hashlib.sha256).hexdigest()
+        # What the administrator has seen and decided about. Other notes of the album in `raw` change by themselves, and the
+        # conditions above are asked again before anything is added.
+        seen = [data.get(key) for key in ('date', 'guess', 'document', 'privacy')]
+        proof = hmac.new(admin.recheck_key, json.dumps([documents,ident,batch,seen,stamp,preview]).encode(), hashlib.sha256).hexdigest()
         result[ident] = (stamp, visual, proof)
     return result
 

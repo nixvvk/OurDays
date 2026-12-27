@@ -780,6 +780,11 @@ def regroup_fields(event,title,place,kind):
   event.pop('titleUk',None);event.pop('placeSource',None)
  return origin=='auto'
 
+# An import that is still at work: its files are being checked, or its app has not finished the batch. The album has not
+# chosen yet which of these photos need a person. A batch that an app left open for a day counts as given up.
+ARRIVING="""SELECT b.id FROM upload_batches b WHERE b.published=0 AND (json_type(b.payload,'$.import')='object' AND b.created>?
+ OR EXISTS(SELECT 1 FROM upload_files q WHERE q.batch=b.id AND q.status IN ('queued','processing')))"""
+def day_ago():return (dt.datetime.now(dt.timezone.utc)-dt.timedelta(days=1)).isoformat()
 class TripDoubt(ValueError):
  """Photos were refused for a trip. `photos` is {photo id: 'home' | 'nobody'}; the caller may confirm them with onTrip."""
  message='Some photos do not look like part of this trip: they were taken at home or show nobody who travelled. Add them to another event, or confirm that they were taken on the trip'
@@ -2321,18 +2326,22 @@ class UploadStore:
    if same_day and closest is not None and closest<35:candidates.append(e)
   return candidates,nearest
  # --- uploads held back at upload time: the administrator's inbox ---------------------------------------------
+ def arriving(self):
+  """Whether held photos of an import that is still at work are left out of `held`."""
+  with closing(self.connect()) as con:
+   return bool(con.execute(f"SELECT 1 FROM upload_files WHERE status IN ('similar','document') AND batch IN ({ARRIVING}) LIMIT 1",(day_ago(),)).fetchone())
  def held(self,album):
   """Uploads that were held back when they were checked and that nobody has decided since, sorted by what the album
   already holds. `album`: {photo id: (event, photo, hidden)} for the photos of events that are in the album.
   'copy': the same picture is in the album, shown or hidden. 'frame': another frame of a moment the album shows, taken
   within a minute of that photo. 'unsure': everything else. Only the look-alikes found when the file was checked are
-  compared, so this is quick. Returns [{'id','batch','status','date','group','twin','score'}], oldest first."""
+  compared, so this is quick. Photos of an import that is still at work are left out. Returns [{'id','batch','status','date','group','twin','score'}], oldest first."""
   if self.screening:
    with closing(self.connect()) as con:
-    rows=con.execute("""SELECT id,batch,status,json_extract(payload,'$.date'),json_extract(payload,'$.privacy'),json_extract(payload,'$.petFound'),
+    rows=con.execute(f"""SELECT id,batch,status,json_extract(payload,'$.date'),json_extract(payload,'$.privacy'),json_extract(payload,'$.petFound'),
      CASE WHEN json_type(payload,'$.awaitPeople')='true' THEN (SELECT json_extract(b.payload,'$.import.minimumMembers') FROM upload_batches b WHERE b.id=batch) END,
      json_extract(payload,'$.guess')
-     FROM upload_files WHERE status IN ('similar','document') ORDER BY rowid""")
+     FROM upload_files WHERE status IN ('similar','document') AND batch NOT IN ({ARRIVING}) ORDER BY rowid""",(day_ago(),))
     return [dict(id=i,batch=b,status=status,date=date or '',group='unsure',twin='',score=None,
                  private=verdict!='clear',unavailable=verdict not in ('hold','clear'),petFound=bool(pet),needPeople=need or 0,
                  **({'guess':guess} if guess and not date else {})) for i,b,status,date,verdict,pet,need,guess in rows]
@@ -2346,7 +2355,7 @@ class UploadStore:
      r=con.execute("SELECT json_extract(payload,'$.fingerprint') FROM upload_files WHERE id=? AND status='published'",(key[7:],)).fetchone() if key.startswith('upload-') else con.execute('SELECT payload FROM photo_fingerprints WHERE id=?',(key,)).fetchone()
      prints[key]=json.loads(r[0]) if r and r[0] else None
     return prints[key]
-   rows=con.execute("SELECT id,batch,status,json_extract(payload,'$.fingerprint'),json_extract(payload,'$.similar'),json_extract(payload,'$.date'),json_extract(payload,'$.petFound'),json_extract(payload,'$.awaitPeople'),json_extract(payload,'$.guess') FROM upload_files WHERE status IN ('similar','document') ORDER BY rowid").fetchall()
+   rows=con.execute("SELECT id,batch,status,json_extract(payload,'$.fingerprint'),json_extract(payload,'$.similar'),json_extract(payload,'$.date'),json_extract(payload,'$.petFound'),json_extract(payload,'$.awaitPeople'),json_extract(payload,'$.guess') FROM upload_files WHERE status IN ('similar','document') AND batch NOT IN ("+ARRIVING+") ORDER BY rowid",(day_ago(),)).fetchall()
    for ident,batch,status,fp,similar,date,pet,awaiting,guess in rows:
     if pet or awaiting or (guess and not date):
      out.append(dict(id=ident,batch=batch,status=status,date=date or '',group='unsure',twin='',score=None,petFound=bool(pet),**({'guess':guess} if guess and not date else {})))

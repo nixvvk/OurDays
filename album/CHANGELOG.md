@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-28 — A running import no longer blocks Sort imports
+
+- Photos of an import that is still at work are not in Sort imports yet. Before, the list offered them too early, and adding one was refused with "Wait until all files have been checked". A note says that an import is running. If an app never comes back, its photos appear after a day.
+- A group goes to Old photos even if the album has written a note of its own about one of the photos. The album still checks the picture itself, its date, privacy, documents and holds before it adds anything.
+- If the list is out of date, the page refreshes it by itself and keeps the ticks, names and typed dates.
+- A suggested name that the album has taken back leaves the card, and the photo can be added.
+
 ## 2026-12-27 — Videos of several imports go into the album one after the other
 
 - **Why.** On a test album with a real library the album was sure of videos from eleven imports. The first one went in. The others stopped until something else changed in the album.

@@ -10,6 +10,13 @@ const HeldNames=(()=>{
   /* Before the list is drawn. A photo that has been touched, even one left without names, is not filled in again. */
   fill(labels){
    for(const p of held.unsure){
+    // A suggestion that the album has taken back leaves the card. If nobody had changed the card, it is filled in anew.
+    const mine=own.get(p.id),who=heldPeople.get(p.id),old=mine&&who?[...mine].filter(id=>!p.names?.sure?.includes(id)):[];
+    if(old.length){
+     const untouched=[...who].every(id=>mine.has(id)||p.suggested?.includes(id));
+     for(const id of old){mine.delete(id);who.delete(id)}
+     if(untouched){heldPeople.delete(p.id);own.delete(p.id)}
+    }
     const names=offered(p).filter(id=>labels.has(id));
     if(!names.length||heldPeople.has(p.id))continue;
     // The names on the card replace the ones that came with the photo, so those have to be there too.

@@ -3177,7 +3177,7 @@ class Admin:
   # The importer may add people while an administrator has the page open.
   # Use the same snapshot as the suggestions without sending private profile fields.
   choices=[{'id':m['id'],'name':m['name']} for m in members]
-  return {'available':True,'members':choices,'sourceLanguage':settings['site']['sourceLanguage'],'exact':exact,'counts':counts,'frames':[i['id'] for i in items if i['group']=='frame'][:500],'total':len(items),'offset':offset,'page':limit,'category':category,'totals':totals,**({'recheck':checks,'resumeParts':parts} if checks is not None else {}),'compared':compared,'filtered':len(unsure),'ticket':self.held_ticket(waiting),'unsure':cards,'last':last}
+  return {'available':True,'members':choices,'sourceLanguage':settings['site']['sourceLanguage'],'exact':exact,'counts':counts,'frames':[i['id'] for i in items if i['group']=='frame'][:500],'total':len(items),**({'arriving':True} if self.store.uploads.arriving() else {}),'offset':offset,'page':limit,'category':category,'totals':totals,**({'recheck':checks,'resumeParts':parts} if checks is not None else {}),'compared':compared,'filtered':len(unsure),'ticket':self.held_ticket(waiting),'unsure':cards,'last':last}
  def held_decide(self,action,photos=None,ticket=None):
   """One step on the held list. 'dismiss-copies': set aside every held upload whose picture is already in the album.
   'add-frames': add every held frame of a moment the album shows behind the photo it repeats, as a stack.

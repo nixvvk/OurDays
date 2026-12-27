@@ -123,3 +123,9 @@ async function addHeldSelection(){
 function heldAddResult(r,text){
  return r.stayed?text+'\n'+'Some suggested names changed. Still waiting'+' · '+r.stayed:text;
 }
+/* What to say after a refused step. If this page is out of date, it first shows the present list. Ticks, names and typed dates stay. */
+async function heldRefused(err){
+ if(err.status!==409&&err.status!==404)return err.message;
+ try{await load()}catch{return err.message}
+ return 'The list had changed and is refreshed now. Your selection is kept. Check it and try again.';
+}

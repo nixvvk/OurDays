@@ -1927,6 +1927,7 @@ function renderHeld(){
   guide.innerHTML=guide.hidden?'':heldKind==='document'?
    'Вирішіть, які відкладені знімки додати до альбому. <a href="?sort=sensitive#admin-held">Далі · Приватна перевірка</a>':
    'Позначка є підказкою. Незавершена перевірка означає, що альбом не зміг перевірити цей знімок. <a href="#admin-review">Перевірити приватність фото</a>';
+  if(held.arriving){guide.hidden=false;guide.innerHTML+=' Імпорт ще триває. Його фото поки немає в цьому списку.'}
  }
  $('#held-tabs').hidden=!c.unsure;
  $('#held-tabs').innerHTML=Object.entries(categories).map(([id,label])=>
@@ -2136,7 +2137,7 @@ async function loadHeld(){
 async function heldRun(fn){
  const panel=$('#admin-held');if(panel.inert)return;
  panel.inert=true;panel.setAttribute('aria-busy','true');
- try{await fn()}catch(err){toast(err.message)}finally{panel.inert=false;panel.removeAttribute('aria-busy')}
+ try{await fn()}catch(err){toast(await heldRefused(err))}finally{panel.inert=false;panel.removeAttribute('aria-busy')}
 }
 async function heldPage(offset,limit,category=heldKind){
  if(heldSelected.size&&!await askAdmin('held','Зняти вибір?','Зняти вибір',

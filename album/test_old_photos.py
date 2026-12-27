@@ -197,6 +197,41 @@ class OldPhotosTests(AdminBase):
   self.assertEqual(self.request(path+'/undo',dict(batch=data['batch']))[0],200)
   self.assertEqual((cards()[ids[1]]['date'][:10],cards()[ids[0]]['guess'][:10]),('2019-12-21','2025-08-26'))
 
+ def test_a_group_goes_in_although_the_album_wrote_a_note_about_one_of_the_photos(self):
+  ids,_,_=self.archive_prints()
+  self.login()
+  path='/api/admin/held'
+  page={p['id']:p for p in self.request(path+'?category=all')[1]['unsure']}
+  rows=[dict(photo=i,members=[],printProof=page[i]['archiveProof'],differentPhoto=True) for i in ids[:3]]
+  with opened(self.server.admin.store.db) as db,db:
+   db.execute("UPDATE upload_files SET payload=json_set(payload,'$.note','later') WHERE id=?",(ids[1],))
+  code,data=self.request(path+'/add-many',dict(photos=rows,oldPhotos=True))
+  self.assertEqual((code,data.get('added')),(200,3),data)
+
+ def test_photos_of_a_running_import_are_not_in_the_list_yet(self):
+  ids,_,_=self.archive_prints()
+  store=self.server.uploads
+  self.login()
+  def page():return self.request('/api/admin/held?category=all')[1]
+  def waiting():return {p['id'] for p in page()['unsure']}
+  def change(sql,*values):
+   with store.connect() as con:con.execute(sql,values)
+  self.assertEqual((waiting(),page().get('arriving')),(set(ids),None))
+  batch=self.state_batch(ids[0])
+  # The app has not finished this import: nobody has decided yet which photos need a person.
+  change('UPDATE upload_batches SET published=0 WHERE id=?',batch)
+  self.assertEqual((waiting(),page().get('arriving')),(set(),True))
+  # An app that never came back: after a day its photos wait for an administrator.
+  change("UPDATE upload_batches SET created='2020-01-01T00:00:00+00:00' WHERE id=?",batch)
+  self.assertEqual((waiting(),page().get('arriving')),(set(ids),None))
+  # A file that is still being checked holds the others of its batch, and only those.
+  change("UPDATE upload_files SET status='processing' WHERE id=?",ids[3])
+  self.assertEqual(waiting(),set())
+  change("UPDATE upload_files SET status='similar' WHERE id=?",ids[3])
+  self.assertEqual(waiting(),set(ids))
+ def state_batch(self,ident):
+  with self.server.uploads.connect() as con:return con.execute('SELECT batch FROM upload_files WHERE id=?',(ident,)).fetchone()[0]
+
  def test_document_prints_recheck_a_changed_document_and_keep_independent_holds(self):
   ids=self.document_prints()
   self.login()
