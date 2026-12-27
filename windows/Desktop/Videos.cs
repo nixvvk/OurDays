@@ -138,7 +138,13 @@ public partial class MainWindow
                 "Початкова дата нижче діє й для відео. Вони надсилаються без імен; позначки людей — лише для фото."))
             + " " + Strings.T("The album checks videos privately. Review the date range before sharing.",
                 "Альбом перевірить відео приватно. Перегляньте період перед надсиланням.")
-            + "\n" + (selection!.Minimum > 1
+            + "\n" + (videoOffer?.Limits is { KeepOut: true }
+                ? selection!.Minimum > 1
+                ? Strings.T("The album can add a video by itself when it is sure of two people of your family in it. The others wait until an administrator names two people in them, in Recognition → People under “Faces in videos”, or adds them by hand in “Videos to check”: choose “Show them”.",
+                    "Альбом може сам додати відео, коли впевнено впізнає на ньому двох людей із вашої родини. Решта чекатиме, доки адміністратор не назве на них двох людей: «Розпізнавання» → «Люди», розділ «Обличчя у відео», або не додасть їх вручну в розділі «Відео для перевірки»: натисніть «Показати їх».")
+                : Strings.T("The album can add a video by itself when it is sure of somebody of your family in it. The others wait in the album under “Videos to check”. An administrator adds them there.",
+                    "Альбом може сам додати відео, коли впевнено впізнає на ньому когось із вашої родини. Решта чекатиме в альбомі в розділі «Відео для перевірки». Їх додає там адміністратор.")
+                : selection!.Minimum > 1
                 ? Strings.T("These videos wait in the album until an administrator names two people in them, in Recognition → People under “Faces in videos”. An administrator can also add them by hand in “Videos to check”: choose “Show them”.",
                     "Ці відео чекатимуть в альбомі, доки адміністратор не назве на них двох людей: «Розпізнавання» → «Люди», розділ «Обличчя у відео». Адміністратор може й додати їх вручну в розділі «Відео для перевірки»: натисніть «Показати їх».")
                 : Strings.T("Videos then wait in the album under “Videos to check”. An administrator adds them there.",

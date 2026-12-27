@@ -135,15 +135,19 @@ extension AlbumClient {
         return limits
     }
 
-    func create(_ library: String, source: String, sender: String?, minimumMembers: Int?, media: String? = nil) async throws -> String {
+    func create(_ library: String, source: String, sender: String?, minimumMembers: Int?, media: String? = nil,
+                keptOut: KeptOut? = nil) async throws -> String {
         struct Created: Decodable { let id: String }
         struct Batch: Encodable {
             let source, library: String
             let sender: String?
             let minimumMembers: Int?
             let media: String?
+            let keepOut: [String]?
+            let keepOutOthers: Bool?
         }
-        let batch = Batch(source: source, library: library, sender: sender, minimumMembers: minimumMembers, media: media)
+        let batch = Batch(source: source, library: library, sender: sender, minimumMembers: minimumMembers, media: media,
+                          keepOut: keptOut?.members, keepOutOthers: keptOut?.others == true ? true : nil)
         let body = try JSONEncoder().encode(batch)
         let id = try decode(Created.self, await request("import/batches", body: body, expected: 201)).id
         guard id.count == 32, id.allSatisfy(\.isHexDigit) else { throw TransferError.contract }

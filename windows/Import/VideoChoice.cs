@@ -29,6 +29,7 @@ public sealed record VideoChoice(Selection Review, int Long, int NoLength = 0, l
             rule.WithOthers = given.WithOthers;
             rule.KeepOut = given.KeepOut;
         }
+        review.KeptOut = KeptOut.From(photos);          // also those who are only in photos
         review.SetTimeZone(TimeZoneInfo.FindSystemTimeZoneById(photos.DefaultTimeZoneId));
         review.SetIncludeArchived(photos.IncludeArchived);
         review.SetMinimum(photos.Minimum);

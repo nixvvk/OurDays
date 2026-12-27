@@ -546,7 +546,7 @@ sealed class VideoAlbum : HttpMessageHandler
     private readonly Dictionary<string, List<string>> runs = [];
     private int results;
 
-    public bool Video = true, Background, Unnamed, HasCopy, LoseLastAnswer, HideVideoAfterRefusal, Newer, OldFormats;
+    public bool Video = true, Background, Unnamed, HasCopy, LoseLastAnswer, HideVideoAfterRefusal, Newer, OldFormats, KeepOut;
     public string? Unavailable;
     public long Generation = 1;
     public int LoseAnswerOf, CutPiece, Outage, FailChecks;
@@ -557,7 +557,7 @@ sealed class VideoAlbum : HttpMessageHandler
     public int Batches, Pieces, LargestPiece, Cancelled, Sealed, Queued;
     public long BytesTaken;
     public int Runs => runs.Count;
-    public readonly List<JsonElement> Starts = [];
+    public readonly List<JsonElement> Starts = [], Opened = [];
     public byte[][] Files => [.. transfers.Values.Where(t => t.Received).Select(t => t.Bytes.ToArray())];
 
     public void Arrived(string folder, params string[] names)
@@ -597,6 +597,7 @@ sealed class VideoAlbum : HttpMessageHandler
                 foreach (string format in new[] { "3gp", "3g2", "avi", "divx", "wmv", "asf", "mpg", "mpeg", "mts", "m2ts", "dv", "mkv", "webm" }) info["video"]!["formats"]!.AsArray().Add(format);
                 info["video"]!["fileTime"] = true;
             }
+            if (Video && KeepOut) info["video"]!["keepOut"] = true;
             if (!Video && Unavailable != null) info["videoUnavailable"] = Unavailable;
             return Reply(info);
         }
@@ -615,6 +616,8 @@ sealed class VideoAlbum : HttpMessageHandler
         if (path == "/api/import/batches")
         {
             if (json.GetProperty("media").GetString() != "video") return Reply(new { error = "Photos only", code = "kind" }, 400);
+            Opened.Add(json.Clone());
+            if (!KeepOut && (json.TryGetProperty("keepOut", out _) || json.TryGetProperty("keepOutOthers", out _))) return Reply(new { error = "Invalid batch" }, 400);
             string id = $"f{++Batches:x31}";             // no batch of a photo album beside it has such an id
             batches.Add(id);
             return Reply(new { id }, 201);

@@ -7,11 +7,29 @@ using System.Text.RegularExpressions;
 
 namespace OurDays.Import;
 
-// What the album says about videos (album/IMPORT.md, "Videos"). FileTime: it knows that field. An older album refuses it.
-public sealed record VideoLimits(int Version, long MaxBytes, int MaxBatch, int ChunkBytes, long FreeBytes, string[] Formats, bool FileTime = false);
+// What the album says about videos (album/IMPORT.md, "Videos"). FileTime and KeepOut: it knows these fields. An older album refuses them.
+public sealed record VideoLimits(int Version, long MaxBytes, int MaxBatch, int ChunkBytes, long FreeBytes, string[] Formats, bool FileTime = false, bool KeepOut = false);
 
 // Without limits the album takes no videos now. Unavailable is its own sentence about the reason, when it gave one.
 public sealed record VideoOffer(VideoLimits? Limits, string? Unavailable = null);
+
+// Whom the album must rule out before it adds a video by itself. Others: somebody it may not know.
+public sealed record KeptOut(string[] Members, bool Others)
+{
+    public string Key => string.Join(' ', Members) + (Others ? " +" : "");
+
+    // Nothing when nobody was asked, as in a folder without labels. The album then asks an administrator. Only the name of a
+    // label is known, and somebody else can have the name of a member, so a match counts as both.
+    public static KeptOut? From(Selection photos)
+    {
+        var rules = photos.Rules.Values;
+        if (!rules.Any(r => r.KeepOut || r.Include != null)) return null;
+        var members = photos.Album.Info.Members;
+        var found = rules.Where(r => r.KeepOut).Select(r => members.Where(m => m.Matches(r.Label)).ToArray())
+            .Where(m => m.Length == 0 || m.Any(one => !one.IsPet)).ToArray();
+        return new([.. found.SelectMany(m => m).Where(m => !m.IsPet).Select(m => m.Id).Distinct().Order(StringComparer.Ordinal)], found.Length > 0);
+    }
+}
 
 public enum VideoStep { Checking, Preparing, Sending, Waiting, Finishing }
 
@@ -102,6 +120,7 @@ public sealed partial class AlbumClient
         private readonly Uri url = album.Address;
         private readonly string source = review.Library.Source;
         private readonly int? minimum = album.Info.MinimumMembers ? review.BatchMinimum : null;
+        private readonly KeptOut? keptOut = limits.KeepOut ? review.KeptOut : null;
         private SavedVideos saved = store.LoadVideos(album, libraryId);
         private VideoProgress at = new(VideoStep.Checking, 0, 0);
         private byte[] buffer = [];
@@ -184,13 +203,13 @@ public sealed partial class AlbumClient
         }
 
         // A video that was on its way and is no longer chosen, or has changed since: the album can delete its part. The rule for
-        // two people belongs to the batch, so after a change of it a video starts again.
+        // two people and the people to keep out belong to the batch, so after a change of them a video starts again.
         private async Task GiveUp(Item[] items, HashSet<string> known)
         {
             foreach (var old in saved.Transfers)
             {
                 if (items.Any(i => i.Id == old.Id && i.Choice.Photo.Revision == old.Revision && i.Choice.Photo.Bytes == old.Bytes)
-                    && old.MinimumMembers == minimum && !known.Contains(old.Id)) continue;
+                    && old.MinimumMembers == minimum && old.KeptOut == keptOut?.Key && !known.Contains(old.Id)) continue;
                 if (old is { Batch: { } batch, Video: { } video, Sent: false })
                     await Ask($"api/import/batches/{batch}/videos/{video}/cancel", () => Body(new { })).ConfigureAwait(false);
                 Forget(old);
@@ -232,7 +251,7 @@ public sealed partial class AlbumClient
             {
                 Report(VideoStep.Preparing, 0, photo.Bytes);
                 var (sha, seconds) = await file.Describe().ConfigureAwait(false);
-                video = new(item.Id, photo.Revision, photo.Bytes, NewClient(), sha, seconds, MinimumMembers: minimum);
+                video = new(item.Id, photo.Revision, photo.Bytes, NewClient(), sha, seconds, MinimumMembers: minimum, KeptOut: keptOut?.Key);
                 Save(video);
             }
             for (int attempt = 0; ; attempt++)
@@ -244,6 +263,8 @@ public sealed partial class AlbumClient
                         var fields = new Dictionary<string, object?> { ["source"] = source, ["library"] = libraryId, ["media"] = "video" };
                         if (album.Info.RecordsSenders && !string.IsNullOrWhiteSpace(review.SenderId)) fields["sender"] = review.SenderId;
                         if (minimum != null) fields["minimumMembers"] = minimum;
+                        if (keptOut != null) fields["keepOut"] = keptOut.Members;
+                        if (keptOut is { Others: true }) fields["keepOutOthers"] = true;
                         var batch = await Post<Batch>("api/import/batches", fields, HttpStatusCode.Created).ConfigureAwait(false);
                         if (!Hex(batch.Id)) throw Unexpected();
                         Save(video = video with { Batch = batch.Id });
