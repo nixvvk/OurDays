@@ -151,6 +151,36 @@ def keep(db, module, admin, passed, before, after, scores=None):
                (module, key, json.dumps(pool), upper, switched, audit))
 
 
+def why(db, module, admin, audit):
+    """For the page: why automatic hiding is still on after a change, or why it went off without a click. Else None."""
+    if module != 'nudity':
+        return None
+    clicked = db.execute("""SELECT kind,at FROM admin_log WHERE action='filter-automatic' AND kind IN (?,?)
+        ORDER BY rowid DESC LIMIT 1""", (module+'-on', module+'-off')).fetchone()
+    row = db.execute("""SELECT id,version,created,candidates,reader FROM training_audit WHERE module=?
+        ORDER BY id DESC LIMIT 1""", (module,)).fetchone()
+    if not clicked or not row or not clicked[0].endswith('-on'):
+        return None
+    ident, version, created, pool, expected = row
+    if datetime.fromisoformat(clicked[1]).timestamp() < created:
+        return None  # A newer verification, which nobody has switched on yet.
+    if audit['enabled']:
+        drawn = db.execute("""SELECT 1 FROM training_question q JOIN training_round r ON r.id=q.round
+            WHERE q.kind='audit' AND r.module=? AND r.version!=? AND json_extract(q.subject,'$.audit')=? LIMIT 1""",
+                           (module, version, ident)).fetchone()
+        return 'kept' if drawn else None
+    if reader(admin, module) != expected:
+        return 'reader'
+    if audit['state'] == 'passed':
+        return 'backup'  # Only a restored backup switches it off and leaves the verification as it is.
+    if doubted(db, module, pool):
+        return 'answer'
+    if db.execute("SELECT 1 FROM training_rule WHERE module=? AND version>? AND source='restore'",
+                  (module, version)).fetchone():
+        return 'earlier'
+    return 'limits' if version != journal.rule(db, module)[0] else None
+
+
 def toggle(db, module, admin, actor, enabled):
     """The same write transaction owns the decision, the run and its receipt."""
     if module not in FILTERS or type(enabled) is not bool:

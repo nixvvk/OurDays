@@ -45,6 +45,15 @@ class KeptVerification(PrivateBase):
         with closing(self.store.connect()) as db:
             return filter_audit.status(db, 'nudity', self.server.admin)
 
+    def why(self):
+        audit = next(m['audit'] for m in self.request('/api/admin/training')[1]['modules'] if m['module'] == 'nudity')
+        return audit.get('why')
+
+    def switched(self, on=True, at='2026-01-02T00:00:00+00:00'):
+        with closing(self.store.connect()) as db, db:
+            db.execute("INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,'filter-automatic','','',?,'Sky')",
+                       (at, 'nudity-on' if on else 'nudity-off'))
+
     def pool(self):
         """The photos that may be hidden without a person now."""
         with closing(self.store.connect()) as db:
@@ -213,6 +222,47 @@ class KeptVerification(PrivateBase):
                                       dict(module='nudity', photos=[listed], revision=revision, retry='back'))
         self.assertEqual(status, 200, result)
         self.off()
+
+
+    def test_the_page_can_say_why_hiding_is_still_on(self):
+        self.passed()
+        self.switched()
+        with closing(self.store.connect()) as db, db:
+            ident, version = db.execute('SELECT id,version FROM training_audit').fetchone()
+            rid = filter_audit.page(db, ident, 'nudity', version, 'Sky', SAMPLE)
+            db.execute('UPDATE training_round SET closed=1 WHERE id=?', (rid,))
+        self.assertIsNone(self.why())
+        self.stricter()
+        self.assertEqual(self.why(), 'kept')
+
+    def test_the_page_can_say_why_hiding_went_off(self):
+        self.passed(others=[.50])
+        self.looser()
+        self.assertIsNone(self.why())  # nobody had switched it on
+        self.switched()
+        with closing(self.store.connect()) as db, db:
+            db.execute('UPDATE training_audit SET enabled=0')
+        self.assertEqual(self.why(), 'backup')
+        screening, self.store.screening = self.store.screening, None
+        self.assertEqual(self.why(), 'reader')
+        self.store.screening = screening
+        self.scores[SAMPLE[7]][BREAST] = .46
+        self.add(self.waiting(5, breast=.52))
+        self.off()
+        self.assertEqual(self.why(), 'limits')
+        with closing(self.store.connect()) as db, db:
+            db.execute("UPDATE training_rule SET source='restore' WHERE version=(SELECT max(version) FROM training_rule WHERE module='nudity') AND module='nudity'")
+        self.assertEqual(self.why(), 'earlier')
+        with closing(self.store.connect()) as db, db:
+            db.execute("INSERT INTO photo_hold(photo,reason,source,at,released) VALUES('other-0','nudity','Sky','2020','2021')")
+        self.assertEqual(self.why(), 'answer')
+        self.switched(on=False)
+        self.assertIsNone(self.why())
+
+    def test_a_newer_verification_that_nobody_switched_on_has_no_reason(self):
+        self.switched(at='1970-01-01T00:00:00+00:00')
+        self.passed(enabled=0)
+        self.assertIsNone(self.why())
 
 
 class SmallerList(unittest.TestCase):

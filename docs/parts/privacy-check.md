@@ -96,6 +96,8 @@ A verification is about one fixed list of photos that the check had found. 60 of
 | Somebody called a photo on the list safe, was not sure about it, or brought it back | The verification ends with the next change of the limits. Bringing back a photo that the filter had hidden ends it at once. |
 | An earlier rule is restored, the reader changed, or these limits have another verification | The verification ends. |
 
+The card of **Training → Private content** says in one sentence why automatic hiding is still on, or why it went off.
+
 The list never grows. A verification that was passed but not switched on stays that way. The rule is `keep()` in `album/hosting/filter_audit.py`. It applies to private content only: a changed rule for documents always needs a new verification.
 
 **Taking an answer back**

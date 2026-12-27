@@ -4520,6 +4520,15 @@ function trainingAuditLine(audit,module){
  const errPart=(audit.errors||0)===0?'no errors':`errors: ${audit.errors}`;
  return `Checked ${audit.checked||0} of ${total}, ${errPart} · upper bound ${pct(audit.bound)} (target ${pct(audit.target)}).`+exhausted;
 }
+// Why auto-hide is still on after the limits changed, or why it went off without a click (filter_audit.why).
+const AUTO_HIDE_WHY={
+ kept:'Auto-hide stays on: the filter has learned since its verification and still finds all checked photos.',
+ limits:'Auto-hide was switched off: the limits changed, and the verification no longer covers them.',
+ answer:'Auto-hide was switched off: an administrator brought one of its photos back, called it safe or was not sure.',
+ earlier:'Auto-hide was switched off: an earlier rule was restored, and it needs a verification of its own.',
+ reader:'Auto-hide is paused: the private content reader is not available or has changed.',
+ backup:'Auto-hide is off since the album was restored from a backup.'
+};
 function nuditySensitivityLine(m){
  const s=m&&m.sensitivity;
  if(!s||typeof s!=='object')return '';
@@ -4777,6 +4786,8 @@ function drawTrainingCards(){
   const canToggleAutoHide=isFilterMod&&m.audit?.state==='passed'&&typeof m.audit?.enabled==='boolean';
   const autoTag=isFilterMod?`<span class="training-mode-tag">${isFilterAutoActive(m)?'Auto-hide active':'Suggestions only'}</span>`:'';
   const autoHideReadyNote=canToggleAutoHide&&!m.audit.enabled?'<p class="muted training-audit">Verification passed — auto-hide stays off until you turn it on.</p>':'';
+  const why=AUTO_HIDE_WHY[m.audit?.why];
+  const whyNote=why?`<p class="muted training-audit" data-auto-hide-why>${esc(why)}</p>`:'';
   const readerNote=trainingReaderNote(id,m);
   const note=trainingStartingNote(m);
   const startingNote=seenNotes.has(note)?'':note;
@@ -4802,7 +4813,7 @@ function drawTrainingCards(){
    <div class="training-card-head"><h3><a href="${destinations[id]}">${esc(TRAINING_LABELS[id]||id)}</a></h3><span class="training-badge">${esc(status)}</span></div>
    ${autoTag}
    <p class="muted training-audit">${esc(trainingAuditLine(m.audit,id))}</p>
-   ${autoHideReadyNote}${readerNote}${sensNote}${missNote}${seriesFallbackNote}${faceRetryNote}
+   ${whyNote}${autoHideReadyNote}${readerNote}${sensNote}${missNote}${seriesFallbackNote}${faceRetryNote}
    <div class="training-card-actions">
     ${primary}
     ${auditBtn}${autoHideToggleBtn}${hiddenBtn}${faceBtns}
