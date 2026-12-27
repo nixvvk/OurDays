@@ -9,6 +9,7 @@ from pathlib import Path
 import random
 import threading
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -137,6 +138,27 @@ class SameRulesTests(Checking):
                 self.assertEqual(frame, photo, (reader, text, rule, strict, self.suspected))
                 seen.append(str(photo))
         self.assertEqual(len(set(seen)), 5, 'the table must reach every answer')
+
+    def test_a_frame_that_looks_like_a_screen_needs_words(self):
+        hard = [{'mrz': 1}, {'bank': 1}, {'identity': 1}, {'marker': 1}, {'id_card': .9}]
+        for found, expected in [({'words_all': 0}, False), ({'words_all': 7}, False), ({'words_all': 8}, True), ({}, True),
+                                *(({'words_all': 0, **sign}, True) for sign in hard)]:
+            def tesseract(path, languages, features=None):
+                features.update(found)
+                return {'suspected': False, 'reason': ''}
+            said = screening.admission({**CALM, 'screen': .99})
+            with patch('hosting.uploads.ocr', tesseract), patch.object(self.store, 'ocr_function', None), \
+                    patch.object(self.store, 'screening', SimpleNamespace(check=lambda path: said, failed=False)):
+                self.assertEqual(bool(video_frames.reasons(self.store, self.picture(1))), expected, found)
+
+    def test_a_private_frame_needs_no_words(self):
+        def tesseract(path, languages, features=None):
+            features.update(words_all=0)
+            return {'suspected': False, 'reason': ''}
+        said = screening.admission({**CALM, 'screen': .99, 'context': .9})
+        with patch('hosting.uploads.ocr', tesseract), patch.object(self.store, 'ocr_function', None), \
+                patch.object(self.store, 'screening', SimpleNamespace(check=lambda path: said, failed=False)):
+            self.assertEqual(video_frames.reasons(self.store, self.picture(1)), ['private'])
 
 
 class StateTests(Checking):

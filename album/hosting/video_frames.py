@@ -1,6 +1,7 @@
 """The check of the pictures of a video for private things and documents.
 
-A video is held when one of its frames would hold a photo. The frames come from the copy for watching, because that is
+A video is held when one of its frames would hold a photo. One exception: a frame that only looks like a page or a
+screen needs words on it (`readable`). The frames come from the copy for watching, because that is
 what people see. A frame that cannot be checked is never let through: the video waits, and the check goes on where it
 stopped.
 """
@@ -11,8 +12,9 @@ import tempfile
 from PIL import Image
 
 try:
-    from . import screening, video_copies
+    from . import document_scores, screening, video_copies
 except ImportError:
+    import document_scores
     import screening
     import video_copies
 
@@ -20,6 +22,7 @@ EVERY = 2                                   # seconds between two frames
 MOST = 300                                  # frames of one video
 CHANGE = .3                                 # how different two pictures are when the scene changes, 0 to 1
 SAME = .1                                   # seconds: closer than this is the same picture
+WORDS = 8                                   # on a picture that only looks like a page or a screen, before it counts as one
 
 
 class Unavailable(RuntimeError):
@@ -134,7 +137,21 @@ def reasons(uploads, path):
             document = decision
         elif decision == 'clear' and rule > 1:
             document = ''
+    if document and not (text['suspected'] or readable(features)):
+        document = ''
     return [*([document] if document else []), *(['private'] if hold else [])]
+
+
+def readable(features):
+    """Whether a picture that looks like a page or a screen can be one, by what is written on it.
+
+    A video has a hundred pictures, and one is enough to hold it. Blurred and small ones without a word look like a screen to
+    the reader of the scene, so nearly every video would wait. A document that can be read has words on it. Without the
+    number of words the picture counts, as it does for a photo."""
+    from_text = ('mrz', 'bank', 'identity', 'marker')
+    if any(features.get(name) for name in from_text) or features.get('id_card', 0) >= document_scores.ID_CARD_HOLD:
+        return True
+    return features.get('words_all', WORDS) >= WORDS
 
 
 def readers_work(uploads):

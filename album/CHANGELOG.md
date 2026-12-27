@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-27 — A video is no document because of one blurred picture
+
+- **Why.** The album looks at a picture of a video every two seconds, and one that looks like a page or a screen held the whole video. Small and blurred pictures without a single word look like a screen to the reader. So most ordinary videos waited as "document".
+- **Now** such a picture counts only with at least 8 words on it, or with a clear sign such as the lines of a passport, a bank card or an identity card. Photos keep their rule, and a private picture still holds a video by itself.
+- **Not checked.** A video that shows a real identity card.
+
 ## 2026-12-27 — The album asks once who is grown-up
 
 - After the first import, Overview asks "Who is grown-up?", and Family keeps the question. A person ticked there is compared with their photos of all years, not only with those of about the same time, on photos and in videos. Until now that needed a birthday, and a new family has entered none.
