@@ -119,7 +119,7 @@ class ExamTests(unittest.TestCase):
 
 
 class PlannedExamTests(unittest.TestCase):
-    def planned(self, suggested=(), baby=False):
+    def planned(self, suggested=(), baby=False, like=None, saved=()):
         people = [dict(id=m, kind='member') for m in 'abcd']
         if baby:
             people[0]['born'] = MAY-24    # Mia, two years old. A new baby looks like her first photos.
@@ -130,7 +130,7 @@ class PlannedExamTests(unittest.TestCase):
             if n in suggested:
                 item['suggested'] = True
             photos.append(item)
-            readings[str(n)] = [self.face(UNIT[n % 4])]
+            readings[str(n)] = [self.face((like or {}).get(n, UNIT[n % 4]))]
             if baby and m == 'a' and n % 8:
                 item.update(month=MAY-24, year=2018)
                 readings[str(n)] = [self.face(UNIT[70])]
@@ -139,7 +139,7 @@ class PlannedExamTests(unittest.TestCase):
             photos.append(dict(photo=key, year=2020, month=MAY, names=[], named=False, event='pending-2020-01-01'))
             readings[key] = [self.face(v, .2+.4*i) for i, v in enumerate(vectors)]
         rule = dict(version='test', score=.68, margin=.10, line=.40, calibrate=True)
-        return plan(dict(interface=2, rule=rule, people=people, photos=photos, saved=[], hints=[]), readings,
+        return plan(dict(interface=2, rule=rule, people=people, photos=photos, saved=list(saved), hints=[]), readings,
                     dict.fromkeys(readings, (400, 300)))
 
     @staticmethod
@@ -162,6 +162,17 @@ class PlannedExamTests(unittest.TestCase):
         self.assertEqual(rows['one']['sure'], 'a')
         self.assertEqual(rows['new']['suggestion'], dict(person='a', strength='sure'))    # a question, no name
         self.assertNotIn('sure', rows['new'])
+
+    def test_a_name_of_the_library_that_looks_like_a_mistake(self):
+        answer = dict(id='s', photo='1', x=.5, y=.5, size=.2, width=400, height=300, nobody=False, is_not=[], **{'is': None})
+        asked, no, yes = (self.planned(like={1: UNIT[0]}, saved=saved) for saved in (
+            (), [dict(answer, is_not=['b'])], [dict(answer, **{'is': 'b'})]))      # Ben by name, Anna by the face
+        self.assertEqual(asked['doubts'], [dict(photo='1', index=0, person='b', other='a')])
+        exam = lambda result: [result['people']['a']['exam'][k] for k in ('checked', 'wrong', 'passed')]
+        self.assertEqual(exam(asked), [221, 1, False])      # this one name keeps Anna from passing
+        self.assertEqual((exam(no), no['doubts']), ([220, 0, True], []))
+        self.assertEqual((exam(yes), yes['doubts']), ([221, 1, False], []))      # a mistake of the album stays one
+        self.assertEqual(self.planned()['doubts'], [])
 
     def test_a_name_from_a_suggestion_neither_teaches_nor_tests(self):
         mine = set(range(0, 400, 4))

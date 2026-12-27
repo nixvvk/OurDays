@@ -29,6 +29,17 @@ def within(n, wrong, limit):
     return n > 0 and wrong < n*limit and tail(n, wrong, limit) <= .05
 
 
+def needed(wrong, limit):
+    """The smallest number of cases that passes with so many wrong ones."""
+    low, high = wrong, 1
+    while not within(high, wrong, limit):
+        low, high = high, high*2
+    while high-low > 1:
+        middle = (low+high)//2
+        low, high = (low, middle) if within(middle, wrong, limit) else (middle, high)
+    return high
+
+
 def upper(n, wrong):
     """That upper limit itself, for the report."""
     if not n:
@@ -74,14 +85,25 @@ def sure(ranking, limits, fits):
     return member if ranking[0].score > limits.score and ranking[0].score-runner > limits.margin else 0
 
 
+def named_alone(photos, faces, labels, members):
+    """{photo: person} for clear faces that stand alone on a photo with one name of the library.
+
+    An answer of an administrator that agrees with the library changes nothing here: a name that the album would get wrong
+    must not leave the exam because somebody confirmed it."""
+    count = Counter(p for p, _ in faces)
+    return {p: m for (p, i), (m, source) in labels.items()
+            if m in members and faces[p, i]['strong'] and photos[p]['year'] > 0
+            and (source == 'single' or source == 'parent' and count[p] == 1 and photos[p].get('names') == [m]
+                 and not photos[p].get('suggested'))}
+
+
 def examine(photos, faces, labels, members, limits, born):
     """Every named single face is a question once, answered from examples of other occasions only.
 
     limits: the fixed starter rule. Never pass limits that were tuned on the same labels.
     born: {member: month of birth}, without the people whose birthday is unknown.
     Many photos of one occasion are one case, for each person whose name was given there."""
-    examples = {p: m for (p, i), (m, source) in labels.items()
-                if source == 'single' and m in members and faces[p, i]['strong'] and photos[p]['year'] > 0}
+    examples = named_alone(photos, faces, labels, members)
     codes = {m: n for n, m in enumerate(members, 1)}
     ids = {p: number('photo', p) for p in examples}
     split = evaluation.split([evaluation.Case(key, key, number('event', photos[p]['event']),

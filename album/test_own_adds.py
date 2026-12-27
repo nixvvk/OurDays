@@ -76,7 +76,7 @@ class OwnAdds(AdminBase):
         self.assertEqual(self.request('/api/admin/people/auto-name/added')[0], 401)
         self.added(second=True)
         answer = self.listed()
-        self.assertEqual((answer['total'], answer['limit']), (1, 50))
+        self.assertEqual((answer['total'], answer['limit'], answer['doubts']), (1, 50, 0))
         first = answer['photos'][0]
         self.assertEqual((first['photo'], first['names'], first['canReturn'], first['date'][:10]), (self.key, ['anna', 'ben'], True, '2018-06-01'))
         self.assertTrue(first['eventTitle'])
