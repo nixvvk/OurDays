@@ -218,6 +218,8 @@ A **video** here is one standalone video. The moving part of a Live Photo is not
 
 `POST /api/import/batches` with `"media": "video"`. Without the field, or with `"photo"`, the batch takes photos. A photo in a video batch and a video in a photo batch are refused with code `kind`, before the album takes any bytes.
 
+**People to keep out.** When `video.keepOut` is true in step 1, send with every video batch whom somebody keeps out of this import: `"keepOut": ["<member id>"]`, and `"keepOutOthers": true` beside it when one of them is not a member of the album. Send `"keepOut": []` when nobody is kept out. The app still leaves out every video in which it knows such a person. With the list the album can add a video by itself when it surely recognises somebody of the family: with an empty list at once, and otherwise only when it can rule out these people. Without the field a video waits until an administrator has answered the question in **Videos to check**. An album that does not say `video.keepOut` refuses the field.
+
 ### Start or find a transfer
 
 `POST /api/import/batches/<batch>/videos`
@@ -286,7 +288,7 @@ Finish and the background queue take the same request as for photos, and the lis
 
 **Which date a video gets.** In this order: Apple's date in the file, `taken`, the date of recording in the file, `fileTime`. The last one is a guess. In an old format (all `formats` but `mov`, `mp4` and `m4v`) the date of recording is a guess too. A guess never puts a video into an event: the video waits in **Videos to check** with the day filled in, and an administrator keeps or changes it. 1 January 2000, a day before 1990 and a day in the future count as no date in the file and in `fileTime`: that is a camera without a set clock. `taken` is used as it is.
 
-**Where a video goes.** At finish, each `ready` video goes into an event by the rules for photos ("What the album does at finish"). The answer has the same counts and `events`. A video without names (`recognize`) counts as `waiting` and stays out of sight until an administrator adds it in **Videos to check**. With `"minimumMembers": 2` it waits until two members are named in it, or until an administrator adds it by hand after **Show them**. An administrator names people in it under **Faces in videos**. A video that an administrator allows after finish goes into its event by itself, with the people that finish named. Two copies that waited together become one video.
+**Where a video goes.** At finish, each `ready` video goes into an event by the rules for photos ("What the album does at finish"). The answer has the same counts and `events`. A video without names (`recognize`) counts as `waiting` and stays out of sight until an administrator adds it in **Videos to check**, or until the album surely recognises somebody of the family and adds it by itself. With `"minimumMembers": 2` it waits until two members are named in it, or until an administrator adds it by hand after **Show them**. An administrator names people in it under **Faces in videos**. A video that an administrator allows after finish goes into its event by itself, with the people that finish named. Two copies that waited together become one video.
 
 ### The progress of a run with videos
 

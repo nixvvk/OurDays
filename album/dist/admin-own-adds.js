@@ -1,7 +1,8 @@
-/* Sort imports: photos the album added by itself, because it was sure of somebody in the family on them. The list is open to look
+/* Sort imports: photos and videos the album added by itself, because it was sure of somebody in the family on them. The list is open to look
    through, and each photo has a way back. ?own=ben#admin-held opens it for one person, ?own=-#admin-held for all. The
    overview says once whom the album has learned (the first time, nothing moves before that is read), and Automatic naming how far each person is. Loaded before admin.js, whose $,
-   api, esc, toast, heldRun, load and resultPhotoLabel it uses once the page runs. */
+   api, esc, toast, heldRun, load and resultPhotoLabel it uses once the page runs. For "Videos to check" (admin-videos.js) it says how
+   far the album is with the videos (`films`) and asks once for each import whether somebody has to stay out of them. */
 const OwnAdds=(()=>{
  'use strict';
  const url='/api/admin/people/auto-name/';
@@ -9,10 +10,10 @@ const OwnAdds=(()=>{
  const box=()=>$('#held-own');
  const link=(id,n)=>`<a href="?own=${encodeURIComponent(id)}#admin-held">${'Photos the album added because of this name'} · ${Number(n)}</a>`;
  function card(p){
-  const label=esc(resultPhotoLabel(p));
-  return `<article data-own-photo="${esc(p.photo)}"><button type="button" class="result-photo" data-open-full aria-label="${label}"><img src="${esc(p.thumb)}" data-full="${esc(p.full)}" loading="lazy" alt="${label}"></button>
+  const label=esc(resultPhotoLabel(p)),film=p.media==='video';
+  return `<article data-own-photo="${esc(p.photo)}"${film?' data-own-film':''}>${film?`<video class="result-photo" controls playsinline preload="none" poster="${esc(p.thumb)}" src="${esc(p.play)}" aria-label="${'Video'}, ${label}"></video>`:`<button type="button" class="result-photo" data-open-full aria-label="${label}"><img src="${esc(p.thumb)}" data-full="${esc(p.full)}" loading="lazy" alt="${label}"></button>`}
    <small>${label}</small>${p.eventTitle?`<small>${esc(Locale.content(p.eventTitle))}</small>`:''}<small>${p.names.map(id=>esc(Locale.member(id))).join(', ')||'No name left'}</small>
-   ${p.canReturn?'<button type="button" class="text-button" data-own-back>Back to Sort imports</button>':'<small>Somebody has worked on this photo since. It stays in the album.</small>'}</article>`;
+   ${p.canReturn?'<button type="button" class="text-button" data-own-back>Back to Sort imports</button>':film?'<small>Somebody has worked on this video since. It stays in the album.</small>':'<small>Somebody has worked on this photo since. It stays in the album.</small>'}</article>`;
  }
  function draw(){
   const b=box();
@@ -20,8 +21,8 @@ const OwnAdds=(()=>{
   if(b.hidden){b.replaceChildren();return}
   const end=list.offset+list.photos.length,who=member?` · ${esc(Locale.member(member))}`:'';
   const pager=list.total>list.limit?`<div class="result-links"><button type="button" class="text-button" data-own-page="${list.offset-list.limit}" ${list.offset?'':'disabled'}>Previous page</button><span>${list.offset+1}–${end} / ${list.total}</span><button type="button" class="text-button" data-own-page="${end}" ${end<list.total?'':'disabled'}>Next page</button></div>`:'';
-  b.innerHTML=`<div class="held-group"><p><strong>Photos the album added by itself${who} · ${list.total}</strong><small>The album was sure of somebody in the family on each of them. Other people can be on them too. If one does not belong in the album, send it back.</small></p>
-   <div class="task-links">${member?'<button type="button" class="text-button" data-own-all>Show all people</button>':''}<button type="button" class="text-button" data-own-open aria-expanded="${open}">${open?'Close the list':'Show the photos'}</button></div></div>
+  b.innerHTML=`<div class="held-group"><p><strong>Photos and videos the album added by itself${who} · ${list.total}</strong><small>The album was sure of somebody in the family on each of them. Other people can be on them too. If one does not belong in the album, send it back.</small></p>
+   <div class="task-links">${member?'<button type="button" class="text-button" data-own-all>Show all people</button>':''}<button type="button" class="text-button" data-own-open aria-expanded="${open}">${open?'Close the list':'Show them'}</button></div></div>
    ${open?(list.photos.length?`<div class="result-photos">${list.photos.map(card).join('')}</div>${pager}`:'<p class="muted">No photos in this list.</p>'):''}`;
  }
  async function read(){
@@ -39,6 +40,7 @@ const OwnAdds=(()=>{
   list=answer;draw();
  }
  /* What happened to the photo after "This isn't Ben", as sentences. */
+ const toldFilm=r=>r?.sentBack?'The video waits in “Videos to check” again.':r?.stayed?'Somebody has worked on this video, so it stays in the album.':'';
  const told=r=>(r?.sentBack?' '+'The photo waits in Sort imports again.':'')+(r?.stayed?' '+'Somebody has worked on this photo, so it stays in the album.':'');
  /* The first line after the album has passed its own test on a person. It stays until an administrator has read it. */
  const newsBox=()=>$('#own-news');
@@ -49,8 +51,8 @@ const OwnAdds=(()=>{
   const b=newsBox(),who=answer?.news||[];
   b.hidden=!who.length;b.onclick=ev=>{const button=ev.target.closest('[data-own-seen]');if(button)return seen(button)};
   b.innerHTML=!who.length?'':`<p><strong>${'The album has learned these people from the names in your photo library'} · ${who.map(id=>esc(Locale.member(id))).join(', ')}</strong></p>
-   <p>${answer.started?'A waiting photo now goes into the album by itself when the album is sure of one of these people on it, also when somebody it does not know is beside them. You can send each one back.':'After you press “Got it”, waiting photos go into the album by themselves when the album is sure of one of these people on them, also when somebody it does not know is beside them. You can send each one back. Until then nothing moves.'}</p>
-   ${answer.total?`<div class="task-links"><a href="?own=-#admin-held">${'Photos the album added by itself'} · ${Number(answer.total)}</a></div>`:''}<div class="training-card-actions"><button type="button" class="text-button" data-own-seen="${esc(who.join(' '))}">Got it</button></div>`;
+   <p>${answer.started?'A waiting photo or video now goes into the album by itself when the album is sure of one of these people on it, also when somebody it does not know is beside them. You can send each one back.':'After you press “Got it”, waiting photos and videos go into the album by themselves when the album is sure of one of these people on them, also when somebody it does not know is beside them. You can send each one back. Until then nothing moves.'}</p>
+   ${answer.total?`<div class="task-links"><a href="?own=-#admin-held">${'Photos and videos the album added by itself'} · ${Number(answer.total)}</a></div>`:''}<div class="training-card-actions"><button type="button" class="text-button" data-own-seen="${esc(who.join(' '))}">Got it</button></div>`;
  }
  async function seen(button){
   button.disabled=true;
@@ -70,8 +72,32 @@ const OwnAdds=(()=>{
    <li>${'Events with other people to compare'} · ${Number(e.others)} (${'about 600 needed'})</li>
    <li>${'Other people with at least 20 such events'} · ${Number(e.otherPeople)} (${'3 needed'})</li></ul>${born}`;
  }
+ /* Why videos wait, in the order in which a person can do something about it. The words are those of hosting/video_own.py. */
+ const waits=[['named','Has a name, and one click adds it'],['date','No date that is sure'],['seen','Waits until you press “Got it” in the overview'],['nobody','Nobody is surely recognised'],
+  ['exam','The album is still learning the person in it'],['two','Two family members are not surely recognised'],['twice','The same person seems to be in two places at once'],['birth','Somebody seems to be in it before their birth'],
+  ['back','Somebody sent it back'],['private','May be private'],['small','Too small for the private check, or it could not be checked'],['document','May show a document or a screen'],['hidden','Looks the same as a hidden video'],
+  ['empty','No face found'],['failed','The album could not look for faces'],['forgotten','Its faces were deleted when a person was forgotten']];
+ function question(ask){
+  const from=[senderLabel(ask.sender),fmt(ask.since.slice(0,10))+(ask.until.slice(0,10)===ask.since.slice(0,10)?'':' – '+fmt(ask.until.slice(0,10)))].filter(Boolean).map(esc).join(' · ');
+  return ask.answered?`<div class="held-group"><p><strong>${'Videos that wait because you said that somebody must stay out'} · ${Number(ask.videos)}</strong><small>${from}</small></p>
+   <button type="button" class="text-button" data-keep-out="nobody" data-import="${esc(ask.batch)}">Nobody must stay out, add them</button></div>`:
+   `<div class="held-group"><p><strong>${'Is there anybody who must stay out of these videos?'}</strong><small>${from}</small>
+   <small>${'The album is sure of somebody in your family in this many of them'}: ${Number(ask.videos)}. ${'The app that sent them did not say whom you keep out. Until you answer, they wait.'}</small></p>
+   <div class="task-links"><button type="button" class="held-pairs" data-keep-out="nobody" data-import="${esc(ask.batch)}">Nobody, add the ones you are sure about</button> <button type="button" class="text-button" data-keep-out="somebody" data-import="${esc(ask.batch)}">Somebody must stay out, let them wait</button></div></div>`;
+ }
+ function films(own){
+  if(!own)return '';
+  const n=key=>Number(own.waits[key]||0),busy=n('reading')+n('comparing')+n('go'),rows=waits.filter(([key])=>n(key));
+  return own.asks.map(question).join('')+(!own.reader?'':(busy?`<p>${'Videos the album still looks at by itself'}: ${busy}</p>`:'')+
+   (n('kept')?`<p>${'Videos that wait because somebody you keep out may be in them'}: ${n('kept')}. ${'The album cannot see very small or turned faces, so watch each video before you add it.'}</p>`:'')+
+   (rows.length?`<details><summary>Why the other videos wait</summary><ul class="muted">${rows.map(([key,words])=>`<li>${words}: ${n(key)}</li>`).join('')}</ul></details>`:''));
+ }
+ const answered=data=>heldRun(async()=>{
+  try{await api('/api/admin/videos/keep-out',{import:data.import,answer:data.keepOut});toast(data.keepOut==='nobody'?'The album adds the videos it is sure about in a moment.':'These videos wait for you.')}
+  finally{await load()}
+ });
  return {
-  load:read,told,news,exam,
+  load:read,told,news,exam,films,answered,
   after:(text,r)=>told(r)?text.replace(/\.?$/,'.')+told(r):text,
   others:(r,id)=>r?.others?' '+link(id,r.others):'',
   button:p=>p.added?`<div class="task-links">${link(p.member,p.added)}</div>`:'',
@@ -82,8 +108,8 @@ const OwnAdds=(()=>{
    const page=ev.target.closest('[data-own-page]'),back=ev.target.closest('[data-own-back]');
    if(page){offset=Math.max(0,Number(page.dataset.ownPage));return heldRun(read)}
    if(back)return heldRun(async()=>{
-    const r=await api(url+'back',{photo:back.closest('[data-own-photo]').dataset.ownPhoto});
-    toast(told(r).trim());await load();
+    const item=back.closest('[data-own-photo]').dataset,r=await api(url+'back',{photo:item.ownPhoto});
+    toast(item.ownFilm===undefined?told(r).trim():toldFilm(r));await load();
    });
   }
  };

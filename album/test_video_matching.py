@@ -9,14 +9,16 @@ from test_video_face_list import Faces
 from test_video_people import vector
 
 TOKEN = 'a' * 32
+MONTH = 2026 * 12 + 6             # July, counted from year 0
 
 
-class Matching(Faces):
+class Comparing(Faces):
     """A worker that writes down what it was given and says what the test wants."""
 
     def setUp(self):
         super().setUp()
         self.given, self.says, self.broken, self.during = [], {}, None, lambda: None
+        self.sure, self.doubt = {}, []
         self.reader = SimpleNamespace(child=self.child, path=self.root / 'readings', models=self.root / 'models')
 
     def child(self, module, *args, stopped, **options):
@@ -25,11 +27,15 @@ class Matching(Faces):
         if self.broken:
             raise self.broken
         with closing(sqlite3.connect(args[1])) as db:
-            self.given.append({table: db.execute(f'SELECT * FROM {table}').fetchall() for table in ('track', 'photo', 'ask', 'example')})
+            self.given.append({table: db.execute(f'SELECT * FROM {table}').fetchall() for table in ('track', 'photo', 'ask', 'example', 'born', 'away')})
         self.during()
         with closing(sqlite3.connect(args[5])) as db, db:
             db.execute('CREATE TABLE suggestion(face,name,score)')
             db.execute('CREATE TABLE candidate(ask,video,face,score)')
+            db.execute('CREATE TABLE sure(face,name)')
+            db.execute('CREATE TABLE doubt(face,name)')
+            db.executemany('INSERT INTO sure VALUES(?,?)', self.sure.items())
+            db.executemany('INSERT INTO doubt VALUES(?,?)', self.doubt)
             db.executemany('INSERT INTO suggestion VALUES(?,?,.8)', self.says.items())
 
     def step(self, wait=False):
@@ -47,11 +53,13 @@ class Matching(Faces):
         self.event('day', [self.photo(n, f'2026-07-0{n}T10:00:00', event='day') for n in range(1, 4)], hiddenPhotos=['day-3'])
         path = people_generation.filename(self.server.admin.store.db, TOKEN)
         with closing(sqlite3.connect(path)) as db, db:
-            db.execute('CREATE TABLE face(photo,x,y,w,h,example)')
-            db.executemany('INSERT INTO face VALUES(?,.25,.5,.5,.25,?)', [
+            db.execute('CREATE TABLE face(photo,x,y,w,h,example,strong)')
+            db.executemany('INSERT INTO face VALUES(?,.25,.5,.5,.25,?,1)', [
                 ('day-1', self.member), ('day-2', None), ('day-3', self.member), ('gone', self.member), ('day-2', 'nobody')])
         self.change('UPDATE people_generation SET active=?', TOKEN)
 
+
+class Matching(Comparing):
     def test_a_suggestion_is_shown_and_is_no_name(self):
         self.photos_with_faces()
         video = self.film('v-1', 9, 5)
@@ -60,8 +68,8 @@ class Matching(Faces):
         self.says = {first['id']: self.member}
         self.assertTrue(self.step())
         given, = self.given
-        self.assertEqual(given['photo'], [('day-1', .5, .625, self.member, 'day', 2026)])
-        self.assertEqual(given['track'], [(first['id'], video, None, 2026, vector(1)), (second['id'], video, None, 2026, vector(2))])
+        self.assertEqual(given['photo'], [('day-1', .5, .625, self.member, 'day', 2026, MONTH, 1)])
+        self.assertEqual(given['track'], [(first['id'], video, None, 2026, vector(1), MONTH, 0), (second['id'], video, None, 2026, vector(2), MONTH, 0)])
         self.assertEqual(given['ask'], [])
         self.assertEqual([(face['id'], face['suggested'], face['member'], face['automatic']) for face in self.faces()],
                          [(first['id'], self.member, None, None), (second['id'], None, None, None)])

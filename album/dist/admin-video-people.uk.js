@@ -105,7 +105,7 @@ globalThis.VideoPeople=(()=>{
    box.setAttribute('aria-busy','true');
    try{
     const d=await api(path,results?{...body,results:true}:{...body,view,...(only?{only}:{})},tabSignal());
-    if(current===revision){offset=d.offset;faces=d.faces||[];counts=d.counts;last=done||null;if(d.paused?.length)toast('Ім’я знято. Автоназивання для цієї людини призупинено.');render(box,d,results,body?.member);
+    if(current===revision){offset=d.offset;faces=d.faces||[];counts=d.counts;last=done||null;if(d.paused?.length||d.ownPaused?.length)toast('Ім’я знято. Автоназивання для цієї людини призупинено.'+(d.sentBack?' '+'Відео знову чекає в розділі «Відео для перевірки».':''));render(box,d,results,body?.member);
      if(standalone&&!box.hidden)box.insertAdjacentHTML('afterbegin','<button type="button" data-choice="switch">'+(results?'Навчити':'Результати')+'</button>')}
    }catch(error){
     if(current===revision&&!isAbortError(error)&&error.status!==404)toast(error.message);

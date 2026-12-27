@@ -1,9 +1,9 @@
-// Sort imports: photos the album added by itself, the way back, and what is said after a wrong name.
+// Sort imports: photos and videos the album added by itself, the way back, and what is said after a wrong name.
 const fs=require('fs'),vm=require('vm'),assert=require('assert/strict'),test=require('node:test');
 const photo=(id,more={})=>({photo:'upload-'+id,date:'2020-05-01',eventTitle:'Lake <day>',names:['ben'],canReturn:true,thumb:'/t',full:'/f',...more});
 function page({search='',answers=[],lang='en'}={}){
  const element={hidden:true,innerHTML:'',replaceChildren(){this.innerHTML=''}};
- const ctx={URLSearchParams,element,$:()=>element,esc:v=>String(v).replace(/</g,'&lt;'),location:{search},calls:[],said:[],loads:0,resultPhotoLabel:p=>p.date,
+ const ctx={URLSearchParams,element,$:()=>element,esc:v=>String(v).replace(/</g,'&lt;'),location:{search},calls:[],said:[],loads:0,resultPhotoLabel:p=>p.date,fmt:d=>d,senderLabel:s=>s?.name||'',
   Locale:{member:id=>id[0].toUpperCase()+id.slice(1),content:t=>t},toast:t=>ctx.said.push(t),heldRun:work=>work(),load:async()=>{ctx.loads++}};
  ctx.api=async(path,body)=>{ctx.calls.push(body?[path,JSON.parse(JSON.stringify(body))]:path);const a=answers.shift();if(a instanceof Error)throw a;return a};
  vm.runInNewContext(fs.readFileSync(`dist/admin-own-adds${lang==='uk'?'.uk':''}.js`,'utf8')+';this.Own=OwnAdds',ctx);
@@ -18,7 +18,7 @@ test('nothing is shown when the album added nothing',async()=>{
 });
 test('one line first, and the photos after a press',async()=>{
  const ctx=page({answers:[list([photo('a'),photo('b',{canReturn:false,names:[]})])]});await ctx.Own.load();
- assert.ok(ctx.element.innerHTML.includes('Photos the album added by itself · 2'));assert.ok(!ctx.element.innerHTML.includes('<article'));
+ assert.ok(ctx.element.innerHTML.includes('Photos and videos the album added by itself · 2'));assert.ok(!ctx.element.innerHTML.includes('<article'));
  await ctx.click('data-own-open');
  const html=ctx.element.innerHTML;
  assert.equal(html.match(/<article/g).length,2);assert.equal(html.match(/data-own-back/g).length,1);
@@ -27,7 +27,7 @@ test('one line first, and the photos after a press',async()=>{
 test('a link opens the list of one person, and all people are one press away',async()=>{
  const ctx=page({search:'?own=ben',answers:[list([photo('a')]),list([photo('a'),photo('b')])]});await ctx.Own.load();
  assert.equal(ctx.calls[0],url+'?member=ben&offset=0');
- assert.ok(ctx.element.innerHTML.includes('Photos the album added by itself · Ben · 1'));assert.ok(ctx.element.innerHTML.includes('<article'));
+ assert.ok(ctx.element.innerHTML.includes('Photos and videos the album added by itself · Ben · 1'));assert.ok(ctx.element.innerHTML.includes('<article'));
  await ctx.click('data-own-all');
  assert.equal(ctx.calls[1],url+'?member=&offset=0');assert.ok(!ctx.element.innerHTML.includes('data-own-all'));
 });
@@ -98,4 +98,43 @@ test('the Ukrainian page has no English left',async()=>{
   assert.doesNotMatch(first.element.innerHTML.replace(/<[^>]*>/g,' ').replace(/Ben/g,''),/[A-Za-z]{3}/);
  }
  assert.doesNotMatch(text,/[A-Za-z]{3}/);
+});
+test('a video in the list plays, and its way back speaks of a video',async()=>{
+ const film=photo('v',{media:'video',seconds:8,play:'/play'});
+ for(const [answer,words] of [[{sentBack:1,stayed:0},'The video waits in “Videos to check” again.'],[{sentBack:0,stayed:1},'Somebody has worked on this video, so it stays in the album.']]){
+  const ctx=page({answers:[list([film,photo('w',{media:'video',play:'/w',canReturn:false})]),answer]});await ctx.Own.load();await ctx.click('data-own-open');
+  const html=ctx.element.innerHTML;assert.ok(html.includes('src="/play"'));assert.ok(!html.includes('data-open-full'));assert.ok(html.includes('worked on this video since'));
+  await ctx.click('data-own-back',{ownPhoto:'upload-v',ownFilm:''});
+  assert.deepEqual(ctx.calls[1],['/api/admin/people/auto-name/back',{photo:'upload-v'}]);assert.deepEqual(ctx.said,[words]);
+ }
+});
+const ask=(more={})=>({batch:'b1',sender:{name:'Anna <x>'},videos:3,since:'2026-07-01T10:00:00+00:00',until:'2026-07-03T10:00:00+00:00',answered:false,...more});
+const own=(more={})=>({reader:true,waits:{},asks:[],...more});
+for(const lang of ['en','uk'])test(lang+' the album asks once for each import who has to stay out',()=>{
+ const {Own}=page({lang}),html=Own.films(own({waits:{ask:3},asks:[ask()]}));
+ assert.ok(html.includes(lang==='uk'?'Чи є хтось, кого не має бути на цих відео?':'Is there anybody who must stay out of these videos?'));
+ assert.ok(html.includes('Anna &lt;x> · 2026-07-01 – 2026-07-03'));assert.ok(html.includes(': 3. '));
+ assert.deepEqual([...html.matchAll(/data-keep-out="(\w+)" data-import="(\w+)"/g)].map(m=>m.slice(1)),[['nobody','b1'],['somebody','b1']]);
+ const later=Own.films(own({waits:{left:3},asks:[ask({answered:true,sender:null,until:'2026-07-01T12:00:00+00:00'})]}));
+ assert.deepEqual([...later.matchAll(/data-keep-out="(\w+)"/g)].map(m=>m[1]),['nobody'],'the answer can be changed');
+ assert.ok(later.includes('<small>2026-07-01</small>'));
+});
+for(const lang of ['en','uk'])test(lang+' it says how far the album is and why the other videos wait',()=>{
+ const {Own}=page({lang});
+ // Every reason of hosting/video_own.py is said, or is one of those with a line of its own.
+ const source=fs.readFileSync('hosting/video_own.py','utf8'),keys=[...source.slice(source.indexOf('REASONS = {'),source.indexOf('\n}\n')).matchAll(/^ {4}'(\w+)':/gm)].map(m=>m[1]);
+ assert.ok(keys.length>20);
+ const html=Own.films(own({waits:Object.fromEntries(keys.map((key,n)=>[key,100+n]))}));
+ const said=[...html.matchAll(/: (\d+)/g)].map(m=>Number(m[1])).sort((a,b)=>a-b),at=key=>100+keys.indexOf(key);
+ const special=['reading','comparing','go','left','ask'];
+ assert.deepEqual(said,[...keys.filter(key=>!special.includes(key)).map(at),at('reading')+at('comparing')+at('go')].sort((a,b)=>a-b));
+ if(lang==='uk')assert.doesNotMatch(html.replace(/<[^>]*>/g,' '),/[A-Za-z]{3}/);
+ assert.equal(Own.films(own()),'');assert.equal(Own.films(undefined),'');
+ assert.equal(Own.films(own({reader:false,waits:{reading:4}})),'','without face recognition the album looks at nothing');
+});
+test('the answer is sent for this import and the page is read again',async()=>{
+ const ctx=page({answers:[{ok:true}]});await ctx.Own.answered({keepOut:'nobody',import:'b1'});
+ assert.deepEqual(ctx.calls,[['/api/admin/videos/keep-out',{import:'b1',answer:'nobody'}]]);
+ assert.deepEqual(ctx.said,['The album adds the videos it is sure about in a moment.']);assert.equal(ctx.loads,1);
+ const gone=page({answers:[Error('gone')]});await assert.rejects(gone.Own.answered({keepOut:'somebody',import:'b1'}));assert.equal(gone.loads,1,'an old page is read again');
 });

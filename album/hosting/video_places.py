@@ -8,10 +8,11 @@ from contextlib import closing
 import json
 
 try:
-    from . import error_log, uploads as photos, video_twins
+    from . import error_log, uploads as photos, video_own, video_twins
 except ImportError:
     import error_log
     import uploads as photos
+    import video_own
     import video_twins
 
 LATE = """FROM video_files f JOIN upload_batches b ON b.id=f.batch WHERE f.status='ready' AND b.published=1
@@ -53,6 +54,9 @@ def settle(db, batch, copies):
                 details['likeHidden'] = True        # somebody hid this video, so its copy does not appear by itself
             if not details.keys() & {'awaitPeople', 'likeHidden'}:
                 continue
+            if 'ownStep' in details:                # the album wanted to add it by itself, but a person has to look at a hidden copy
+                video_own.restore(details)
+                db.execute('DELETE FROM video_system WHERE video=?', (row['id'],))
             status = 'similar'                      # it waits for an administrator, out of sight
         if status != 'similar':
             gone.append(row['id'])

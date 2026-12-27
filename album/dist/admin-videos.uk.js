@@ -147,12 +147,12 @@ const HeldVideos=(()=>{
  const undo=()=>{const last=list.last;return last?`<p><small>${last.allowed?'Останній крок: дозволено.':'Останній крок: відкладено.'}${last.videos>1?' '+`Відео: ${last.videos}.`:''}</small> <button type="button" class="text-button" data-video-undo="${esc(last.step)}">${steps(last.step).length>1?`Скасувати всі (${together.length})`:'Скасувати'}</button></p>`:''};
  function draw(){
   const node=box(),{total,page,videos,last,few=0}=list,unnamed=videos.filter(video=>plain(video)&&!video.few).length,pairs=videos.filter(video=>plain(video)&&video.few).length,all=total+(two?few:0);
-  const lines=Object.entries(groups).filter(([key])=>list.groups?.[key]).map(([key,title])=>`<p>${title}: ${list.groups[key]} <button type="button" class="held-pairs" data-group="${key}">Переглянути їх</button></p>`).join('');
-  node.hidden=!total&&!last&&!few&&!lines;
+  const lines=Object.entries(groups).filter(([key])=>list.groups?.[key]).map(([key,title])=>`<p>${title}: ${list.groups[key]} <button type="button" class="held-pairs" data-group="${key}">Переглянути їх</button></p>`).join(''),own=OwnAdds.films(list.own);
+  node.hidden=!total&&!last&&!few&&!lines&&!list.own?.asks.length;
   if(node.hidden)return node.replaceChildren();
   $('#admin-held').hidden=false;           // renderHeld hides it when no photo waits
   const pages=all>page?`<p class="held-pages"><button type="button" class="text-button" data-video-page="${offset-page}" ${offset?'':'disabled'}>Попередні відео</button> ${offset+1}–${offset+videos.length} з ${all} <button type="button" class="text-button" data-video-page="${offset+page}" ${offset+page<all?'':'disabled'}>Наступні відео</button></p>`:'';
-  node.innerHTML=`<h3>Відео для перевірки (${total})</h3><p class="muted">Альбом перевіряє кадри кожного відео, але не звук. Перегляньте відео, перш ніж дозволити його. Файли відкладеного відео буде видалено через 30 днів. До того крок можна скасувати.</p>${undo()}${
+  node.innerHTML=`<h3>Відео для перевірки (${total})</h3><p class="muted">Альбом перевіряє кадри кожного відео, але не звук. Перегляньте відео, перш ніж дозволити його. Файли відкладеного відео буде видалено через 30 днів. До того крок можна скасувати.</p>${undo()}${own}${
    unnamed?`<p>На деяких відео ще нікого не названо. Перевірка їхніх кадрів нічого не знайшла. Виберіть людей на картці відео або додайте ці відео без імен. Спершу можна також назвати обличчя в розділі <a href="?people=1">Обличчя у відео</a>.</p><p><button type="button" class="primary" data-video-all>Додати відео без імен (${unnamed})</button></p>`:''}${
    few?`<p>Відео, які чекають, доки на них назвуть двох членів родини: ${few}. Так вибрано під час їхнього імпорту. ${two?'Вони йдуть після всіх інших. Виберіть двох людей на кожній картці. Якщо додати їх з меншою кількістю імен, альбом не перевіряє для них правило двох.':'Покажіть їх, щоб вибрати людей на картках, або назвіть обличчя в розділі «Розпізнавання» → «Люди», «Обличчя у відео».'}</p><p>${pairs?`<button type="button" class="held-pairs" data-video-pairs>Додати ті на цій сторінці, що чекають на двох (${pairs})</button> `:''}<button type="button" class="text-button" data-video-two>${two?'Не показувати їх':'Показати їх'}</button></p>`:''}
    ${lines}
@@ -259,6 +259,7 @@ const HeldVideos=(()=>{
    try{for(const batch of back.reverse()){await api('/api/admin/held/undo',{batch});together=together.filter(step=>step!==batch)}toast(group?'Крок скасовано. Спершу альбом знову пошукає обличчя в цих відео. Потім вони повернуться сюди.':back.length>1?'Кроки скасовано. Відео знову чекають.':'Крок скасовано. Відео знову чекає.')}
    finally{await load()}
   });
+  if(data.keepOut)return OwnAdds.answered(data);
   if(group||data.group)return grouped(button,data);
   // The first page with them: they come after all others.
   if(data.videoTwo!==undefined)return heldRun(async()=>{two=!two;offset=two?Math.floor(list.total/list.page)*list.page:0;await load()});

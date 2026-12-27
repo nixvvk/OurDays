@@ -62,6 +62,7 @@ static class VideoChoiceChecks
         string root = Path.Combine(parent, "video-choice");
         CheckScan(Path.Combine(root, "scan"));
         await CheckRules(Path.Combine(root, "rules"));
+        await CheckKeepOut(Path.Combine(root, "rules"));
         CheckRemembered(Path.Combine(root, "remembered"));
         await CheckPreview(Path.Combine(root, "preview"));
         await CheckOrder(Path.Combine(root, "order"), background: true);
@@ -110,6 +111,41 @@ static class VideoChoiceChecks
 
     private static readonly Limits PhotoLimits = new(true, true, true, 5_000_000, 100, ["JPEG", "PNG"]);
     private static readonly VideoLimits Movies = new(1, 1_000_000, 20, 7000, 1_000_000_000, ["mov", "mp4"]);
+
+    // The album hears whom to rule out before it adds a video by itself, also somebody who is only in photos.
+    private static async Task CheckKeepOut(string folder)
+    {
+        string export = folder + "-keep-out";
+        Video(export, "plain.mov");
+        File.WriteAllText(Path.Combine(export, "p.jpg"), "photo");
+        File.WriteAllText(Path.Combine(export, "p.jpg.json"), """{"people":[{"name":"Lia"},{"name":"Oak"}]}""");
+        var album = new VideoAlbum { Unnamed = true, KeepOut = true };
+        using var client = new AlbumClient(album, retryDelay: TimeSpan.Zero);
+        var target = await client.Connect("https://choice.test/");
+        var limits = (await client.AskVideos(target)).Limits!;
+        var videos = Library.Scan(export, takeout: true, videos: true);
+        var photos = new Selection(Library.Scan(export, takeout: true), target);
+        var store = new StateStore(folder + "-keep-out-state");
+        KeptOut? Kept() => VideoChoice.Make(photos, videos, limits, longOnes: false).Review.KeptOut;
+        Check(limits.KeepOut && Kept() == null, "nobody was asked");
+        photos.Rules["Lia"].Include = target.Info.Members[0];
+        Check(Kept() is { Members: [], Others: false }, "nobody is kept out");
+        photos.Rules["Lia"].Include = null;
+        photos.Rules["Lia"].KeepOut = true;
+        Check(Kept() is { Members: ["lia"], Others: true }, "the name of a member can also be somebody else");
+        (photos.Rules["Lia"].KeepOut, photos.Rules["Lia"].Include) = (false, target.Info.Members[0]);
+
+        // A video that is on its way starts again after a change: the album knows only the old list for it.
+        async Task<VideoOutcome> Send() => await client.SendVideos(VideoChoice.Make(photos, videos, limits, longOnes: false).Review, "key", store, pollInterval: TimeSpan.Zero);
+        album.Refuse = ("space", "Full", 1);
+        Check((await Send()).Stopped != null && album.Batches == 1 && album.Opened[0].GetProperty("keepOut").GetArrayLength() == 0
+            && !album.Opened[0].TryGetProperty("keepOutOthers", out _), "an empty list is sent");
+        photos.Rules["Oak"].KeepOut = true;
+        var sent = await Send();
+        Check(album.Batches == 2 && album.Cancelled == 1 && album.Opened[1].GetProperty("keepOut").GetArrayLength() == 0
+            && album.Opened[1].GetProperty("keepOutOthers").GetBoolean(), "somebody the album does not know, only on a photo");
+        Check(sent.Summary.Failed == 0 && album.Files.Length == 1, "the video arrives once");
+    }
 
     private static async Task CheckRules(string folder)
     {

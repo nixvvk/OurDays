@@ -2,6 +2,16 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-27 — A video with somebody surely recognised goes into the album by itself
+
+- **Why.** Every video from the import apps waited for an administrator. After a large import hundreds of them waited, although the album knew the people in them.
+- **The rule is the one for photos.** The person has passed the test on the library's names, automatic naming is on, **Got it** was pressed once, and a clear face in the video is surely this person. The checks for private content and documents found nothing, and the date is a real one. One person at two places at the same moment holds the video.
+- **People to keep out.** Both apps now say whom to keep out. A video in which the album cannot rule them out waits. For videos that came without this list, also from an older app, **Videos to check** asks once for each sender and library.
+- **The way back.** These videos stand in the list "Photos and videos the album added by itself", with **Back to Sort imports**. A corrected name pauses automatic naming for that person.
+- **Videos that wait already** are read once more, one at a time, and only while no import is being checked.
+- **Checked.** The tests of the album, the pages, the readers and both apps. 14 conditions were switched off one by one, and the tests noticed each.
+- **Not checked.** Real faces, the time of the second reading on a slow computer, and both app windows by hand.
+
 ## 2026-12-27 — Six first-install friction fixes from Step 0 walkthrough
 
 - **What changed.**

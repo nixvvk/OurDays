@@ -15,7 +15,7 @@ function page(lang,videos,last=null,few=0){
  const ctx={document,$:key=>({'#held-videos':box,'#admin-held':panel})[key],esc:s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;'),
   clearTimeout(){},fmt:d=>d.slice(0,10),senderLabel:()=>'',toast:text=>said.push(text),heldRun:fn=>fn(),
   api:async(path,body)=>{if(body){sent.push([path,body]);return {ok:true,batch:'held-'+sent.length}}asked.push(path);return answer}};
- vm.createContext(ctx);vm.runInContext(fs.readFileSync('dist/'+script,'utf8')+';globalThis.HeldVideos=HeldVideos',ctx);
+ vm.createContext(ctx);vm.runInContext(fs.readFileSync(`dist/admin-own-adds${uk?'.uk':''}.js`,'utf8')+fs.readFileSync('dist/'+script,'utf8')+';globalThis.HeldVideos=HeldVideos;globalThis.load=HeldVideos.load',ctx);
  return {ctx,panel,box,sent,said,asked,answer};
 }
 // What a click finds: the button's data and the parts of its card.
@@ -477,4 +477,13 @@ for(const lang of ['en','uk'])test(lang+' "Is everything ready?" gives the reaso
  assert.equal(row({state:'needs'}).link.href,'#admin-backup');
  ctx.drawReady({points:[{id:'faces',state:'done'}]});
  assert.equal(list.children.at(-1).dataset.readyId,'faces','an older service does not send it');
+});
+test('the question about people to keep out is above the videos and is answered there',async()=>{
+ const p=page('en',[held()]);p.answer.own={reader:true,waits:{ask:2,comparing:1},asks:[{batch:'b1',sender:null,videos:2,since:'2026-07-01',until:'2026-07-01',answered:false}]};
+ await p.ctx.HeldVideos.load();
+ const html=p.box.innerHTML;assert.ok(html.indexOf('Is there anybody')>0&&html.indexOf('Is there anybody')<html.indexOf('<article'));
+ assert.ok(html.includes('Videos the album still looks at by itself: 1'));
+ await press(p.box,{keepOut:'nobody',import:'b1'});
+ assert.deepEqual(JSON.parse(JSON.stringify(p.sent)),[['/api/admin/videos/keep-out',{import:'b1',answer:'nobody'}]]);
+ assert.equal(p.asked.length,2);
 });

@@ -96,9 +96,22 @@ One wrong name pauses the person, and so does a "No" in a blind check. If automa
 
 **After a restore** that still has to repeat a later Forget, the album shows none of these names and moves no photo until an administrator has chosen what to do.
 
-### Photos the album added by itself
+### Videos the album adds by itself
 
-**Sort imports** lists them under **Photos the album added by itself**, newest first, with date, event and names. **Back to Sort imports** takes a photo out of the album again. It leaves its event, loses the names the album gave it and waits. The album never adds it by itself a second time, not even after you confirm a face on it. Only an administrator can add it.
+The album adds a waiting video when all of this is true:
+
+- the check of its pictures found nothing, it is not a document and not very small, and its date is a real one;
+- at least one person of the family is surely recognised in it. With "At least two" in the import app, two are. The names must fit their age on that day, and nobody has rejected them for this video;
+- automatic naming is on for these people, and **Got it** was pressed the first time, as for photos;
+- nobody who must stay out is in it. An app that sends its list of people to keep out settles this. With somebody on that list, a video in which the album cannot rule this person out waits. For videos without a list, **Videos to check** asks once for each import.
+
+Strangers do not hold a video back. A face that is very small, blurred or turned away cannot be compared, so it cannot hold a video back either. Watch such a video yourself when it matters.
+
+Videos that wait already are looked at again when the album has learned more. It reads one video at a time, and only while no import is being checked.
+
+### Photos and videos the album added by itself
+
+**Sort imports** lists them under **Photos and videos the album added by itself**, newest first, with date, event and names. **Back to Sort imports** takes a photo out of the album again. A video goes back to **Videos to check** in the same way. It leaves its event, loses the names the album gave it and waits. The album never adds it by itself a second time, not even after you confirm a face on it. Only an administrator can add it.
 
 When you say "This isn't Ben" on such a photo, it also goes back, even if another name on it is right. A person then looks at the whole photo. Automatic naming pauses for Ben, and the answer leads to the other photos the album added because of his name. They stay until you send them back. **Undo** gives the permission back, but the photo keeps waiting with the name filled in.
 

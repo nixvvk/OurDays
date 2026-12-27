@@ -15,11 +15,9 @@ import numpy as np
 from .library_exam import near, sure
 from .matcher import Gallery, decide
 from .sources import anchors
-from .video_match import SURE
+from .video_match import OCCASIONS, SURE
 
 FAMILY, UNSURE, NO, REFUSED = WORDS = 'family', 'unsure', 'no', 'refused'
-# A starting value. On a public set with 10 examples of each person, no stranger got a name (measurement in #638).
-OCCASIONS = 10
 # From which likeness on a photo is worth a look. On a public set with a family of 5 to 30 people, 1 to 2 of 100 strangers' faces reach
 # 0.40, which is hundreds of photos in a real library. Almost none reach 0.50, and nearly all of the family's own faces still do.
 ALIKE, HIGHEST, OTHERS = .50, .60, 50

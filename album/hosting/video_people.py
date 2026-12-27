@@ -1,6 +1,6 @@
 """Private review of playback copies. Photo labels, permissions and samples never enter this reader."""
 import base64
-from contextlib import closing
+from contextlib import closing, nullcontext
 import json
 import re
 import sqlite3
@@ -9,13 +9,15 @@ import time
 from pathlib import Path
 
 try:
-    from . import processing, uploads as photos, video_checks as checks, video_matching as matching, video_names
+    from . import own_adds, processing, uploads as photos, video_checks as checks, video_matching as matching, video_names, video_own
 except ImportError:
+    import own_adds
     import processing
     import uploads as photos
     import video_checks as checks
     import video_matching as matching
     import video_names
+    import video_own
 
 
 WAITING = """FROM video_files f JOIN upload_batches b ON b.id=f.batch
@@ -96,6 +98,7 @@ def create(db):
     db.execute('INSERT OR IGNORE INTO video_epoch VALUES(1,0)')
     checks.create(db)
     matching.create(db)
+    video_own.create(db)
     db.execute('DROP TRIGGER IF EXISTS video_erase_DELETE')
     db.execute('DROP TRIGGER IF EXISTS video_erase_UPDATE')
     for event, condition in [('DELETE', ''), ('UPDATE OF status', "WHEN NEW.status NOT IN ('similar','ready','published')")]:
@@ -107,6 +110,7 @@ def create(db):
             DELETE FROM video_read WHERE video=OLD.id;
             DELETE FROM video_read_failure WHERE video=OLD.id;
             DELETE FROM video_used WHERE video=OLD.id;
+            DELETE FROM video_system WHERE video=OLD.id;
             END""")
 
 
@@ -121,18 +125,46 @@ def clear(db, member=None):
         db.execute('DELETE FROM video_check')
         matching.clear(db)
         db.execute('DELETE FROM video_used WHERE ? IS NULL OR member=?', (member, member))
+        db.execute('DELETE FROM video_system WHERE ? IS NULL OR member=?', (member, member))
 
 
 def save(db, video, rows):
+    """Keep the faces of one video: (track, best moment, vector, crop, question, how long, and since when and how clear).
+
+    A second reading only adds what the first one did not know. Where a person has already said something about a face, and
+    the reader now sees other faces than then, the old ones stay and are never sure. Faces that were deleted because
+    somebody was forgotten do not come back."""
     db.execute('DELETE FROM video_read_failure WHERE video=?', (video,))
-    rows = list(rows)
-    db.execute('INSERT INTO video_read(video,faces) VALUES(?,?)', (video, len(rows)))
-    for track, ms, vector, crop, question, *seen in rows:
+    rows = [(*row, *(0, None, 0)[len(row) - 5:]) for row in rows]
+    for _, ms, vector, crop, *_ in rows:
         checks.unit(vector)
         if not crop or len(crop) > 200000 or ms < 0:
             raise ValueError('Invalid request')
-        db.execute('INSERT INTO video_face(video,track,play,vector,crop,question,seen) VALUES(?,?,?,?,?,?,?)',
-                   (video, track, ms, vector, crop, question, *(seen or [0])))
+    again = db.execute('SELECT faces FROM video_read WHERE video=?', (video,)).fetchone()
+    db.execute('INSERT OR REPLACE INTO video_read(video,faces,version) VALUES(?,?,?)', (video, len(rows), video_own.READING))
+    if again:
+        db.execute('UPDATE video_match SET revision=revision+1')
+        old = {(track, play): bytes(vector) for track, play, vector in db.execute('SELECT track,play,vector FROM video_face WHERE video=?', (video,))}
+        if old and old == {(row[0], row[1]): bytes(row[2]) for row in rows}:
+            db.executemany('UPDATE video_face SET start=?,strong=? WHERE video=? AND track=?', ((row[6], row[7], video, row[0]) for row in rows))
+            return
+        if again[0] and not old or db.execute("""SELECT 1 FROM video_face WHERE video=?1 AND (member IS NOT NULL OR aside)
+                UNION SELECT 1 FROM video_draw WHERE video=?1""", (video,)).fetchone():
+            db.execute('UPDATE video_read SET faces=? WHERE video=?', (*again, video))
+            return
+        db.execute('DELETE FROM video_face WHERE video=?', (video,))
+    db.executemany('INSERT INTO video_face(video,track,play,vector,crop,question,seen,start,strong) VALUES(?,?,?,?,?,?,?,?,?)',
+                   ((video, *row) for row in rows))
+
+
+def again(db, deferred):
+    """A waiting video whose faces were read before the album kept how clear they are. One at a time, after everything else, and
+    never while an import is being checked. The version in `video_read` is the mark where to go on after a restart."""
+    if db.execute("SELECT 1 FROM video_files WHERE status IN ('received','queued','processing') LIMIT 1").fetchone():
+        return None
+    rows = db.execute('SELECT f.id ' + WAITING + """ AND f.id IN (SELECT video FROM video_read WHERE version<?
+        AND (faces=0 OR video IN (SELECT video FROM video_face))) ORDER BY f.rowid""", (video_own.READING,))
+    return next((video for video, in rows if video not in deferred), None)
 
 
 def family(admin, db):
@@ -146,8 +178,11 @@ def read_next(store, reader, admin=None):
     # The photo processing loop calls this only after running out of eligible work.
     if (not reader or not store.available or not store.index_ready or store.stop.is_set()
             or getattr(getattr(store, 'edits_store', None), 'recognition_block', None)
-            or not store.videos.screened() or store.videos.photos_wait()
-            or not store.model_slot.acquire(blocking=False)):
+            or not store.videos.screened() or store.videos.photos_wait()):
+        return False
+    if admin and video_own.step(store, admin):
+        return True
+    if not store.model_slot.acquire(blocking=False):
         return False
     try:
         with closing(store.connect()) as db:
@@ -156,13 +191,15 @@ def read_next(store, reader, admin=None):
                                                 (time.time(),))}
             pending = eligible(store, db, unread=True, background=True, deferred=deferred)
             video = next((v for v, _ in pending if v not in deferred), None)
-            match = admin and matching.due(store, db, bool(video))
+            old = None if video else again(db, deferred)
+            match = admin and matching.due(store, db, bool(video or old))
         if match:
             try:
                 matching.refresh(store, reader, admin, review_scope, family)
             except (InterruptedError, FileExistsError):
                 return False
             return True
+        video = video or old
         if not video:
             return False
         try:
@@ -200,9 +237,10 @@ def scan(store, reader, video, epoch):
             db.execute('BEGIN IMMEDIATE')
             if epoch != db.execute('SELECT revision FROM video_epoch').fetchone()[0]:
                 raise FileExistsError
-            if not any(v == video for v, _ in eligible(store, db, unread=True)):
+            if not (any(v == video for v, _ in eligible(store, db, unread=True)) or db.execute(
+                    'SELECT 1 ' + WAITING + ' AND f.id=? AND f.id IN (SELECT video FROM video_read WHERE version<?)', (video, video_own.READING)).fetchone()):
                 raise FileExistsError
-            save(db, video, source.execute("""SELECT track,play_ms,vector,crop,question,end_ms-start_ms+500
+            save(db, video, source.execute("""SELECT track,play_ms,vector,crop,question,end_ms-start_ms+500,start_ms,strong
                 FROM video_tracks WHERE video=?""", (video,)))
 
 
@@ -220,6 +258,7 @@ def origins(db, by_hand=False):
     names = {('upload-' + video, member): False for video, member in db.execute("""SELECT f.video,min(c.member)
         FROM video_check c JOIN video_draw d ON d.round=c.id JOIN video_face f ON f.id=d.face
         WHERE c.state='passed' AND c.enabled=1 AND f.member IS NULL AND NOT f.aside GROUP BY f.id HAVING count(DISTINCT c.member)=1""")}
+    names.update({('upload-' + video, member): False for video, member in video_own.named(db).values()})
     names.update({('upload-' + video, member): True for video, member in db.execute('SELECT video,member FROM video_face WHERE member IS NOT NULL')})
     if by_hand:
         names.update({('upload-' + video, member): True for video, members in video_names.by_hand(db).items() for member in members})
@@ -319,16 +358,19 @@ def sort_faces(db):
 
     The faces that are seen longest come first. The second face of a video counts with half of its time, the third with
     a third, and so on, so that one crowded video does not fill the first pages. Names do not change the order."""
+    db.execute('CREATE TEMP TABLE own_name(face INTEGER PRIMARY KEY,member TEXT)')
+    db.executemany('INSERT INTO own_name VALUES(?,?)', ((face, member) for face, (_, member) in video_own.named(db).items()))
     db.execute("""CREATE TEMP TABLE review_face AS
         WITH face AS (SELECT min(id) AS id,video,coalesce(question,track) AS part,sum(seen) AS seen,max(member) AS member,max(aside) AS aside
                       FROM video_face GROUP BY 2,3),
              auto AS (SELECT f.video,coalesce(question,track) AS part,min(c.member) AS name FROM video_face f JOIN video_draw d ON d.face=f.id
                       JOIN video_check c ON c.id=d.round AND c.state='passed' AND c.enabled=1
-                      GROUP BY 1,2 HAVING count(DISTINCT c.member)=1)
-        SELECT face.id,face.video,CASE WHEN face.aside THEN 2 WHEN face.member IS NOT NULL OR auto.part IS NOT NULL THEN 1 ELSE 0 END AS state,
-               CASE WHEN face.member IS NULL THEN auto.name END AS automatic,
+                      GROUP BY 1,2 HAVING count(DISTINCT c.member)=1),
+             own AS (SELECT f.video,coalesce(question,track) AS part,min(o.member) AS name FROM video_face f JOIN own_name o ON o.face=f.id GROUP BY 1,2)
+        SELECT face.id,face.video,CASE WHEN face.aside THEN 2 WHEN face.member IS NOT NULL OR auto.part IS NOT NULL OR own.part IS NOT NULL THEN 1 ELSE 0 END AS state,
+               CASE WHEN face.member IS NULL THEN coalesce(auto.name,own.name) END AS automatic,
                1.0*face.seen/row_number() OVER (PARTITION BY face.video ORDER BY face.seen DESC,face.id) AS weight
-        FROM face LEFT JOIN auto ON auto.video=face.video AND auto.part=face.part""")
+        FROM face LEFT JOIN auto ON auto.video=face.video AND auto.part=face.part LEFT JOIN own ON own.video=face.video AND own.part=face.part""")
 
 
 def unnamed(store):
@@ -388,6 +430,21 @@ def summary(db, members, offset, reader, selected, results, view='todo', only=No
     return result
 
 
+def told(admin, db, key, right, own, names):
+    """After an answer about the face `key`: did it say that the album gave a wrong name by itself? Then this name goes, and
+    the album gives this person no more names by itself. When the face is nobody of the family, the video goes back to
+    "Videos to check" too, as a photo does after "This isn't Ben". Returns (what the page tells, hashes)."""
+    group = [face for face, in db.execute("""SELECT t.id FROM main.video_face f JOIN main.video_face t ON t.video=f.video
+        AND coalesce(t.question,t.track)=coalesce(f.question,f.track) WHERE f.id=?""", (key,))]
+    wrong = video_own.corrected(db, names, dict.fromkeys(group, right))
+    if not wrong:
+        return {}, []
+    added, stay = own
+    back = wrong.keys() & added - stay if right is None else set()
+    hashes = own_adds.take_back(admin.store.uploads, db, back) if back else []
+    return dict(ownPaused=sorted(set(wrong.values())), sentBack=len(back)), hashes
+
+
 def request(admin, payload):
     store = admin.store.uploads
     if not store:
@@ -401,7 +458,8 @@ def request(admin, payload):
         raise ValueError('Invalid request')
     if type(offset) is not int or not 0 <= offset <= 10000000 or not isinstance(member, str) or view not in (*VIEWS, 'ready'):
         raise ValueError('Invalid request')
-    with admin.people.lock, store.lock, closing(store.connect()) as db, db:
+    answers = action in ('teach', 'aside', 'answer')
+    with admin.import_review_lock if answers else nullcontext(), admin.people.lock, store.lock, closing(store.connect()) as db, db:
         db.execute('BEGIN' if action == 'list' else 'BEGIN IMMEDIATE')
         if getattr(admin.store, 'recognition_block', None):
             raise FileExistsError
@@ -409,7 +467,11 @@ def request(admin, payload):
         if member and member not in members:
             raise ValueError('Invalid member')
         review_scope(store, db)
-        placing, paused = action == 'place', []
+        placing, paused, moved, hashes = action == 'place', [], {}, []
+        if answers and type(key) is int:            # before the answer: what the album said by itself, and what somebody has worked on
+            names = video_own.named(db)
+            film = 'upload-' + names[key][0] if key in names else ''
+            own = own_adds.candidates(db, {film}, {'upload-' + video for video in visible(store, db)}) if film else (set(), set())
         if action in ('teach', 'aside'):
             placing, paused = teach(db, key, member if action == 'teach' else '', members, aside=action == 'aside')
         elif action == 'place':
@@ -425,8 +487,14 @@ def request(admin, payload):
             checks.toggle(db, member, payload.get('on'))
         elif action != 'list':
             raise ValueError('Invalid request')
+        if action == 'aside' or action == 'teach' and member or action == 'answer' and payload.get('answer') == 'no':
+            moved, hashes = told(admin, db, key, member if action == 'teach' else None, own, names)
+            if moved.get('sentBack'):
+                db.execute('DELETE FROM review_video WHERE video=?', (film[7:],))
         result = summary(db, members, offset, reader, member, payload.get('results') is True, view, only)
-        result['paused'] = paused
+        result.update(paused=paused, **moved)
+    if moved:
+        own_adds.refresh(admin, hashes)
     if placing:
         store.videos.wake.set()
     return result
