@@ -134,10 +134,10 @@ def confirmed_years(db, events, births):
 
 
 def choose(db, index, pending, store, births, rules, limit):
-    """{photo: (stamp, [(face, member)])} for waiting photos on which every face has a sure name.
+    """{photo: (stamp, [(face, member)])} for waiting photos with a sure name of somebody in the family.
 
-    Anything else keeps waiting: a face without a name can be a person the family wants to keep out. So can a face that
-    was found and is too small or blurred to compare. Such a face is only in the number of detections.
+    Other faces may stay without a name, also those too small or blurred to compare: a stranger beside the family does not
+    hold a photo back (the maintainer's decision, D13). People to keep out are left out by the app, before anything is sent.
 
     Nothing at all moves before an administrator has read the first announcement (own_adds.news)."""
     try:
@@ -196,14 +196,11 @@ def choose(db, index, pending, store, births, rules, limit):
                     member = names[face]
                     new.append((face, member))
             given.append(member)
-        if index.execute('SELECT detections FROM image WHERE photo=?', (photo,)).fetchone()[0] != len(given):
-            continue
-        # One person twice on a photo means that at least one of the two names is wrong.
         if earlier.get(photo, set()) != kept:
             continue
-        if not new or None in given or len(set(given)) != len(given) or len(given) < item.get('needPeople', 0):
-            continue
-        if set(given) & set(before_birth(item, births)):
+        given = [m for m in given if m]
+        # One person twice on a photo means that at least one of the two names is wrong. A name from before the birth, too.
+        if not new or len(set(given)) != len(given) or set(given) & set(before_birth(item, births)):
             continue
         if not all(face_audit.eligible_age(item, births.get(m), ()) for _, m in new):
             if years is None:
@@ -211,8 +208,11 @@ def choose(db, index, pending, store, births, rules, limit):
                 years = label_years(db, events, store.site_settings(), births)
                 for m, found in confirmed_years(db, events, births).items():
                     years.setdefault(m, set()).update(found)
-            if not all(face_audit.eligible_age(item, births.get(m), years.get(m, ())) for _, m in new):
-                continue
+            # A child without an example from about that time is a face without a name.
+            young = {m for _, m in new if not face_audit.eligible_age(item, births.get(m), years.get(m, ()))}
+            new, given = [(f, m) for f, m in new if m not in young], [m for m in given if m not in young]
+        if not new or len(given) < item.get('needPeople', 0):
+            continue
         chosen[photo] = stamp, new
         if len(chosen) >= limit:
             break

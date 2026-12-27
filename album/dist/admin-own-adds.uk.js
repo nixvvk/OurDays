@@ -1,4 +1,4 @@
-/* Sort imports: photos the album added by itself, because it was sure of every face on them. The list is open to look
+/* Sort imports: photos the album added by itself, because it was sure of somebody in the family on them. The list is open to look
    through, and each photo has a way back. ?own=ben#admin-held opens it for one person, ?own=-#admin-held for all. The
    overview says once whom the album has learned (the first time, nothing moves before that is read), and Automatic naming how far each person is. Loaded before admin.js, whose $,
    api, esc, toast, heldRun, load and resultPhotoLabel it uses once the page runs. */
@@ -20,7 +20,7 @@ const OwnAdds=(()=>{
   if(b.hidden){b.replaceChildren();return}
   const end=list.offset+list.photos.length,who=member?` · ${esc(Locale.member(member))}`:'';
   const pager=list.total>list.limit?`<div class="result-links"><button type="button" class="text-button" data-own-page="${list.offset-list.limit}" ${list.offset?'':'disabled'}>Попередня сторінка</button><span>${list.offset+1}–${end} / ${list.total}</span><button type="button" class="text-button" data-own-page="${end}" ${end<list.total?'':'disabled'}>Наступна сторінка</button></div>`:'';
-  b.innerHTML=`<div class="held-group"><p><strong>Фото, які альбом додав сам${who} · ${list.total}</strong><small>Альбом був певен щодо кожного обличчя на них. Якщо якесь фото не має бути в альбомі, поверніть його.</small></p>
+  b.innerHTML=`<div class="held-group"><p><strong>Фото, які альбом додав сам${who} · ${list.total}</strong><small>На кожному з них альбом певно впізнав когось із родини. Поруч можуть бути й інші люди. Якщо якесь фото не має бути в альбомі, поверніть його.</small></p>
    <div class="task-links">${member?'<button type="button" class="text-button" data-own-all>Показати всіх людей</button>':''}<button type="button" class="text-button" data-own-open aria-expanded="${open}">${open?'Закрити список':'Показати фото'}</button></div></div>
    ${open?(list.photos.length?`<div class="result-photos">${list.photos.map(card).join('')}</div>${pager}`:'<p class="muted">У цьому списку немає фото.</p>'):''}`;
  }
@@ -49,7 +49,7 @@ const OwnAdds=(()=>{
   const b=newsBox(),who=answer?.news||[];
   b.hidden=!who.length;b.onclick=ev=>{const button=ev.target.closest('[data-own-seen]');if(button)return seen(button)};
   b.innerHTML=!who.length?'':`<p><strong>${'Альбом навчився впізнавати цих людей за іменами з вашої фототеки'} · ${who.map(id=>esc(Locale.member(id))).join(', ')}</strong></p>
-   <p>${answer.started?'Тепер фото з цими людьми, що чекає, потрапляє в альбом саме, якщо альбом певен щодо кожного обличчя на ньому. Кожне таке фото можна повернути.':'Коли ви натиснете «Зрозуміло», фото, що чекають, потраплятимуть в альбом самі, якщо альбом певен щодо кожного обличчя на них. Кожне таке фото можна повернути. Доти нічого не зміниться.'}</p>
+   <p>${answer.started?'Тепер фото, що чекає, потрапляє в альбом саме, якщо альбом певно впізнав на ньому когось із цих людей, навіть коли поруч є хтось незнайомий. Кожне таке фото можна повернути.':'Коли ви натиснете «Зрозуміло», фото, що чекають, потраплятимуть в альбом самі, якщо альбом певно впізнав на них когось із цих людей, навіть коли поруч є хтось незнайомий. Кожне таке фото можна повернути. Доти нічого не зміниться.'}</p>
    ${answer.total?`<div class="task-links"><a href="?own=-#admin-held">${'Фото, які альбом додав сам'} · ${Number(answer.total)}</a></div>`:''}<div class="training-card-actions"><button type="button" class="text-button" data-own-seen="${esc(who.join(' '))}">Зрозуміло</button></div>`;
  }
  async function seen(button){

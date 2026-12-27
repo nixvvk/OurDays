@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-27 — A stranger beside the family does not hold a photo back
+
+- A waiting photo goes into the album by itself when the album is sure of at least one person of the family on it. Faces that it does not know, or cannot compare, stay without a name. Before, one such face kept the whole photo in Sort imports.
+- Still waiting: photos without a full date, the same person twice, a name from before the birth, fewer people of the family than the sender asked for, look-alikes, and every photo that the checks for private photos and documents hold back.
+- People to keep out are left out by the import app, before anything is sent. The album itself does not learn who they are.
+
 ## 2026-12-27 — Names on flagged photos, and old photos with a guessed date
 
 - **What was wrong.** A photo in Sort imports that is marked "May be intimate", as a document or as a pet never reached the face reader. Its card had no suggested name, however clear the face was, and did not say why.

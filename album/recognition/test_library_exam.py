@@ -245,8 +245,9 @@ class WholeWayTests(test_admin.AdminBase):
             with admin.import_review_lock:
                 self.assertTrue(live.place_imports(db, gen.revision(db), generation.token))
             rows = sorted(tuple(r) for r in db.execute('SELECT photo,member FROM person_system'))
-        self.assertEqual(rows, sorted([(waiting[0], 'anna'), (waiting[1], 'anna'), (waiting[1], 'ben')]))
-        self.assertEqual(set(waiting) & admin.album_index().keys(), set(waiting[:2]))
+        self.assertEqual(rows, sorted([(waiting[0], 'anna'), (waiting[1], 'anna'), (waiting[1], 'ben'), (waiting[2], 'ben')]))
+        # A stranger beside Ben does not hold the photo back. The photo with only a stranger waits.
+        self.assertEqual(set(waiting) & admin.album_index().keys(), set(waiting[:3]))
 
 
 if __name__ == '__main__':
