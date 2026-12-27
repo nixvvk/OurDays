@@ -271,6 +271,21 @@ internal static partial class UiSelfCheck
             if (mode is "interrupt-after-1" or "full" or "empty-members" or "dark-theme")
             {
                 ConfigurePeopleRules(window, keepOutLabel);
+                var protectedRules = activeSelection.Rules.Values.Where(r => r.KeepOut || r.WithOthers).ToArray();
+                var matched = activeSelection.Rules.Values.FirstOrDefault(r => r.Include != null && !r.WithOthers &&
+                    !r.KeepOut && r.Include.Matches(r.Label) && !r.Include.IsPet);
+                if (matched != null)
+                {
+                    var before = matched.Include;
+                    matched.Include = null;
+                    window.LabelSearch.Text = "no matching label here";
+                    window.IncludeAllLabels.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Check(matched.Include == null, "Include all ignored the filter");
+                    window.LabelSearch.Clear();
+                    window.IncludeAllLabels.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Check(matched.Include == before, "Include all did not restore a matching label");
+                    Check(protectedRules.All(r => r.KeepOut || r.WithOthers), "Include all changed a protected rule");
+                }
             }
             if (mode == "full")
             {

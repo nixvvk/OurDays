@@ -282,6 +282,19 @@ final class Wizard: ObservableObject {
         stage = .people
     }
 
+    func includeAllShown() {
+        var next = policy
+        var rules = next.rules
+        for person in shown where skippedCards[person.id] == nil {
+            guard (rules[person.id] ?? .neutral) == .neutral,
+                  !person.pet || next.includePets else { continue }
+            rules[person.id] = .include
+        }
+        guard rules != next.rules else { return }
+        next.rules = rules
+        policy = next
+    }
+
     func selectExamples() {
         guard demo else { return }
         var p = policy

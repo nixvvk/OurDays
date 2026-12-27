@@ -302,7 +302,6 @@ struct WizardView: View {
                 }
             }
             Label(previewText("Try the demo to practice without library access.", "Спробуйте демоверсію без доступу до медіатеки."), systemImage: "sparkles")
-            Label(previewText("For a first import, choose a short date range in Rules.", "Для першого імпорту виберіть короткий період у розділі «Правила»."), systemImage: "calendar")
             Label(previewText("Connect your home album in Rules, or save private copies on this Mac.", "Під’єднайте домашній альбом у розділі «Правила» або збережіть копії на цьому Mac."), systemImage: "folder")
             note(previewText("The Apple Photos reader is experimental. Library check tests whether your People cards can be read on this Mac.", "Зчитування з Фото Apple є експериментальним. Перевірте, чи доступні на цьому Mac картки людей."))
         }
@@ -411,6 +410,7 @@ struct WizardView: View {
                 TextField(previewText("Find a person", "Знайти людину"), text: $model.query).textFieldStyle(.roundedBorder)
                     .frame(maxWidth: 260)
                 Spacer()
+                Button(previewText("Include all", "Додати всіх")) { model.includeAllShown() }
                 if model.demo { Button(previewText("Select sample family", "Вибрати родину з прикладу")) { model.selectExamples() } }
                 Button(previewText("Refresh", "Оновити")) { Task { await model.refresh() } }
             }

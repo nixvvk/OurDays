@@ -37,6 +37,31 @@ public partial class MainWindow
             Margin = new Thickness(5, 0, 15, 0) });
     }
 
+    private void IncludeAllClick(object sender, RoutedEventArgs e)
+    {
+        if (selection == null || step != 2) return;
+        var roster = selection.MembersByGroup;
+        int added = 0;
+        foreach (var rule in selection.Rules.Values)
+        {
+            if (rule.KeepOut || rule.WithOthers || rule.Include != null ||
+                !rule.Label.Contains(LabelSearch.Text, StringComparison.OrdinalIgnoreCase)) continue;
+            var matches = roster.Where(m => m.Matches(rule.Label)).Take(2).ToArray();
+            if (matches.Length != 1 || (matches[0].IsPet && !selection.IncludePets)) continue;
+            if (selection.Rules.Values.Any(r => r.WithOthers && r.Include?.Id == matches[0].Id)) continue;
+            rule.Include = matches[0];
+            added++;
+        }
+        if (added > 0)
+        {
+            rulesChanged = true;
+            RenderLabels();
+            UpdateStartDateNotes();
+        }
+        Feedback.Text = Strings.T($"Included {added} matching labels. Check any names without a match.",
+            $"Додано підписів зі збігом: {added}. Перевірте імена без збігу.");
+    }
+
     private void LabelsChanged(object sender, TextChangedEventArgs e)
     {
         labelPage = 0;
