@@ -42,16 +42,19 @@ The current service starts a compatible worker in `--scores-v1` mode. It sends a
 
 One JSON line of at most 2,048 bytes must contain version 1, the matching request, both pinned model revisions and exactly nine finite scores from zero to one. The service rejects incomplete, late or mismatched replies. No scores go to a browser, log, album database or support report.
 
-- A photo is held for review when either of these is true:
-  - a direct detection of exposed genitals or exposed female breasts scores **0.25 or higher**;
-  - the private-scene score scores **0.40 or higher**.
+- A photo is held for review when any of these is true:
+  - a direct detection of exposed genitals, exposed female breasts, or (when the separate scene tables are present) exposed anus or buttocks scores **0.25 or higher**;
+  - when the optional `bare.f32` and `bare_small.f32` tables are present, `bare_small` scores **0.70 or higher** (a direct hold that Safe answers cannot weaken);
+  - the private-scene score (`context`) scores **0.40 or higher** — and when `outdoor.f32` and `private_scene.f32` are present, only when `outdoor < 0.20` or `private_scene >= 0.50`, plus `bare >= 0.05` when `bare.f32` and `bare_small.f32` are present.
 
-  These are the starting values. [Your answers](#what-it-learns-from-your-answers) can move them within fixed bounds.
+  These are the starting values. [Your answers](#what-it-learns-from-your-answers) can move breasts (up to 0.70) and `context` (between 0.35 and 0.55) within fixed bounds; exposed genitals, anus, buttocks and `bare_small` never rise. Albums without the optional tables keep the earlier rule (`context >= 0.40` or genitals/breasts `>= 0.25`, or the `outdoor` / `private_scene` rule when only those two tables exist).
 
-  Buttocks, pose and erotic scores alone never hold a photo. The scores cannot establish the extent of exposure or predict accuracy. No rule catches everything. Review before sharing.
-- **Why this rule.** It is the maintainer's choice. In local checks, direct detections alone at 0.60 missed most private photos. Adding the scene check finds far more, and it holds only a small share of ordinary photos.
+  **Videos** count their pictures. A video waits as private when a part of the body shows in two of its pictures, or when at least half of its pictures would hold a photo. One sign is not enough, because in a video of a beach or a pool some picture nearly always looks private. The price: a private moment of a second or two can pass, so watch a video before you share it widely.
+
+  Pose and erotic scores alone never hold a photo. The scores cannot establish the extent of exposure or predict accuracy. No rule catches everything. Review before sharing.
+- **Why this rule.** It is the maintainer's choice. In local checks, direct detections alone at 0.60 missed most private photos. Adding the scene check finds far more, and separating indoor/outdoor, private-scene and bare-skin competitions keeps ordinary swimwear and clothed family photos from piling up in Sort imports while still holding private photos.
 - **Training.** See [What it learns from your answers](#what-it-learns-from-your-answers). Thresholds learned under the 0.60 start are not reused. Automatic hiding requires verification for the current rule. Administrators can [recheck earlier imports](#recheck-earlier-imports) without changing their decisions.
-- Screen at 0.80 or above and at least as high as paper suggests a screenshot. Otherwise paper at 0.50 or above suggests a document. Either can coexist with a privacy hold.
+- Document and screenshot visual cues live in `album/hosting/document_scores.py`. When the separate `id_card.f32` table is present, a photo waits as a document at `id_card >= 0.80`, `paper >= 0.98`, `paper >= 0.90` together with `id_card >= 0.60`, or `paper >= 0.40` with a second OCR sign; screenshots wait at `screen >= 0.93` (or lower with a top clock or dense OCR text). Without `id_card.f32`, screen at 0.80 or above (and `>= paper`) suggests a screenshot and paper at 0.50 or above suggests a document. Either can coexist with a privacy hold.
 
 An older service can still use the one-word protocol with a new worker. The new service recognizes the preceding worker by its script checksum and keeps its more conservative decisions until that worker is updated. It never falls back to one-word replies after a failed score check.
 
@@ -116,7 +119,7 @@ On a standard installation (`album/setup_readers.py` or `scripts/album-service.p
 |---|---|
 | `privacy_worker.py` | The worker script. |
 | `venv/bin/python` (`venv\Scripts\python.exe` on Windows) | An isolated Python environment (macOS, Linux or Windows, 64-bit CPython 3.12, 3.13 or 3.14) with NumPy, OpenCV headless, ONNX Runtime (CPU), Tokenizers and NudeNet 3.4.2 (`album/workers.lock`). |
-| `clip/vision_model.onnx`, plus either `clip/prompts.f32` or `clip/text_model.onnx` + `clip/tokenizer.json` | CLIP ViT-B/32 files pinned to `CLIP_REVISION` (`CLIP_FILES`). Setup can precompute the fixed prompt vectors offline into `clip/prompts.f32` alongside `vision_model.onnx` so runtime workers do not load the 254 MB `text_model.onnx` or `tokenizer.json`; both layouts are verified by `privacy_worker.py` and `Admin.optional_tools`. |
+| `clip/vision_model.onnx`, plus either `clip/prompts.f32` (and optional `pets.f32`, `id_card.f32`, `outdoor.f32`, `private_scene.f32`, `bare.f32`, `bare_small.f32`) or `clip/text_model.onnx` + `clip/tokenizer.json` | CLIP ViT-B/32 files pinned to `CLIP_REVISION` (`CLIP_FILES`). Setup precomputes the fixed prompt vectors offline into `clip/prompts.f32` and the optional separate competition tables (`pets.f32`, `id_card.f32`, `outdoor.f32`, `private_scene.f32`, `bare.f32`, `bare_small.f32`) alongside `vision_model.onnx` so runtime workers do not load the 254 MB `text_model.onnx` or `tokenizer.json`. Updating an album that already has readers builds a new reader folder with all current tables from the cached models without re-downloading them; both slim and full layouts are verified by `privacy_worker.py` and `Admin.optional_tools`, and `scripts/check-readers.py` checks all seven tables. |
 
 The detector file `320n.onnx` comes inside the NudeNet wheel and is also pinned (`REGION_FILE`). The worker verifies its model files before each start. About 620 MB of downloaded screening files are verified during setup (or ~364 MB in the active runtime folder when `clip/prompts.f32` replaces `text_model.onnx` and `tokenizer.json`). ONNX Runtime telemetry is switched off before import. Manual install, recovery and verify commands are in [hosting README](../../album/hosting/README.md#restore-or-install-local-upload-screening). Worker verification commands:
 

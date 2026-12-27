@@ -32,7 +32,7 @@ REASONS = {
     'document': 'looks like a document',
     'private': 'the privacy check holds it',
     'small': 'too small or not readable for the privacy check',
-    'hidden': 'a copy of a hidden video',
+    'hidden': 'a hidden import or a copy of a hidden video',
     'back': 'somebody sent it back',
     'date': 'no date, or only a guessed one',
     'failed': 'the faces could not be read',
@@ -90,7 +90,9 @@ def save(db, sure, doubt, asked):
 def judge(db, videos=None, people=None):
     """{video: (word, [(face, member)])} for all waiting videos, or for some. The faces are those with a sure name.
     `people`: who can be named in this album now."""
-    rows = db.execute("""SELECT f.id,f.status,f.details,b.payload FROM video_files f JOIN upload_batches b ON b.id=f.batch
+    rows = db.execute("""SELECT f.id,f.status,f.details,b.payload,
+        EXISTS(SELECT 1 FROM import_hidden WHERE batch=f.batch)
+        FROM video_files f JOIN upload_batches b ON b.id=f.batch
         WHERE f.status IN ('similar','document') AND b.published=1 AND json_type(b.payload,'$.discarded') IS NULL ORDER BY f.rowid""").fetchall()
     now, done = matching.state(db)
     may = library_names.allowed(db)
@@ -105,8 +107,8 @@ def judge(db, videos=None, people=None):
     for face, video, start, long, member, aside in db.execute('SELECT id,video,start,seen,member,aside FROM video_face ORDER BY id'):
         seen['faces'].setdefault(video, []).append(dict(id=face, start=start or 0, end=(start or 0) + max(0, long - 500), named=member, aside=aside,
                                                         sure=sure.get(face), doubt=doubt.get(face, ())))
-    return {video: word(video, status, json.loads(details), json.loads(batch).get('import', {}), seen)
-            for video, status, details, batch in rows if videos is None or video in videos}
+    return {video: ('hidden', []) if hidden else word(video, status, json.loads(details), json.loads(batch).get('import', {}), seen)
+            for video, status, details, batch, hidden in rows if videos is None or video in videos}
 
 
 def word(video, status, details, sent, seen):
@@ -194,7 +196,7 @@ def step(store, admin):
     if getattr(admin.store, 'recognition_block', None):
         return False
     with closing(store.connect()) as db:
-        if not own_adds.started(db) or not library_names.allowed(db):
+        if not matching.current(db, store) or not own_adds.started(db) or not library_names.allowed(db):
             return False
         # Everything that can change an answer: names, videos, faces, permissions, and what an administrator said.
         mark = (matching.state(db), db.execute('SELECT revision FROM video_epoch').fetchone()[0], db.execute('SELECT max(id) FROM admin_log').fetchone()[0])
@@ -206,7 +208,7 @@ def step(store, admin):
         return False
     with admin.import_review_lock, admin.people.lock, store.lock, closing(store.connect()) as db, db:
         db.execute('BEGIN IMMEDIATE')
-        if getattr(admin.store, 'recognition_block', None):
+        if not matching.current(db, store):
             return False
         people = family(admin)
         may, moved = library_names.allowed(db) & people, 0
@@ -235,13 +237,15 @@ def give(db, video, names):
     db.executemany('INSERT OR IGNORE INTO video_system VALUES(?,?,?,?)', ((video, member, face, stamp['at']) for face, member in names if member not in named))
 
 
-def withdrawn(db, batch, people):
+def withdrawn(db, batch, people, uploads):
     """The videos of `give` that the album would not add any more, although they are on their way into an event. Between the
     two steps somebody can take a permission away, forget a person or change an answer. Called in the writing transaction."""
     rows = [(ident, json.loads(raw)) for ident, raw in db.execute(
         "SELECT id,details FROM video_files WHERE batch=? AND status='ready' AND json_type(details,'$.ownStep')='object'", (batch,))]
     if not rows:
         return set()
+    if not matching.current(db, uploads):
+        return {ident for ident, _ in rows}
     given = {ident: {member for member, in db.execute('SELECT member FROM video_system WHERE video=?', (ident,))} for ident, _ in rows}
     may = library_names.allowed(db) & set(people)
     # `judge` looks at waiting videos, so they wait again for the moment of the question.
@@ -294,6 +298,26 @@ def restore(details):
     """The video waits as it did before the album took it."""
     details['asked'] = details.pop('ownStep')['asked']
     details['awaitPeople'] = True
+
+
+def cancel_pending(db, *, batch=None, member=None):
+    """Videos that the album was just adding by itself wait again: of an import that is hidden, or with a person who is
+    forgotten or gets no more names, or all. Inside that transaction, so that no older version of the album adds them."""
+    if {name for name, in db.execute("SELECT name FROM sqlite_master WHERE name IN ('video_files','video_system')")} != {'video_files', 'video_system'}:
+        return
+    if batch is None and member is None:
+        condition, value = '? IS NULL', None
+    elif member is not None:
+        condition, value = 'id IN (SELECT video FROM video_system WHERE member=?)', member
+    else:
+        condition, value = 'batch=?', batch
+    rows = db.execute(f"""SELECT id,details FROM video_files WHERE status='ready' AND {condition}
+                          AND json_type(details,'$.ownStep')='object'""", (value,)).fetchall()
+    for video, raw in rows:
+        details = json.loads(raw)
+        restore(details)
+        db.execute("UPDATE video_files SET status='similar',details=? WHERE id=?", (json.dumps(details), video))
+        db.execute('DELETE FROM video_system WHERE video=?', (video,))
 
 
 def send_back(db, photo):

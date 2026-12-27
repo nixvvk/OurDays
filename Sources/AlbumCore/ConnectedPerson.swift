@@ -27,6 +27,9 @@ extension History {
 
     private static func named(_ library: Catalog) -> Set<String> { Set(library.people.lazy.filter { !$0.unnamed && !$0.pet }.map(\.id)) }
 
+    /// Something was imported from here before. The day of the last import can be unknown all the same: one photo that did not get through keeps it back.
+    public var sentPhotos: Bool { receipts.values.contains { $0.result != .failed } }
+
     /// Photos that this computer has not handed over in their present version. The album still looks at each one again.
     public func unsent(_ shots: [Shot]) -> [Shot] {
         shots.filter { shot in

@@ -34,8 +34,8 @@ struct ConnectedExample {
         return shot
     }
 
-    /// As the window is after the first import of Mia and Alex, with its first photo sent.
-    func imported(on text: String) throws {
+    /// As the window is after the first import of Mia and Alex, with its first photo sent. `stuck`: another photo did not get through.
+    func imported(on text: String, stuck: Bool = false) throws {
         var history = History()
         history.policy.media = .photos
         history.policy.rules = ["mia": .include, "alex": .withOthers]
@@ -47,9 +47,12 @@ struct ConnectedExample {
         history.send(for: "mia", in: album)
         history.remember(peopleIn: Catalog(people: [mia, alex], shots: []))
         history.record(shot("sent", ["mia"], text), as: .confirmed)
+        if stuck { history.record(shot("stuck", ["mia"], text), as: .failed) }
         try store.save(history)
         _ = try store.begin(ImportRun(read: text, media: .photos, rules: history.policy.rules), expected: history)
-        try store.finish(TransferProgress())
+        var result = TransferProgress()
+        result.failed = stuck ? 1 : 0
+        try store.finish(result)
     }
 
     /// The window after "Look for new photos" has read the library, before the album is asked.

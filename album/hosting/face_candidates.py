@@ -6,9 +6,11 @@ import json
 
 if __package__:
     from .face_audit import eligible_age
+    from .grown_up import effective_born
     from .people_input import HELD
 else:
     from face_audit import eligible_age
+    from grown_up import effective_born
     from people_input import HELD
 
 
@@ -43,10 +45,11 @@ def plan(source, output):
             born = source.birthdays.get(member) or ''
             if member not in photos[p].get('ineligible',()) and day.isoformat() >= born:
                 verified[member].add(day.year)
+    adults = getattr(source, 'adults', {})
     policies = {}
     for member,stats in output['people'].items():
         agreement = stats.get('agreement',{})
-        policies[member] = digest([member,rule,source.birthdays.get(member),sorted(verified[member]),
+        policies[member] = digest([member,rule,effective_born(member,source.birthdays,adults),sorted(verified[member]),
                                    agreement.get('score'),agreement.get('margin')])
 
     # Union event, stack and duplicate links before taking any representatives.
@@ -70,7 +73,7 @@ def plan(source, output):
         # A photo that a check holds back is nobody's test question.
         if (not m or photos[p]['event'].startswith(HELD) or m not in policies or scene in excluded or (m,scene) in seen or
                 m in photos[p].get('ineligible',()) or r.get('saved') or
-                not eligible_age(source.calendar[p],source.birthdays.get(m),verified[m])):
+                not eligible_age(source.calendar[p],effective_born(m,source.birthdays,adults),verified[m])):
             continue
         targets[p,r['index']] = m
         seen.add((m,scene))

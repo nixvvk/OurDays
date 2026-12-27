@@ -59,7 +59,7 @@ function showLogin(message=''){
  }
  clearTimeout(importPoll);importSession++;processingFailures=[];renderRunProgress([]);renderProcessing(null);window.AdminOverview?.clear?.();
  clearTimeout(refreshTimer);clearTimeout(renderBackup.timer);clearTimeout(overviewScanTimer);
- savedForm=null;peopleResume=null;resetPeople();seatPeople(false);heldChecked.clear();heldSelected.clear();heldPeople.clear();HeldNames.clear();HeldDates.clear();OwnAdds.clear();TellUs.clear();ImportPeople.clear();reviewPicked.clear();picked.clear();hiddenReason='all';$('#hidden-filters').replaceChildren();
+ savedForm=null;peopleResume=null;resetPeople();seatPeople(false);heldChecked.clear();heldSelected.clear();heldPeople.clear();HeldNames.clear();HeldDates.clear();OwnAdds.clear();TellUs.clear();ImportPeople.clear();window.AdminGrownUp?.clear?.();reviewPicked.clear();picked.clear();hiddenReason='all';$('#hidden-filters').replaceChildren();
  resetCoversTraining();
  heldOffset=0;heldKind='all';coverState=null;coverOpen=0;seriesContinue=0;seriesShown='';seriesKeep.clear();held=null;review=null;data=null;
  for(const d of document.querySelectorAll('dialog[open]'))d.close();
@@ -453,7 +453,7 @@ async function watchImports(session){
   if(session!==importSession||workspace.hidden)return;
   const rows=result.background||[];
   active=result.processing?.state==='processing'||rows.some(r=>r.state==='processing'||r.state==='receiving');
-  TellUs.progress(active);
+  TellUs.progress(active);window.AdminGrownUp?.progress?.(active);
   renderRunProgress(rows);
   renderProcessing(result.processing);
   if(activeTool==='history'&&importsData&&JSON.stringify(importsData.background||[])!==JSON.stringify(rows)){
@@ -563,7 +563,7 @@ async function hideImport(batch,button){
    toast(shared?`Немає фото для приховування. Фото, які також є в іншому імпорті, залишаться видимими (${shared}).`:'У цьому імпорті не залишилося видимих фото для приховування.');
    return false;
   }
-  const details=[`Буде приховано: ${count}. Цей крок можна скасувати або повернути фото пізніше на сторінці «Приховані фото й відео».`,shared?`Фото, які також надіслані в іншому імпорті, залишаться видимими: ${shared}.`:''].filter(Boolean).join('\n\n');
+  const details=[`Буде приховано: ${count}. Цей крок можна скасувати або повернути фото пізніше на сторінці «Приховані фото й відео».`,preview.waiting?`Ще чекають · ${Number(preview.waiting)}. Вони чекатимуть на перевірку, доки ви самі не додасте їх або не скасуєте приховування імпорту.`:'',shared?`Фото, які також надіслані в іншому імпорті, залишаться видимими: ${shared}.`:''].filter(Boolean).join('\n\n');
   const result=await askAdmin('history',`Приховати цей імпорт (${count})?`,'Приховати все з цього імпорту',details,{danger:true,submit:()=>api('/api/admin/imports/hide',{batch,ticket:preview.ticket})});
   if(result){
    toast(`Приховано фото: ${result.count}`);
@@ -955,6 +955,10 @@ async function answerTrip(body,undo=false,again=false){
   toast(undo?'Вибір події скасовано.':body.choice==='later'?'Відкладено.':
    'Фото розподілено · '+result.changed+(result.skipped?' · Ще вирішити · '+result.skipped:''));
   await loadTripQueue(list.offset);
+  // The days of the photos that stayed, with the reason of each.
+  const left=new Map(),alert=box.querySelector('[role=alert]');
+  for(const p of result.problems||[])left.set(p.error,(left.get(p.error)||new Set()).add(p.date?fmt(p.date):'?'));
+  if(left.size&&alert)alert.textContent=[...left].map(([why,days])=>[...days].join(', ')+': '+Locale.error(why)).join(' ');
  }catch(err){
   if(version!==navigation||id!==tripLoading)return;
   if(err.status===409){
@@ -966,8 +970,7 @@ async function answerTrip(body,undo=false,again=false){
    }
    toast('Альбом змінився. Показано актуальний список.');
   }else{
-   status.textContent=err.body?.error?.startsWith('Other photos would move too')?
-    'Перемістяться й інші фото. Спочатку перегляньте зміни групування.':err.message;
+   status.textContent=err.message;
    status.scrollIntoView({block:'nearest'});
   }
  }finally{box.inert=false}
@@ -1905,6 +1908,8 @@ function heldLabels(){
  return labels;
 }
 function archiveChoice(p){return !p.private&&(p.document?p.documentPrintProof:p.archiveProof)}
+// A picture with a recorded date is seldom an old print. It needs no button of its own: tick it and use the one above.
+function archiveButton(p){return archiveChoice(p)&&(p.document||!p.date)}
 function heldEligible(p){return !p.private||heldChecked.has(p.id)}
 function privateTab(kind){return ['sensitive','recheck','flagged','unverified'].includes(kind)}
 function resumeTab(kind){return kind==='sensitive'||kind==='recheck'}
@@ -1960,7 +1965,7 @@ function renderHeld(){
    ${p.petFound?'<strong class="paper-alert">Програма знайшла тварину</strong>':''}
    ${p.needPeople?'<small>Відправник просив фото, де є щонайменше двоє членів родини</small>':''}
    ${p.screenshot?'<strong class="paper-alert">Схоже на знімок екрана</strong>':p.document?'<strong class="paper-alert">Схоже на документ</strong>':''}${p.private?`<strong class="paper-alert">${held.recheck&&heldKind==='recheck'?'Оголеності не виявлено':held.recheck&&heldKind==='unverified'?'Потрібна ручна перевірка':p.unavailable?'Перевірку приватності не завершено':'Можливо інтимне'}</strong><small data-private-note>${heldKind==='recheck'?'Перегляньте тут або відновіть імпорт перевірених фото вище.':'Перевірте окремо, перш ніж показати іншим.'}</small><button type="button" class="held-confirm" data-held-confirm hidden>Можна показати всім · вибрати</button>`:''}
-   ${archiveChoice(p)?'<button type="button" class="admin-restore" data-print-document disabled>Додати до старих фото</button><small>Це перезняте старе фото? Рік та імена можна не вказувати.</small>':''}
+   ${archiveButton(p)?'<button type="button" class="admin-restore" data-print-document disabled>Додати до старих фото</button><small>Це перезняте старе фото? Рік та імена можна не вказувати.</small>':''}
    ${HeldDates.field(p)}
    ${p.unmapped||suggested.length<(p.suggested||[]).length?'<strong class="paper-alert">Перевірте імена з фототеки</strong>':''}
    ${suggested.length?`<small>Імена з імпорту · ${suggested.map(id=>esc(labels.get(id))).join(', ')}</small>`:''}
@@ -2049,8 +2054,8 @@ function updateHeld(){
    // A selected print below the viewport must finish loading even if
    // the administrator stays at the bulk controls.
    if(check&&image.loading==='lazy')image.loading='eager';
-   if(archiveChoice(photo))card.querySelector('[data-print-document]').disabled=!image.naturalWidth;
-   else{
+   if(archiveButton(photo))card.querySelector('[data-print-document]').disabled=!image.naturalWidth;
+   if(!archiveChoice(photo)){
     card.querySelector('[data-held-add]').disabled=!image.naturalWidth;
     continue;
    }
@@ -2152,7 +2157,8 @@ async function heldPage(offset,limit,category=heldKind){
 }
 async function heldStep(action,photos){
  const all=action==='dismiss-unsure';
- const n=action==='dismiss-copies'?held.counts.copy:action==='add-frames'?held.counts.frame:all?held.counts.unsure:photos.length;
+ if(action==='add-frames'){photos=held.frames?.slice();if(!photos?.length)return}
+ const n=action==='dismiss-copies'?held.counts.copy:action==='add-frames'?photos.length:all?held.counts.unsure:photos.length;
  if(action==='add-frames'){
   if(!await askAdmin('held',`Додати до стосів схожі фото (${n})?`,'Додати до стосів',
    'Кожне фото опиниться за схожим знімком. Обкладинки залишаться без змін. Цей крок можна скасувати.'))return;
@@ -2193,7 +2199,8 @@ async function addOldPhotos(chosen,fromQueue=false){
  const documents=chosen.some(p=>p.document);
  const dated=chosen.filter(p=>p.date).length;
  const photos=chosen.map(p=>({photo:p.id,members:[...(heldPeople.get(p.id)||[])],...HeldNames.sent(p.id),differentPhoto:true,
-  ...(p.document?{printProof:p.documentPrintProof,notDocument:true,ignoreCaptureDate:!!p.date}:{printProof:fromQueue?p.archiveProof:p.printProof})}));
+  ...(p.document?{printProof:p.documentPrintProof,notDocument:true}:{printProof:fromQueue?p.archiveProof:p.printProof}),
+  ...(p.document||p.date?{ignoreCaptureDate:!!p.date}:{})}));
  const note=documents?'Усі вибрані зображення перевірено. Це старі фото без документів чи знімків екрана. Додати їх до сімейного альбому лише з вибраними іменами.':
   'Я перевірив ці старі фото. Показати їх родині без дати. Додати лише вибрані імена.';
  const warning=dated?'\n\n'+'Знімки із записаною датою'+' · '+dated+'\n'+'В альбомі буде вказано «Рік невідомий». Дати в оригінальних файлах збережуться.':'';
@@ -2202,7 +2209,7 @@ async function addOldPhotos(chosen,fromQueue=false){
  return heldRun(async()=>{
   const r=await api('/api/admin/held/add-many',{photos,oldPhotos:true,...(documents?{documentPrints:true}:{})});
   for(const p of chosen){heldPeople.delete(p.id);heldSelected.delete(p.id)}
-  toast('Додано до старих фото · '+r.added);
+  toast(heldAddResult(r,'Додано до старих фото · '+r.added));
   await load();
  });
 }
@@ -3959,7 +3966,7 @@ $('#members-form').onsubmit=async ev=>{
    ...(isPet?{kind:'pet'}:{album:f.querySelector('[name=album]')?.checked!==false}),
    ...(birth&&birth.value!==birth.defaultValue?{birthday:birth.value.trim()}:{})};
  });
- try{const r=await api('/api/admin/members',{members,revision:family.revision});toast(r.changed.length?'Склад родини збережено':'Змін немає');if(window.AlbumSettings)window.AlbumSettings.members=r.members.map(({use,birthday,...m})=>m);familyChecked=true;editingFamily=false;window.AdminFamily?.setDirty?.(false);await load();if(activeTool==='members'){ImportPeople.load();$('#care-saved').hidden=false;$('#care-saved').scrollIntoView({block:'nearest'})}}catch(err){$('#members-error').textContent=err.status===409?'Склад родини або позначки на фото змінилися. Оновіть сторінку й перевірте ще раз.':err.message}
+ try{const r=await api('/api/admin/members',{members,revision:family.revision});toast(r.changed.length?'Склад родини збережено':'Змін немає');if(window.AlbumSettings)window.AlbumSettings.members=r.members.map(({use,birthday,...m})=>m);familyChecked=true;editingFamily=false;window.AdminFamily?.setDirty?.(false);await load();if(activeTool==='members'){ImportPeople.load();window.AdminGrownUp?.load?.();$('#care-saved').hidden=false;$('#care-saved').scrollIntoView({block:'nearest'})}}catch(err){$('#members-error').textContent=err.status===409?'Склад родини або позначки на фото змінилися. Оновіть сторінку й перевірте ще раз.':err.message}
 };
 let accounts=null;
 function renderAccounts(){
@@ -5491,7 +5498,7 @@ function drawAutoName(){
    <div class="training-card-head"><strong>${esc(p.name||p.member)}</strong><span class="training-badge">${p.enabled?'Автоназивання увімкнено':p.paused?'Призупинено':'Лише підказки'}</span></div>
    <p class="muted">${esc(autoNameAuditText(p))}</p>
    ${!p.enabled&&!p.paused&&p.library?.state==='off'?`<p>${'Автоназивання вимкнено. Його хтось вимкнув, або воно припинилося, коли альбом заново прочитав обличчя.'}</p>`:''}
-   ${OwnAdds.exam(p)}${OwnAdds.button(p)}
+   ${OwnAdds.exam(p)}${OwnAdds.doubts(p)}${OwnAdds.button(p)}
    ${consent}
    <div class="training-card-actions">${toggleBtn}${auditBtn}${checkBtn}${forgetBtn}</div>
    ${Number.isInteger(p.total)&&p.total>0?`<p class="muted">${esc(`Імен, поставлених системою: ${p.total}. Показано: ${recent.length}.`)}</p>`:''}
@@ -5766,7 +5773,7 @@ $('#other-faces-list')?.addEventListener('change',ev=>{
  const btn=sel.closest('.other-face-card')?.querySelector('[data-other-act="assign"]');if(btn)btn.disabled=!sel.value;
 });
 $('#autoname-list')?.addEventListener('click',ev=>{
- const rec=ev.target.closest('[data-autoname-recover]');
+ const says=ev.target.closest('[data-name-says]'),rec=ev.target.closest('[data-autoname-recover]');if(says)return OwnAdds.answer(says);
  if(rec&&!rec.disabled)return recoverAutoName(rec.dataset.autonameRecover);
  const toggle=ev.target.closest('[data-autoname-toggle]');
  if(toggle&&!toggle.disabled)return toggleAutoName(toggle.dataset.autonameToggle,toggle.dataset.next==='on');
@@ -6010,7 +6017,7 @@ async function overviewScans(version){
  if(states.some(s=>['queued','running'].includes(s?.state)))overviewScanTimer=setTimeout(()=>overviewScans(version),5000);
 }
 async function overview(version){
- OwnAdds.news(version);TellUs.load(version);
+ OwnAdds.news(version);TellUs.load(version);window.AdminGrownUp?.load?.(version);
  const signal=tabSignal();
  if(window.AdminOverview)return AdminOverview.load(version,{
   signal,current:()=>version===navigation,
@@ -6583,7 +6590,7 @@ async function openTool(move=false){
      petScan();
     }
     break;
-   case 'members':await loadMembers();await ImportPeople.load();break;
+   case 'members':await loadMembers();await ImportPeople.load();await window.AdminGrownUp?.load?.();break;
    case 'backup':await loadBackup();break;
    case 'accounts':await loadAccounts();break;
    case 'history':await loadHistory(version);break;

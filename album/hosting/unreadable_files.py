@@ -323,4 +323,10 @@ def route(admin, method, path, payload):
         except ImportError:
             import shared_edits, tell_us
         return tell_us.done(admin, payload) if method == 'POST' else tell_us.state(admin, shared_edits.ALBUM_VERSION, shared_edits.SCHEMA_VERSION)
+    if path == '/api/admin/grown-up':
+        try:
+            from . import grown_up
+        except ImportError:
+            import grown_up
+        return grown_up.save(admin, payload) if method == 'POST' else grown_up.state(admin)
     return None

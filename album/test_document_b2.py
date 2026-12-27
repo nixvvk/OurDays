@@ -1,4 +1,5 @@
 """Tests for B2* document rules, single-owner limits, Portuguese/Ukrainian OCR cues, and backward compatibility."""
+from contextlib import closing
 import json
 from pathlib import Path
 import secrets
@@ -32,6 +33,12 @@ class DocumentB2Tests(unittest.TestCase):
         self.assertEqual(screening.admission({**calm, 'paper': .70}, id_card=.10)[1], 'clear')
         self.assertEqual(screening.admission({**calm, 'paper': .99}, id_card=.10)[1], 'document')
         self.assertEqual(screening.admission({**calm, 'paper': .30}, id_card=.82)[1], 'document')
+        # Paired paper >= .90 and id_card >= .60 holds in visual_verdict (both sides of both limits).
+        self.assertEqual(ds.PAPER_ID_HOLD, .90)
+        self.assertEqual(ds.ID_CARD_PAPER_HOLD, .60)
+        self.assertEqual(screening.admission({**calm, 'paper': .90}, id_card=.60)[1], 'document')
+        self.assertEqual(screening.admission({**calm, 'paper': .899}, id_card=.60)[1], 'clear')
+        self.assertEqual(screening.admission({**calm, 'paper': .90}, id_card=.599)[1], 'clear')
         self.assertEqual(screening.admission({**calm, 'screen': .85}, id_card=.05)[1], 'clear')
         self.assertEqual(screening.admission({**calm, 'screen': .94}, id_card=.05)[1], 'screenshot')
         # Without id_card (legacy worker), previous starter cutoffs stay intact.
@@ -60,6 +67,19 @@ class DocumentB2Tests(unittest.TestCase):
         # High paper alone (>= 0.98) holds receipts without OCR.
         receipt = base_scores(paper=.99, id_card=.12, words_all=2, digits=0, id_terms=0, id_general=0)
         self.assertEqual(ds.verdict(receipt, {}), 'document')
+        # Paired paper >= .90 AND id_card >= .60 holds in verdict and probabilities (just below/above each limit).
+        at_pair = base_scores(paper=.90, id_card=.60, words_all=0, digits=0, id_terms=0, id_general=0)
+        low_paper = base_scores(paper=.899, id_card=.60, words_all=0, digits=0, id_terms=0, id_general=0)
+        low_id = base_scores(paper=.90, id_card=.599, words_all=0, digits=0, id_terms=0, id_general=0)
+        self.assertEqual(ds.verdict(at_pair, {}), 'document')
+        self.assertGreaterEqual(ds.probabilities(at_pair, {})[0], ds.HOLD_CUTOFF)
+        self.assertEqual(ds.verdict(low_paper, {}), 'question')
+        self.assertLess(ds.probabilities(low_paper, {})[0], ds.HOLD_CUTOFF)
+        self.assertEqual(ds.verdict(low_id, {}), 'question')
+        self.assertLess(ds.probabilities(low_id, {})[0], ds.HOLD_CUTOFF)
+        self.assertEqual(ds.visual_verdict(at_pair, id_card=.60), 'document')
+        self.assertEqual(ds.visual_verdict(low_paper, id_card=.60), 'clear')
+        self.assertEqual(ds.visual_verdict(low_id, id_card=.599), 'clear')
         # Screenshot with clock + moderate CLIP screen holds; without clock requires >= 0.93.
         android = base_scores(paper=.02, screen=.56, id_card=.01, clock=1)
         polaroid = base_scores(paper=.02, screen=.86, id_card=.01, clock=0)
@@ -150,7 +170,7 @@ class DocumentB2Tests(unittest.TestCase):
     def test_cache_accepts_extra_document_fields(self):
         with tempfile.TemporaryDirectory() as td:
             db = Path(td) / 'album.sqlite3'
-            with sqlite3.connect(db) as con:
+            with closing(sqlite3.connect(db)) as con, con:
                 con.execute('CREATE TABLE admin_purged(photo TEXT PRIMARY KEY)')
             cache = ds.Cache(db)
             sample = base_scores(paper=.72, id_card=.88, id_checked=1, words_all=14, digits=2, id_terms=1, id_general=1)
@@ -166,7 +186,7 @@ class DocumentB2Tests(unittest.TestCase):
             db_path = root / 'album.sqlite3'
             img = root / 'u1.jpg'
             Image.new('RGB', (60, 40), (180, 180, 180)).save(img, 'JPEG')
-            with sqlite3.connect(db_path) as con:
+            with closing(sqlite3.connect(db_path)) as con, con:
                 con.execute('CREATE TABLE admin_purged(photo TEXT PRIMARY KEY)')
                 con.execute('CREATE TABLE photo_hold(photo TEXT, reason TEXT, released TEXT)')
                 con.execute('CREATE TABLE upload_files(id TEXT PRIMARY KEY, batch TEXT, status TEXT, payload TEXT)')
@@ -204,7 +224,7 @@ class DocumentB2Tests(unittest.TestCase):
             mark = ds.stamp(img, None)
             # Pre-seed a legacy cached score without id_card.
             worker.cache.write('upload-u1', 'documents', worker.model, mark, base_scores(paper=.65))
-            with sqlite3.connect(db_path) as con:
+            with closing(sqlite3.connect(db_path)) as con, con:
                 # Round 1: asks once because reader claims has_id_head and photo lacks id_card/id_checked.
                 self.assertEqual(worker.request(con).photos, ('upload-u1',))
                 worker.score('upload-u1', None)
@@ -227,7 +247,7 @@ class DocumentB2Tests(unittest.TestCase):
             db_path = root / 'album.sqlite3'
             img = root / 'u2.jpg'
             Image.new('RGB', (60, 40), (180, 180, 180)).save(img, 'JPEG')
-            with sqlite3.connect(db_path) as con:
+            with closing(sqlite3.connect(db_path)) as con, con:
                 con.execute('CREATE TABLE admin_purged(photo TEXT PRIMARY KEY)')
 
             class BuggyIdReader:

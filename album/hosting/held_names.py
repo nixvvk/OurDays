@@ -124,3 +124,46 @@ def marked(db):
     return {'upload-'+i: set(json.loads(raw)) for i, raw in db.execute(
         """SELECT id,json_extract(payload,'$.suggestedNames') FROM upload_files
            WHERE status='published' AND json_type(payload,'$.suggestedNames')='array'""")}
+
+
+def stale(admin, db, rows):
+    """Check all filled-in names against one live index before the first placement changes the generation."""
+    if __package__:
+        from . import people_generation, people_input
+    else:
+        import people_generation, people_input
+    asked = {row[0]: set(row[4]) for row in rows if len(row) > 4 and row[4]}
+    if not asked:
+        return set()
+    invalid = set(asked)
+    if admin is None:
+        return invalid
+    # A previous manual addition can advance the revision while the next card still offers this name.
+    active, = db.execute('SELECT active FROM people_generation').fetchone()
+    if not active or getattr(admin.store, 'recognition_block', None):
+        return invalid
+    path = people_generation.filename(admin.store.db, active)
+    if path.is_symlink() or not path.is_file():
+        return invalid
+    order = [m['id'] for m in admin.store.site_settings(db)['members'] if m.get('kind') != 'pet']
+    birthdays = admin.store.birthdays(db)
+    try:
+        with closing(sqlite3.connect(path.absolute().as_uri()+'?mode=ro', uri=True)) as index:
+            for ident, wanted in asked.items():
+                photo = 'upload-' + ident
+                row = db.execute("""SELECT json_extract(payload,'$.date') FROM upload_files
+                    WHERE id=? AND status IN ('similar','document') AND json_extract(payload,'$.awaitPeople')=1""", (ident,)).fetchone()
+                image = index.execute('SELECT stamp FROM image WHERE photo=?', (photo,)).fetchone()
+                if not row or not image:
+                    continue
+                try:
+                    if image[0] != people_input.stamp(admin.store.uploads.media(ident, 'full')):
+                        continue
+                except (OSError, LookupError):
+                    continue
+                current = one(index, db, photo, row[0] or '', order, birthdays)
+                if current and wanted.issubset(current['sure']):
+                    invalid.remove(ident)
+    except (sqlite3.Error, OSError):
+        return set(asked)
+    return invalid

@@ -1,6 +1,7 @@
 /* Sort imports: photos and videos the album added by itself, because it was sure of somebody in the family on them. The list is open to look
    through, and each photo has a way back. ?own=ben#admin-held opens it for one person, ?own=-#admin-held for all. The
-   overview says once whom the album has learned (the first time, nothing moves before that is read), and Automatic naming how far each person is. Loaded before admin.js, whose $,
+   overview says once whom the album has learned (the first time, nothing moves before that is read), Automatic naming how far each person is, and
+   both ask about names of the photo library that look like a mistake. Loaded before admin.js, whose $,
    api, esc, toast, heldRun, load and resultPhotoLabel it uses once the page runs. For "Videos to check" (admin-videos.js) it says how
    far the album is with the videos (`films`) and asks once for each import whether somebody has to stay out of them. */
 const OwnAdds=(()=>{
@@ -44,33 +45,85 @@ const OwnAdds=(()=>{
  const told=r=>(r?.sentBack?' '+'Фото знову чекає в розділі «Розібрати імпорт».':'')+(r?.stayed?' '+'Хтось уже працював із цим фото, тому воно лишається в альбомі.':'');
  /* The first line after the album has passed its own test on a person. It stays until an administrator has read it. */
  const newsBox=()=>$('#own-news');
- async function news(version){
+ let asking=false;    // the questions about names are open on the overview
+ async function news(version,ask=false){
   let answer=null;
   try{answer=await api(url+'added',undefined,tabSignal())}catch{/* No uploads, a lock after a restore or no connection: nothing to tell. */}
   if(version!==navigation)return;
-  const b=newsBox(),who=answer?.news||[];
-  b.hidden=!who.length;b.onclick=ev=>{const button=ev.target.closest('[data-own-seen]');if(button)return seen(button)};
-  b.innerHTML=!who.length?'':`<p><strong>${'Альбом навчився впізнавати цих людей за іменами з вашої фототеки'} · ${who.map(id=>esc(Locale.member(id))).join(', ')}</strong></p>
+  const b=newsBox(),who=answer?.news||[],unsure=Number(answer?.doubts)||0;
+  asking=ask&&unsure>0;b.hidden=!who.length&&!unsure;
+  b.onclick=ev=>{
+   const button=ev.target.closest('[data-own-seen],[data-own-ask],[data-name-says]');
+   if(button)return button.dataset.ownSeen!==undefined?seen(button):button.dataset.ownAsk!==undefined?questions(button):reply(button);
+  };
+  b.innerHTML=(!unsure?'':heading(unsure)+(asking?note+`<div class="autoname-recent doubtful-names">${(autoNameState?.people||[]).map(cards).join('')}</div>`
+   :`<p>${'Ваші відповіді допоможуть альбому навчитися впізнавати вашу родину.'}</p><div class="training-card-actions"><button type="button" class="text-button" data-own-ask>Відповісти на запитання</button></div>`))+(!who.length?'':`<p><strong>${'Альбом навчився впізнавати цих людей за іменами з вашої фототеки'} · ${who.map(id=>esc(Locale.member(id))).join(', ')}</strong></p>
    <p>${answer.started?'Тепер фото чи відео, що чекає, потрапляє в альбом саме, якщо альбом певно впізнав на ньому когось із цих людей, навіть коли поруч є хтось незнайомий. Кожне можна повернути.':'Коли ви натиснете «Зрозуміло», фото й відео, що чекають, потраплятимуть в альбом самі, якщо альбом певно впізнав на них когось із цих людей, навіть коли поруч є хтось незнайомий. Кожне можна повернути. Доти нічого не зміниться.'}</p>
-   ${answer.total?`<div class="task-links"><a href="?own=-#admin-held">${'Фото й відео, які альбом додав сам'} · ${Number(answer.total)}</a></div>`:''}<div class="training-card-actions"><button type="button" class="text-button" data-own-seen="${esc(who.join(' '))}">Зрозуміло</button></div>`;
+   ${answer.total?`<div class="task-links"><a href="?own=-#admin-held">${'Фото й відео, які альбом додав сам'} · ${Number(answer.total)}</a></div>`:''}<div class="training-card-actions"><button type="button" class="text-button" data-own-seen="${esc(who.join(' '))}">Зрозуміло</button></div>`);
+ }
+ async function questions(button){
+  button.disabled=true;await loadAutoName();
+  if(autoNameState?.people?.some(p=>p.doubts?.total))return news(navigation,true);
+  button.disabled=false;toast($('#training-error').textContent||'Альбом змінився. Показано актуальний список.');
+ }
+ /* An answer on the overview. The error of the other page is not visible here. */
+ async function reply(button){
+  await answer(button);
+  const error=$('#training-error').textContent;if(error)return toast(error);
+  if(asking)await news(navigation,true);
+  newsBox().querySelector('[data-name-says]')?.focus();
  }
  async function seen(button){
   button.disabled=true;
-  try{await api(url+'seen',{members:button.dataset.ownSeen.split(' ')});newsBox().hidden=true;newsBox().replaceChildren()}
+  try{await api(url+'seen',{members:button.dataset.ownSeen.split(' ')});await news(navigation,asking)}
   catch(err){button.disabled=false;toast(err.message)}
  }
- /* How far the test on the names of the photo library is. The numbers are those of recognition/library_exam.py. */
+ /* Why somebody still waits: the family is tested together (recognition/shared_exam.py). */
+ function reason(e,member){
+  const count=(n,needed)=>` ${Number(n)} / ${Number(needed)}.`;
+  if(e.why==='few')return 'Альбому потрібно ще більше фото цієї людини з різних подій. Події, у яких він її вже впізнав:'+count(e.checked,e.own);
+  if(e.why==='confused')return e.mixed?.length?'Альбом ще плутає цих людей, тому й далі питатиме вас про них:'+` ${[member,...e.mixed].map(id=>esc(Locale.member(id))).join(', ')}.`
+   :'Альбом ще плутає цю людину з іншою, тому й далі питатиме вас.';
+  if(e.why==='alone')return 'Альбому потрібні фото щонайменше ще двох людей із родини. Лише тоді він побачить, чи не плутає людей.';
+  return 'Альбом уже досить добре впізнає цю людину. Щоб додавати фото самостійно, йому потрібно більше фото всієї родини. Події, у яких він уже когось упізнав:'+count(e.family,e.familyNeeds);
+ }
+ /* A child whom the album does not name by itself, because it hardly knows somebody who may look the same (shared_exam.unsettled).
+    The names stay in the form in which they were written. Also shown under Family. */
+ const unknown=(member,e)=>(e?.unknown||[]).map(other=>`<p>${'Альбом ще питає вас, чи на фото справді'} ${esc(Locale.member(member))}${', бо поки що погано знає, як виглядає'} ${esc(Locale.member(other))}${'.'} ${'Йому потрібні чіткі фото з цим іменем у вашій фототеці з 10 подій.'}${e.unknownAge?.includes(other)?` ${'Якщо ця друга людина доросла, позначте це в розділі «Родина» під питанням «Хто вже дорослий?».'}`:''}</p>`).join('');
+ /* Two faces of one photo both look like this person, in several events (shared_exam.twice). */
+ const twice=(member,e)=>e?.twice?`<p>${'Альбом ще питає вас, чи на фото справді'} ${esc(Locale.member(member))}${', бо в кількох подіях знайшов цю людину двічі на одному фото. Можливо, хтось інший дуже на неї схожий.'} ${'Якщо такої людини ще немає в розділі «Родина», додайте її там і підпишіть її ім’ям у вашій фототеці.'}</p>`:'';
+ /* "Is this really Ben?": a name of the photo library that looks like a mistake. The names stay in the form in which they were
+    written, because the album cannot inflect them. */
+ const heading=n=>`<p><strong>${'Імена у вашій фототеці, які можуть бути неправильними'} · ${Number(n)}</strong></p>`;
+ const note=`<p class="muted">${'Якщо ви не певні, залиште запитання без відповіді. Після «Ні» альбом більше не вчитиметься на цьому фото. Ім’я у вашій фототеці залишиться: змініть його там та імпортуйте фото знову.'}</p>`;
+ const doubts=p=>p.doubts?.photos?.length?`<section>${heading(p.doubts.total)}${note}<div class="autoname-recent doubtful-names">${cards(p)}</div></section>`:'';
+ function cards(p){
+  const who=esc(Locale.member(p.member));
+  return (p.doubts?.photos||[]).map(d=>{
+    const label=esc(resultPhotoLabel(d)),say=(answer,text)=>`<button type="button" class="text-button" data-name-says="${answer}" data-face="${esc(d.face)}" data-photo="${esc(d.photo)}" data-member="${esc(p.member)}">${text} ${who}</button>`;
+    return `<div class="autoname-face doubtful-name"><button type="button" class="result-photo" data-open-full aria-label="${label}"><img src="${esc(d.crop)}" data-full="/api/admin/media/${esc(d.photo)}/full" alt="${'Обличчя для перевірки'}"></button>
+     <div><strong>${'Це справді'} ${who}?</strong><p>${'У вашій фототеці вказано:'} ${who}. ${'Альбому здається, що це:'} ${esc(Locale.member(d.looksLike))}.</p><small>${label}${d.eventTitle?` · ${esc(Locale.content(d.eventTitle))}`:''}</small>
+     <div class="training-card-actions">${say('yes','Так, це')}${say('no','Ні, це не')}</div></div></div>`}).join('');
+ }
+ async function answer(button){
+  const {nameSays:says,face,photo,member}=button.dataset;
+  if(button.disabled)return;
+  for(const b of button.parentElement.children)b.disabled=true;
+  try{
+   await autoNameWrite(`name-label:${member}:${face}`,url+'label',{member,face,photo,answer:says,revision:autoNameState?.revision??''},async()=>{
+    toast(says==='yes'?'Дякуємо. Ім’я залишається, і альбом далі вчиться на цьому фото.':'Альбом більше не вчиться на цьому фото.');
+    await loadAutoName();
+   });
+  }finally{for(const b of button.parentElement?.children||[])b.disabled=false}
+ }
+ /* How far the test on the names of the photo library is. An index from before this exam has no reason yet. */
  function exam(p){
   const e=p.library?.exam,state=p.library?.state,known=state==='passed'&&p.library.allowed;
-  if(!e||!e.checked&&!known||['paused','off'].includes(state))return '';
+  if(!e?.why||!e.checked&&!known||['paused','off'].includes(state))return '';
   const born=p.birthday===false?`<p>${'Для цієї людини не вказано день народження, тому альбом порівнює лише фото, зняті з різницею не більше року.'}</p><div class="task-links"><a href="#admin-members">${'Додати день народження в розділі «Родина»'}</a></div>`:'';
-  if(known)return born;
-  if(e.enough)return `<p>${'Альбом перевірив себе на іменах із вашої фототеки й зробив забагато помилок щодо цієї людини. Можливо, деякі з цих імен неправильні. Нові фото й далі чекають на вас.'}</p>${born}`;
-  return `<p>${'Альбом ще вчиться впізнавати цю людину за іменами з вашої фототеки. Для цього потрібні фото з багатьох різних подій, тож що більше фото, то краще.'}</p>
-   <ul class="muted">
-   <li>${'Події, у яких альбом упізнав цю людину'} · ${Number(e.checked)} (${'потрібно близько 150'})</li>
-   <li>${'Події з іншими людьми для порівняння'} · ${Number(e.others)} (${'потрібно близько 600'})</li>
-   <li>${'Інші люди, у яких таких подій щонайменше 20'} · ${Number(e.otherPeople)} (${'потрібно 3'})</li></ul>${born}`;
+  const others=unknown(p.member,e)+twice(p.member,e);
+  if(known)return others+born;
+  return `<p>${reason(e,p.member)}</p>${others}${born}`;
  }
  /* Why videos wait, in the order in which a person can do something about it. The words are those of hosting/video_own.py. */
  const waits=[['named','Має ім’я, його можна додати одним натисканням'],['date','Немає певної дати'],['seen','Чекає, доки ви натиснете «Зрозуміло» в огляді'],['nobody','Нікого не впізнано певно'],
@@ -88,7 +141,7 @@ const OwnAdds=(()=>{
  function films(own){
   if(!own)return '';
   const n=key=>Number(own.waits[key]||0),busy=n('reading')+n('comparing')+n('go'),rows=waits.filter(([key])=>n(key));
-  return own.asks.map(question).join('')+(!own.reader?'':(busy?`<p>${'Відео, які альбом ще переглядає сам'}: ${busy}</p>`:'')+
+  return own.asks.map(question).join('')+(!own.reader?'':(own.comparisonFailed?`<p role="alert">${'Після кількох спроб альбому не вдалося порівняти обличчя на відео. Відео чекатимуть до наступного успішного порівняння. Альбом спробує ще раз автоматично.'}</p>`:busy?`<p>${'Відео, які альбом ще переглядає сам'}: ${busy}</p>`:'')+
    (n('kept')?`<p>${'Відео, що чекають, бо на них може бути хтось, кого ви не хочете бачити в альбомі'}: ${n('kept')}. ${'Альбом не бачить дуже малих або відвернених облич, тож перегляньте кожне відео, перш ніж додати.'}</p>`:'')+
    (rows.length?`<details><summary>Чому чекають інші відео</summary><ul class="muted">${rows.map(([key,words])=>`<li>${words}: ${n(key)}</li>`).join('')}</ul></details>`:''));
  }
@@ -97,7 +150,7 @@ const OwnAdds=(()=>{
   finally{await load()}
  });
  return {
-  load:read,told,news,exam,films,answered,
+  load:read,told,news,exam,films,answered,doubts,answer,unknown,
   after:(text,r)=>told(r)?text.replace(/\.?$/,'.')+told(r):text,
   others:(r,id)=>r?.others?' '+link(id,r.others):'',
   button:p=>p.added?`<div class="task-links">${link(p.member,p.added)}</div>`:'',

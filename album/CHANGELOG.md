@@ -2,6 +2,97 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-27 — Forgetting a person also stops a video on its way
+
+- **Why.** The album could have just decided to add a video with somebody's name when an administrator forgot this person. The present version asks again before it adds the video. An older version, started again on the same folder, did not.
+- **Now** such a video waits again in the same step that forgets the person.
+
+## 2026-12-27 — The album asks when it finds one person twice on a photo
+
+- **Why.** A child whom nobody ever named can look like a brother or sister in Family. The album could then give that child the wrong name, and its own test cannot notice it.
+- **Now** the album looks for photos on which two faces both surely are the same person. When that happens at two or more events, it goes on asking about this person, in photos and in videos. Recognition says why, and what helps.
+- **One event is not enough,** because a mirror, a collage or a picture on the wall can also show somebody twice. An answer about one of the two faces ends the doubt for that photo.
+- **After the update** the album compares all faces once more.
+- **Its limit.** It finds nothing when the two children are hardly ever on one photo.
+
+## 2026-12-27 — The way back to Preview 5 is safe
+
+- **Why.** A backup made by Preview 6 could not be restored with Preview 5: its list of decisions had one table more than Preview 5 compares.
+- **Now** that list is as it was, and the answers about who is grown-up have a check of their own. Tests restore such a backup with the real tools of Preview 5 and 5.1.
+- **Hiding an import, or turning off the names of a person,** lets videos wait again at once that were just about to go in. For a hidden import that is also true for a video that somebody had just allowed: the last decision counts. An older version cannot add them then.
+- **The advice changed.** The safe way back is the backup made before the update. Going back in the same folder is only for an update that fails. See [Home service](../docs/Home-service.md).
+
+## 2026-12-27 — The Mac app looks for the family by itself at every later import
+
+- **Why.** "Also find my family in photos without names" should be on at every import after the first one. The app took the day of the last import as the sign. One photo that did not get through keeps that day unknown, so the box stayed off, and fresh photos that Photos had not named yet were left out without a word.
+- **Now** the box is on as soon as this Mac has handed over any photo. Whoever switched it off keeps it off.
+- **Not checked.** A real library.
+
+## 2026-12-27 — An answer in "Photos to decide" moves only its own photo
+
+- **Why.** An answer planned the whole album anew. When any other event would have come out differently, the page said "Other photos would move too", and no button worked.
+- **Now** an answer moves exactly the chosen photo in the events as they are stored. Other events cannot block it, and they stay as they are.
+- **A photo that cannot be placed** stays in the list, and the page names its day and the reason. The others go in.
+- **Undo** also works for a photo that an answer put into a home week.
+- **Not checked.** How long an answer takes in a very large album.
+
+## 2026-12-27 — Any waiting picture can go to Old photos
+
+- **Why.** Old prints that somebody photographed again with a phone carry a wrong day: a guessed one, or the day of the second photograph. The button **Add to Old photos** was missing on many of them, so a whole group could not be moved at once, and the page asked for a capture date that nobody knows.
+- **Now** an administrator ticks the pictures and presses **Add to Old photos** once. It takes every picture that is not marked as private. Names stay, the day goes. The page says first that no date is needed.
+- **Undo** brings the pictures back with the day they had.
+- **Not checked.** A real phone.
+
+## 2026-12-27 — One private-looking picture no longer holds a whole video
+
+- **Why.** A video has up to 300 pictures. In a video of a beach, a pool or water skiing one of them nearly always looked private, so most of these videos waited for a person.
+- **Now** a video waits as private when a part of the body shows in two of its pictures, or when at least half of its pictures look private. Documents and screenshots hold a video as before.
+- **Videos that wait already** get one second look by themselves after the update, only at the pictures that held them.
+- **The second look never goes against a decision.** The video keeps its place in the list until the new decision is ready, so a backup made meanwhile holds it too. It keeps waiting, and its original stays, when a check or the smaller copy is missing, when that copy has changed, when the import was hidden meanwhile, or when an administrator took the video back with Undo.
+- **The price.** A private moment of a second or two can pass. The owner chose this rule with that in mind.
+- **Not checked.** The rule was chosen on the videos of one family.
+
+## 2026-12-27 — Fewer ordinary photos wait as private, and more identity cards do
+
+- **Why.** On photos judged one by one, the private check held most beach and pool photos, and still let a few bare ones through.
+- **Private photos.** Two new descriptions of the picture decide together with the old ones: a bare small child is held by itself, and the look of the scene alone holds a photo only if the picture also looks bare. The rules for body regions stay. No answer in the album can loosen the new limit.
+- **Documents.** A photo that looks like paper and like an identity card at once now waits.
+- **The code** that reads a photo's place from its data moved from `uploads.py` to `photo_place.py`, unchanged.
+- **Not checked.** The limits were chosen on the same photos that they were measured on. Other families may see other numbers.
+
+## 2026-12-27 — Nothing goes into the album against an earlier decision
+
+An adversarial review of everything that puts a photo in front of the family by itself found six ways past a decision. All are closed.
+
+- **After an update** the album waits for its new comparison of the faces before it adds a photo or a video by itself. The same holds after a person was switched on again. Names that were given before stay.
+- **A failed comparison** no longer needs a click. The next new photo or answer starts another one, and a restart tries once more. When videos cannot be compared three times in a row, Sort imports says so.
+- **Hide everything from this import** also holds for photos and videos of that import that still wait. They stay in Sort imports until somebody adds them by hand or takes the hiding back.
+- **Add to stacks** adds only the frames that the page has counted, not one that arrived a moment later.
+- **Accept guessed dates** no longer adds a photo with a suggested name that the album has taken back since. That photo keeps waiting, and the others go in.
+- **Safe to share:** a very quick click right after the photo appeared could be refused. It works now.
+- **Not checked.** A real update of a family's album, a phone, and Windows by hand.
+
+## 2026-12-27 — The album adds photos with the family by itself, also in an ordinary family
+
+- **Why.** Before the album gives names by itself, it tests itself on the names from the photo library. That exam wanted so much evidence for each person that an ordinary family could never pass it. Every photo waited for a click.
+- **The exam is shared now.** The sure names of the whole family show together that at most 2 in 100 are wrong. Each person needs only 10 events of their own. Two people whom the album confuses are both left out, and nobody else.
+- **The right time.** A face is compared with examples of that person from about the same time. A good example from another year no longer takes the name away.
+- **Children.** The album keeps asking about a child while another child in Family, born within three years, has fewer than 10 events with a clear named photo. This needs the child's year of birth.
+- **A doubtful name.** When a name of the photo library looks like a mistake, the album asks once: "Is this really Ben?" The name in the library itself never changes. Family also says why the album still asks about somebody.
+- **For builders:** `scripts/measure-names.py` shows on a copy of an album what the rules would do. It prints counts, no names.
+- **Not checked.** Relatives and friends who are not in Family, children without a year of birth, and the update of a real family's album.
+
+## 2026-12-27 — A video is no document because of one blurred picture
+
+- **Why.** The album looks at a picture of a video every two seconds, and one that looks like a page or a screen held the whole video. Small and blurred pictures without a single word look like a screen to the reader. So most ordinary videos waited as "document".
+- **Now** such a picture counts only with at least 8 words on it, or with a clear sign such as the lines of a passport, a bank card or an identity card. Photos keep their rule, and a private picture still holds a video by itself.
+- **Not checked.** A video that shows a real identity card.
+
+## 2026-12-27 — The album asks once who is grown-up
+
+- After the first import, Overview asks "Who is grown-up?", and Family keeps the question. A person ticked there is compared with their photos of all years, not only with those of about the same time, on photos and in videos. Until now that needed a birthday, and a new family has entered none.
+- The answer holds from the year of the person's first photo on. If older photos arrive later, the album asks once more about that person. For a child, the year of birth can be entered instead or left empty. The album never makes up a birthday.
+
 ## 2026-12-27 — A video that should wait does not slip into the album
 
 Three ways past the rule for videos, found by od-astra before anybody used it:
@@ -71,6 +162,11 @@ Three ways past the rule for videos, found by od-astra before anybody used it:
 - Stricter limits keep the verified list. Looser limits shorten it, and the verification ends as soon as one of the 60 is no longer found.
 - The verification also ends when somebody calls a photo of the list safe, is not sure about it or brings it back.
 - The card "Private content" says in one sentence why automatic hiding is still on, or why it went off.
+
+## 2026-12-27 — Private bare-skin tables and paired paper+ID document rule (draft)
+
+- **What changed.** Added two separate CLIP prompt tables (`bare.f32` and `bare_small.f32`, keeping `BARE_SMALL` out of competition with the rest of `BARE`, and leaving `prompts.f32` byte-identical) in `album/privacy_worker.py` on the same vision vector. In `album/hosting/screening.py`, `bare_small >= 0.70` holds by itself (a direct hold that Safe answers cannot weaken), and a scene-only hold (`context` + `scene_confirmed`) also requires `bare >= 0.05` when those two scores are present; without them, albums keep the #783 rule unchanged. In `album/hosting/document_scores.py`, added `PAPER_ID_HOLD = 0.90` and `ID_CARD_PAPER_HOLD = 0.60` so photos with `paper >= 0.90` and `id_card >= 0.60` also wait as documents in `visual_verdict`, `probabilities`, and `verdict`.
+- **Updates & checks.** Updated `scripts/rehearse-update.py` (`rehearse_reader_tables`) and `scripts/check-readers.py` so reader updates on existing albums are verified to build all seven CLIP prompt tables without re-downloading cached models. Updated `docs/parts/privacy-check.md`, `docs/reference/commands.md`, `album/SETUP.md`, and `album/hosting/README.md`. All proposed limits remain draft pending owner approval.
 
 ## 2026-12-27 — Private photo check: outdoor and private-scene tables (draft)
 

@@ -147,6 +147,30 @@ class Sure(unittest.TestCase):
         self.assertIsNone(self.sure(LIA, born=born, month=0), 'nobody knows when')
         self.assertEqual(self.sure(LIA, month=MONTH + 36), 'lia', 'an adult looks the same')
         self.assertIsNone(self.sure(LIA, born={}, month=MONTH + 13), 'without a birthday it may be a child')
+        since = {'lia': f'adult:{MONTH // 12}'}
+        self.assertEqual(self.sure(LIA, born=since, month=MONTH + 36), 'lia', 'the family called her grown-up')
+        self.assertIsNone(self.sure(LIA, born=since, month=MONTH - 36), 'before the photos that the answer was about')
+
+    def test_the_three_best_examples_come_from_the_right_time(self):
+        old = [(f'old-{n}', 'lia', LIA, MONTH - 40) for n in range(5)]
+        near = [(f'event-{n}', 'lia', unit(1, .3), MONTH) for n in range(3)]
+        self.assertIsNone(self.sure(LIA, clear(*old), {}))
+        self.assertIsNone(self.sure(LIA, clear(*old, *near[:2]), {}), 'two are not enough')
+        self.assertEqual(self.sure(LIA, clear(*old, *near), {}), 'lia')
+        self.assertIsNone(self.sure(LIA, clear(*old, *near), {}, named=[('v2', 'kit', unit(1, .5))]), 'the old ones do not help against Kit')
+
+    def test_a_child_waits_while_a_possible_sister_is_hardly_known(self):
+        lia, kit = MONTH - 60, MONTH - 36
+        photos = lambda n: clear(*((f'event-{i}', 'lia', LIA) for i in range(3)), *((f'kit-{i}', 'kit', unit(0, 0, 1)) for i in range(n)))
+        for more, n, expected in (({'kit': kit}, 0, None), ({'kit': kit}, 9, None), ({'kit': kit}, 10, 'lia'), ({'kit': None}, 0, None),
+                                  ({'kit': 'adult:2000'}, 0, 'lia'), ({'kit': MONTH - 120}, 0, 'lia'), ({}, 0, 'lia')):
+            self.assertEqual(self.sure(LIA, photos(n), {'lia': lia, **more}), expected, (more, n))
+
+    def test_whoever_was_twice_on_one_photo_gets_no_name(self):
+        tracks = clear(('v1', None, LIA), ('v2', None, MUM))
+        self.assertEqual(own(tracks, album(9, ('lia', LIA), ('mum', MUM)), self.ADULTS, ('mum',)), ({1: 'lia', 2: 'mum'}, set()))
+        # Her face may now be anybody, also somebody who has to be kept out.
+        self.assertEqual(own(tracks, album(9, ('lia', LIA), ('mum', MUM)), self.ADULTS, ('mum',), {'lia'}), ({2: 'mum'}, {(1, 'mum')}))
 
     def doubt(self, vector, count=10, strong=True, away=('mum',)):
         return own(clear(('v1', None, vector), strong=strong), album(count, ('lia', LIA), ('mum', MUM)), self.ADULTS, away)[1]
@@ -173,6 +197,7 @@ class Files(unittest.TestCase):
                 db.execute('CREATE TABLE photo(photo TEXT,x REAL,y REAL,name TEXT,event TEXT,year INTEGER,month INTEGER,strong INTEGER)')
                 db.execute('CREATE TABLE born(name TEXT,month INTEGER)')
                 db.execute('CREATE TABLE away(name TEXT)')
+                db.execute('CREATE TABLE twice(name TEXT)')
                 db.execute("INSERT INTO born VALUES('lia',?)", (1980 * 12,))
                 db.execute("INSERT INTO away VALUES('mum')")
                 db.execute('CREATE TABLE ask(id INTEGER PRIMARY KEY,person TEXT,whole INTEGER)')

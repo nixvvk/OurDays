@@ -8,6 +8,8 @@ from pillow_heif import register_heif_opener
 
 try:from .home_rules import MAX_AWAY_KM,primary_name
 except ImportError:from home_rules import MAX_AWAY_KM,primary_name
+try:from .photo_place import _embedded_location,located
+except ImportError:from photo_place import _embedded_location,located
 if __package__:from . import error_log, guessed_dates, photo_shoots, stills, trip_evidence, trip_places
 else:import error_log, guessed_dates, photo_shoots, stills, trip_evidence, trip_places
 register_heif_opener()
@@ -669,9 +671,6 @@ def clean_homes(homes):
 # --- The trip rule: a trip holds only photos taken on the trip; photos taken at home stay at home. -----------------
 # With coordinates, the place decides: farther than `away_km` from the home of that day is "away". Without
 # coordinates, a name alone never places the photo on a trip.
-def located(photo):
- return (all(type(photo.get(k)) in (int,float) and abs(photo[k])<=limit for k,limit in (('lat',90),('lon',180)))
-         and (photo['lat']!=0 or photo['lon']!=0))
 def home_on(day,homes):
  return next((h for h in homes if h['from']<=str(day)[:10]<=h['until']),None)
 def whereabouts(photo,homes,away_km):
@@ -813,51 +812,6 @@ def point_inside(x,y,ring):
   j=i
  return result
 
-def _degrees(parts,ref,directions):
- if isinstance(ref,bytes):ref=ref.decode('ascii')
- ref=ref.strip().upper() if isinstance(ref,str) else ''
- if ref not in tuple(directions) or not 1<=len(parts)<=3:raise ValueError()
- degrees,*rest=map(float,parts)
- if not math.isfinite(degrees) or degrees<0 or any(not 0<=value<60 for value in rest):raise ValueError()
- return (degrees+sum(v/60**i for i,v in enumerate(rest,1)))*(-1 if ref==directions[1] else 1)
-
-def _xmp_coordinate(text,directions):
- value=text.strip().upper()
- if value[-1:] in tuple(directions):
-  return _degrees(value[:-1].split(','),value[-1],directions)
- return float(value)
-
-def _embedded_location(im,exif):
- """Use a complete coordinate pair from one source. Never combine unrelated fields."""
- try:
-  gps=exif.get_ifd(34853)
-  pair=dict(lat=_degrees(gps[2],gps[1],'NS'),lon=_degrees(gps[4],gps[3],'EW'))
-  if located(pair):return pair
- except (KeyError,TypeError,ValueError,ZeroDivisionError,OverflowError,OSError,IndexError):pass
- # Read only simple EXIF GPS fields from a bounded embedded XMP packet.
- # Avoid metadata from referenced resources or unrelated nested descriptions.
- from xml.etree import ElementTree as ET
- rdf='{http://www.w3.org/1999/02/22-rdf-syntax-ns#}'
- tag='{http://ns.adobe.com/exif/1.0/}GPS'
- for key in ('xmp','XML:com.adobe.xmp'):
-  raw=im.info.get(key)
-  if not isinstance(raw,(str,bytes)) or len(raw)>1024*1024:continue
-  try:
-   xml=raw.decode('utf-8-sig') if isinstance(raw,bytes) else raw
-   if '<!DOCTYPE' in xml or '<!ENTITY' in xml or '\x00' in xml:continue
-   root=ET.fromstring(xml)
-  except (ET.ParseError,ValueError,LookupError):continue
-  graph=root if root.tag==rdf+'RDF' else root.find(rdf+'RDF')
-  if graph is None:continue
-  for desc in graph.findall(rdf+'Description'):
-   if desc.get(rdf+'about',''):continue
-   def field(name):return desc.get(tag+name) or desc.findtext(tag+name) or ''
-   try:
-    pair=dict(lat=_xmp_coordinate(field('Latitude'),'NS'),lon=_xmp_coordinate(field('Longitude'),'EW'))
-    if located(pair):return pair
-   except (ValueError,TypeError,OverflowError):continue
- return {}
-
 def metadata(im):
  exif=im.getexif();nested=exif.get_ifd(34665) if 34665 in exif else {}
  date=capture_date(nested.get(36867) or exif.get(36867) or nested.get(36868))
@@ -890,7 +844,7 @@ except ImportError:import screening as protocol
 
 class PrivacyGate:
  """Local, persistent child. No DB handles, filenames or network API in the protocol."""
- failed=False;supports_id=True;id_head=None;scene_head=None
+ failed=False;supports_id=True
  def __init__(self,root):
   self.root=root;self.child=None;self.lock=threading.RLock()
  @property
@@ -899,7 +853,7 @@ class PrivacyGate:
   return win if os.name=='nt' and win.is_file() else self.root/'venv/bin/python'
  def close(self):
   with self.lock:
-   proc,self.child,self.id_head,self.scene_head=self.child,None,None,None
+   proc,self.child=self.child,None;protocol.reset_heads(self)
    if proc:
     if proc.poll() is None:proc.kill()
     proc.wait()
@@ -956,7 +910,7 @@ class PrivacyGate:
      return 'unavailable'
     if not self.legacy:
      return protocol.decode_for(self,reply,request,include_pet=include_pet,include_id=include_id)
-    self.id_head=self.scene_head=False
+    protocol.reset_heads(self,False)
     if reply in (b'clear\n',b'hold\n',b'document\n',b'screenshot\n'):return reply.strip().decode('ascii')
    except (OSError,ValueError,RecursionError,subprocess.SubprocessError):pass
    self.close()
@@ -1819,7 +1773,7 @@ class UploadStore:
    # Only the revalidated administrator print path can discard a camera
    # date for album display. Preserve the source metadata for undo.
    supplied=item.get('date') or d.get('date')
-   if old_print==r['id'] and r['status']=='document' and item.get('date')=='':supplied=''
+   if old_print==r['id'] and item.get('date')=='':supplied=''
    if supplied and supplied==d.get('date','')[:10]:supplied=d['date']
    date=capture_date(supplied)
    partial=item.get('datePrecision') if 'import' in spec else None
@@ -2544,23 +2498,26 @@ class UploadStore:
       if isinstance(target,_BandHashDict):target.add_hex(ident,hval)
       else:target[ident]=int(hval,16)
    except MemoryError:self.match_hashes=None
- def held_add(self,ident,members,prefer='',*,privacy_checked=False,date='',suggested=()):
+ def held_add(self,ident,members,prefer='',*,privacy_checked=False,date='',suggested=(),admin=None):
   """An administrator adds one held photo to the album, naming the people in it. It goes into the event that already
   holds photos of its day nearby. Without coordinates it goes into the only event of that day, or into `prefer` (the
   event of the photo it resembles) when several cover the day. Otherwise it starts a day of its own."""
-  return self.held_add_many([(ident,members,prefer,date,suggested)],'',privacy_checked=privacy_checked,date=date)[0]
- def held_add_many(self,rows,batch,*,privacy_checked=False,date='',reviewed=frozenset(),check_prints=None):
-  """Publish all explicitly reviewed items or none, even across different upload batches."""
+  return self.held_add_many([(ident,members,prefer,date,suggested)],'',privacy_checked=privacy_checked,date=date,admin=admin)[0]
+ def held_add_many(self,rows,batch,*,privacy_checked=False,date='',reviewed=frozenset(),check_prints=None,admin=None):
+  """Leave stale suggestions waiting. Publish the rest in one transaction."""
   try:from . import held_names,private_answers
   except ImportError:import held_names,private_answers
   if not self.index_ready:raise ValueError('The existing album index is still being prepared')
   with self.lock,closing(self.connect()) as con,con:
    con.execute('BEGIN IMMEDIATE')
    current={e['id']:e for e in self.events(con)}
+   stale=held_names.stale(admin,con,rows)
+   if stale and not batch:raise FileExistsError('Refresh the suggested names before adding this photo.')
    if check_prints is not None:check_prints(con)
    results=[]
    # After the event: the date an administrator gave this undated photo, and the names the album had suggested.
    for ident,members,prefer,*day in rows:
+    if ident in stale:continue
     existing=con.execute("SELECT status,json_extract(payload,'$.privacy') AS privacy FROM upload_files WHERE id=? AND status IN ('similar','document')",(ident,)).fetchone()
     if not existing:raise LookupError('This photo is no longer waiting. Refresh the page.')
     if (privacy_checked or date) and (len(rows)!=1 or batch):raise ValueError('Review this upload individually')
@@ -2576,11 +2533,12 @@ class UploadStore:
   r=con.execute("SELECT batch,status,payload FROM upload_files WHERE id=? AND status IN ('similar','document')",(ident,)).fetchone()
   if not r:raise LookupError('This photo is no longer waiting. Refresh the page.')
   d=json.loads(r['payload'])
-  if old_print==ident and r['status']=='document':d['date']=''
+  if old_print==ident:d['date']=''
   date=capture_date(d.get('date')) or guessed_dates.confirm_date(d,entered)
   if (self.screening or 'privacy' in d) and d.get('privacy')!='clear' and privacy_checked is not True:
    raise ValueError('This photo needs a private review by an administrator')
-  if recognized is not None and (recognized!=ident or not self.screening or not d.get('awaitPeople') or
+  if recognized is not None and (con.execute('SELECT 1 FROM import_hidden WHERE batch=?',(r['batch'],)).fetchone() or
+       recognized!=ident or not self.screening or not d.get('awaitPeople') or
        r['status']!='similar' or d.get('privacy')!='clear' or d.get('privacyReview') is not None or
        d.get('document',{}).get('suspected',True) or d.get('petFound')):
    raise ValueError('Review this upload individually')

@@ -129,7 +129,7 @@ def manual(db):
 
 def only_kind(before, after):
     """Prove that undo cannot invalidate a referencing stack, series or cover: the two payloads differ only in
-    kind, or in photos a person added to a kept trip (marked onTrip) with the dates they widened."""
+    kind, or in photos that a person's answer added (marked onTrip or groupChoice) with the dates they widened."""
     left, right = json.loads(before), json.loads(after)
     left.pop('shortTrip', None)
     right.pop('shortTrip', None)
@@ -143,44 +143,7 @@ def only_kind(before, after):
     for side in (left, right):
         side.pop('start', None)
         side.pop('end', None)
-    return bool(extra) and all(p.get('onTrip') for p in extra) and [p for p in new if p['id'] in ids] == old and left == right
-
-
-def placed_only(remove, write, chosen):
-    """True when a change moves only the chosen photos: every other photo keeps its companions, and an event
-    without a chosen photo keeps its kind."""
-    def parts(side):
-        out = {}
-        for raw in side.values():
-            e = json.loads(raw)
-            ids = {p['id'] for p in e['photos']}
-            rest = frozenset(ids - chosen)
-            if rest:
-                out.setdefault(rest, []).append((e.get('kind'), bool(ids & chosen)))
-        return out
-    old, new = parts(remove), parts(write)
-    if set(old) != set(new):
-        return False
-    return all(any(c for _, c in old[r] + new[r]) or {k for k, _ in old[r]} == {k for k, _ in new[r]} for r in old)
-
-
-def placed_part(remove, write, chosen):
-    """Only the events a placement touches: those holding a chosen photo before or after, and the events that
-    keep the other photos of those. Every other event stays exactly as it is stored."""
-    photos = lambda raw: {p['id'] for p in json.loads(raw)['photos']}
-    old = {i: photos(raw) for i, raw in remove.items()}
-    new = {i: photos(raw) for i, raw in write.items()}
-    keep_old = {i for i, ids in old.items() if ids & chosen}
-    keep_new = {i for i, ids in new.items() if ids & chosen}
-    while True:
-        rests = {frozenset(old[i] - chosen) for i in keep_old} | {frozenset(new[i] - chosen) for i in keep_new}
-        rests.discard(frozenset())
-        more_old = keep_old | {i for i, ids in old.items() if frozenset(ids - chosen) in rests} | (keep_new & old.keys())
-        more_new = keep_new | {i for i, ids in new.items() if frozenset(ids - chosen) in rests} | (keep_old & new.keys())
-        if (more_old, more_new) == (keep_old, keep_new):
-            break
-        keep_old, keep_new = more_old, more_new
-    return {i: remove[i] for i in keep_old}, {i: write[i] for i in keep_new}
+    return bool(extra) and all(p.get('onTrip') or p.get('groupChoice') in ('home', 'separate') for p in extra) and [p for p in new if p['id'] in ids] == old and left == right
 
 
 def joined_photos(before, after):
@@ -263,7 +226,9 @@ def _offer_kept_trips(review, groups, photos, standing, group, hidden, located, 
     return offers
 
 
-def regroup(db, uploads, group, homes, hidden, choices=None, *, include_referenced_home=False):
+def regroup(db, uploads, group, homes, hidden, choices=None, *, include_referenced_home=False, trips=None):
+    """Plan the whole album again: (counts, events to remove, events to write). `trips` receives the photos of each
+    trip that is offered under the smallest id of its photos (trip_evidence.choose)."""
     if __package__:
         from .uploads import whereabouts, NO_LOCATION, trip_evidence, located, home_on, distance, family
     else:
@@ -416,6 +381,8 @@ def regroup(db, uploads, group, homes, hidden, choices=None, *, include_referenc
             if why and not key.startswith('uploaded-event-week-'):
                 short_kept.append(dict(id=key, title=overlay.get(key, {}).get('title') or e.get('title', ''),
                                        start=e.get('start', ''), end=e.get('end', ''), reason=why))
+    if trips is not None:
+        trips.update({min(g['photoIds']): {'upload-'+i for i in g['photoIds']} for g in groups if g['kind']=='trip' and g['photoIds']})
     used = review.pop('used') | confirmed
     if set(choices) - used:
         raise Stale(set(choices) - used, 'a chosen photo is no longer an open trip question')
@@ -596,49 +563,18 @@ def change(admin, db, action, body, stamp, *, retry=3, still=None):
                 if (not isinstance(picks,dict) or not picks or not all(isinstance(k,str) and isinstance(v,str) for k,v in picks.items())
                         or any(v in ('later','') for v in picks.values())):
                     raise ValueError('Invalid request')
-                lone = set()
-                if 'own' in picks.values():
-                    # A lone trip photo is already its own event: "its own event" confirms that short trip.
-                    lone = {r['photo'] for r in regroup(db,uploads,new['grouping'],clean,admin.hidden_ids())[0]['pending'] if r.get('lone')}
-                choices = {k:(('confirm' if k in lone else 'separate') if v=='own' else v) for k,v in picks.items()}
-            else:
-                new, clean = check(body)
-                if any(h['lat'] == h['lon'] == 0 for h in clean):
-                    raise ValueError('Choose the town of this home. 0,0 is not a place')
-                choices=body.get('choices',{})
+                if __package__:
+                    from . import trip_answers
+                else:
+                    import trip_answers
+                return new, clean, picks, *trip_answers.place(admin, db, uploads, new['grouping'], clean, picks)
+            new, clean = check(body)
+            if any(h['lat'] == h['lon'] == 0 for h in clean):
+                raise ValueError('Choose the town of this home. 0,0 is not a place')
+            choices=body.get('choices',{})
             if not isinstance(choices,dict) or not all(isinstance(v,str) for v in choices.values()):
                 raise ValueError('Invalid request')
-            skipped = set()
-            while True:
-                try:
-                    counts, remove, write = regroup(db, uploads, new['grouping'], clean, admin.hidden_ids(), choices,
-                                                    include_referenced_home=(action in ('preview', 'apply')))
-                    break
-                except Stale as e:
-                    gone = e.ids & choices.keys()
-                    # "Add all" answers many questions at once. Placing some photos can close or change the question
-                    # of another one, for example when its nearby trip is no longer offered. Leave only those open
-                    # and place the rest; a skipped photo stays where it is, and the check below makes sure of that.
-                    if action=='place' and gone and len(gone)<len(choices):
-                        skipped |= gone
-                        choices = {k: v for k, v in choices.items() if k not in gone}
-                        continue
-                    error = e
-                except FileExistsError as e:
-                    error = e
-                if action!='place':
-                    raise error
-                open_now = {r['photo'] for r in regroup(db,uploads,new['grouping'],clean,admin.hidden_ids())[0]['pending']}
-                stuck = sorted(set(choices)-open_now)
-                if stuck:
-                    raise NotOpen('This photo is no longer an open trip question: its event was changed by hand, or the '
-                                     'photo was placed already. Move it from its event instead.') from None
-                raise error
-            if action=='place' and not placed_only(remove, write, set(choices)):
-                raise ValueError('Other photos would move too. Open Homes and trips and preview the changes first.')
-            if action=='place':
-                remove, write = placed_part(remove, write, set(choices))
-                counts = dict(counts, placed=sorted(choices), skipped=len(skipped))
+            counts, remove, write = regroup(db, uploads, new['grouping'], clean, admin.hidden_ids(), choices, include_referenced_home=True)
             return new, clean, choices, counts, remove, write
         new, clean, choices, counts, remove, write = plan()
         prior = db.execute("SELECT * FROM settings WHERE key LIKE 'grouping.%' ORDER BY key").fetchall()
@@ -654,7 +590,7 @@ def change(admin, db, action, body, stamp, *, retry=3, still=None):
                 # On a busy album background passes (covers, privacy and document checks, new uploads) change these
                 # inputs all the time, so a recalculation outside the lock could never catch up. Recalculate once
                 # under the write lock, where nothing else can change, and apply that result. It is checked the same
-                # way as the first one: each choice must still be an open question, only the chosen photos may move,
+                # way as the first one: each choice must still be an open question, only the chosen photos move,
                 # and an edit to an affected event or a choice that no longer fits leaves that photo where it is.
                 # Requiring the very same events as before refused every answer while such a pass ran.
                 try:
@@ -710,4 +646,9 @@ def questions(admin, db):
     if not uploads:
         return []
     new, clean = check(settings(db, uploads))
-    return regroup(db,uploads,new['grouping'],clean,admin.hidden_ids())[0]['pending']
+    if __package__:
+        from . import trip_answers
+    else:
+        import trip_answers
+    pending = regroup(db,uploads,new['grouping'],clean,admin.hidden_ids())[0]['pending']
+    return pending + trip_answers.waiting(db, pending)

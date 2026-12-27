@@ -20,16 +20,18 @@ import time
 import uuid
 
 try:
-    from . import error_log, ffmpeg_tools, processing, ranges, video_backup, video_copies, video_frames, video_places, video_review, video_twins
+    from . import error_log, ffmpeg_tools, processing, ranges, video_again, video_backup, video_copies, video_frames, video_places, video_private, video_review, video_twins
 except ImportError:
     import error_log
     import ffmpeg_tools
     import processing
     import ranges
+    import video_again
     import video_backup
     import video_copies
     import video_frames
     import video_places
+    import video_private
     import video_review
     import video_twins
 
@@ -45,7 +47,6 @@ KEEP_UNFINISHED = 30                    # days for videos that arrived, when the
 TRIES = 5                               # to read a file for its check, before the app has to send it again
 MAKE_TRIES = 3                          # to make the poster and the copy
 AT_ONCE = 60                            # seconds; a program that fails twice within them will fail a third time too
-SMALL = 240                             # points of the shorter side; the checks see too little in a smaller picture
 LONGEST = 48 * 3600                     # seconds an app may say
 FORMATS = ('mov', 'mp4', 'm4v')
 # A video in one of these states is on the album for good, or was removed for good. Its copy costs no upload.
@@ -165,6 +166,8 @@ class Videos:
         self.match_after = [0, 0]           # when the faces may be compared again: usually, and while videos wait to be read
         self.turns = {}                     # video id -> [lock, the request that may write now]
         self.wake = threading.Event()       # a file has arrived in full
+        self.looked_again = False           # at the videos that an older rule held, see video_again.py
+        self.again, self.left_alone = {}, set()
         self.gave_up = {}                   # video id -> how its program failed at once
         self.postponed = {}                 # video id -> [failed tries, when to try again]
         self.thread = None
@@ -738,7 +741,9 @@ class Videos:
                 AND json_extract(details,'$.made')=1 ORDER BY rowid""").fetchall()
         row = next((row for row in rows if self.postponed.get(row['id'], (0, 0))[1] <= time.monotonic()), None)
         if not row:
-            return False
+            again = None if rows or self.looked_again or self.tools()['state'] == 'missing' else video_again.look_again(self)
+            self.looked_again |= again is False
+            return bool(again)
         ident = row['id']
         if self.tools()['state'] == 'missing':
             self.postponed[ident] = [self.postponed.get(ident, (0, 0))[0], time.monotonic() + 600]
@@ -833,23 +838,20 @@ class Videos:
             return None
 
     def decide(self, ident, found, prints=None):
-        """All pictures are checked. One that would hold a photo holds the video."""
-        why = {reason for item in found for reason in item['why']}
+        """All pictures are checked. One document holds the video; for private pictures video_private.py counts them."""
         with closing(self.uploads.connect()) as db, db:
             db.execute('BEGIN IMMEDIATE')
             row = db.execute("SELECT * FROM video_files WHERE id=? AND status='processing'", (ident,)).fetchone()
             if not row:
                 return
             details = json.loads(row['details'])
-            if min(details.get('width', SMALL), details.get('height', SMALL)) < SMALL:
-                found, why = [*found, {'at': 0, 'why': ['small']}], why | {'small'}
-            details['frames'] = len(details.pop('look')['times'])
+            details.update(frames=len(details.pop('look')['times']), rule=video_private.RULE)
+            found, why = video_private.verdict(details, found)
             if prints:
                 details['prints'] = prints
             status, more = self.known_copy(db, row)         # the same video may have been added or removed since
             if not status:
-                more = {'privacy': 'hold' if 'private' in why else 'unavailable' if why & {'unavailable', 'small'} else 'clear', **({'found': found} if found else {})}
-                status = 'document' if why & {'document', 'screenshot'} else 'similar' if why or not details.get('date') else 'ready'
+                status, more = video_private.outcome(details, found, why)
             db.execute('UPDATE video_files SET status=?,details=? WHERE id=?', (status, json.dumps({**details, **more}), ident))
         if status in ('duplicate', 'removed'):
             self.remove_files(ident)

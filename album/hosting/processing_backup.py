@@ -82,7 +82,10 @@ def proof(db, source_schema=None):
         decisions.append(('covers','SELECT event,photo,version FROM automatic_cover ORDER BY event'))
     decisions += [('members', "SELECT value FROM settings WHERE key='members'"),
                   ('reviews', "SELECT photo,kind,state,decided_at,admin FROM review_items WHERE state!='open' ORDER BY photo,kind")]
-    return dict(version=1, holdsSHA256=checksum(db, holds), decisionsSHA256=checksum(db, decisions),
+    # Preview 5 compares the exact sequence of table names, even for empty tables.
+    grown_up = 'SELECT member,since FROM person_grown_up ORDER BY member' if 'person_grown_up' in tables else 'SELECT 1 WHERE 0'
+    return dict(version=1, grownUpSHA256=checksum(db, [('person_grown_up', grown_up)]),
+                holdsSHA256=checksum(db, holds), decisionsSHA256=checksum(db, decisions),
                 checkpointsSHA256=checksum(db, [
                     ('jobs', 'SELECT id,kind,module,retry,version,digest,cursor,total,predecessor FROM processing_job ORDER BY id'),
                     ('items', 'SELECT job,position,photo FROM processing_item ORDER BY job,position')]))

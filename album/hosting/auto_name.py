@@ -5,9 +5,9 @@ import re
 import sqlite3
 
 if __package__:
-    from . import face_audit as audit, face_candidates as candidates, library_names, own_adds, shared_edits as edits
+    from . import face_audit as audit, face_candidates as candidates, doubtful_names, library_names, own_adds, shared_edits as edits
 else:
-    import face_audit as audit, face_candidates as candidates, library_names, own_adds, shared_edits as edits
+    import face_audit as audit, face_candidates as candidates, doubtful_names, library_names, own_adds, shared_edits as edits
 
 
 def checkpoint(db, generation, rules, pools, exams=None):
@@ -145,6 +145,7 @@ def request(admin, action, member, payload=None, *, offset=0):
                 shown = people.visible.keys() - private
                 language = admin.store.site_settings()['site']['sourceLanguage']
                 births = admin.store.birthdays(db)
+                doubts = doubtful_names.waiting(index,db,people,private)
                 for m,profile in people.members.items():
                     if member and m != member:
                         continue
@@ -170,7 +171,8 @@ def request(admin, action, member, payload=None, *, offset=0):
                                      added=len(own_adds.steps(db,m).keys() & shown),
                                      canTurnOn=audit.qualified(db,m,rules.get(m,'')) or library_names.can_start(db,m),
                                      library=dict(exam=exams.get(m),state=learned['state'] if learned else 'none',
-                                                  allowed=bool(learned and learned['allowed']))))
+                                                  allowed=bool(learned and learned['allowed'])),
+                                     doubts=doubtful_names.listed(doubts.get(m,()),item)))
                 return dict(revision=version,people=rows)
 
             rule = rules.get(member,'')
@@ -179,6 +181,7 @@ def request(admin, action, member, payload=None, *, offset=0):
                 return dict(revision=version,member=member,items=[item(i,p) for i,p in page],audit=status(member))
             if not payload or payload.get('revision') != version:
                 raise FileExistsError
+            doubts = doubtful_names.waiting(index,db,people,private).get(member,()) if action=='label' else ()
             removals = {}
             if action=='remove':
                 face = payload.get('face')
@@ -210,8 +213,12 @@ def request(admin, action, member, payload=None, *, offset=0):
                 db.execute('BEGIN IMMEDIATE')
                 if start!=stamp(people,db):
                     raise FileExistsError
-                if rev!=ready and not (action=='remove' or action=='toggle' and payload.get('enabled') is False):
+                if rev!=ready and not (action in ('remove','label') or action=='toggle' and payload.get('enabled') is False):
                     raise FileExistsError
+                if action=='label':
+                    result = doubtful_names.answer(admin,db,index,member,payload,doubts,actor)
+                    db.execute('INSERT INTO person_request VALUES(?,?,?,?)',(actor,retry,digest,json.dumps(result)))
+                    return result
                 visible_now = people.visible.keys() - private
                 own,stay = own_adds.candidates(db,set(removals.values()),visible_now)
                 if action=='audit':

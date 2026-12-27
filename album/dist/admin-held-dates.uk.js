@@ -89,9 +89,9 @@ function heldMissing(chosen,waiting,archive,people){
  const dates=chosen.filter(HeldDates.missing).length,needs=[];
  if(dates)needs.push(`Ще потрібна дата · ${dates}`);
  if(people)needs.push(`Ще слід позначити людей · ${people}`);
- if(archive&&(dates||people||chosen.every(p=>p.document)))needs.push('Старі фото можна додати без дати та імен.');
- else if(!archive&&chosen.some(archiveChoice))needs.push('Для старих фото вибирайте лише знімки з кнопкою «Додати до старих фото».');
- return needs.join('; ');
+ if(archive&&(dates||people||chosen.every(p=>p.document)))needs.unshift('Кнопка «Додати до старих фото» готова: дата й імена не потрібні.');
+ else if(!archive&&chosen.some(archiveChoice))needs.push('Деякі з вибраних знімків поки не можна додати до старих фото. Спершу перевірте приватні знімки та документи.');
+ return needs.map(text=>/[.]$/.test(text)?text:text+'.').join(' ');
 }
 async function acceptGuessedDates(){
  const ready=HeldDates.guessedReady();
@@ -100,7 +100,7 @@ async function acceptGuessedDates(){
  return heldRun(async()=>{
   const r=await api('/api/admin/held/add-many',{photos});
   for(const p of ready){heldPeople.delete(p.id);heldSelected.delete(p.id)}
-  toast(`Додано до альбому: ${r.added}`);await load();
+  toast(heldAddResult(r,`Додано до альбому: ${r.added}`));await load();
   (document.querySelector?.('[data-held-select]')||document.querySelector?.('#held-last button, #held-tabs button'))?.focus?.();
  });
 }
@@ -116,6 +116,10 @@ async function addHeldSelection(){
  return heldRun(async()=>{
   const r=await api('/api/admin/held/add-many',{photos});
   for(const p of chosen)heldPeople.delete(p.id);
-  heldSelected.clear();toast(`Додано до альбому: ${r.added}`);await load();
+  heldSelected.clear();toast(heldAddResult(r,`Додано до альбому: ${r.added}`));await load();
  });
+}
+
+function heldAddResult(r,text){
+ return r.stayed?text+'\n'+'Деякі запропоновані імена змінилися. Ще чекають'+' · '+r.stayed:text;
 }

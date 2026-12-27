@@ -100,6 +100,9 @@ class ImportJourneyTests(test_admin.AdminBase):
                     admin.store.db, reader.path, source, result, gen.revision(db)
                 )
                 generation(db)
+                # This fixture ran the face planner directly for the whole import. Finish its queued work too.
+                db.execute("""UPDATE processing_job SET state='done',cursor=total
+                              WHERE kind='index-new' AND module='faces' AND state='queued'""")
             gen.activate(admin.people)
             return generation, {row["photo"]: row["suggestion"] for row in result["faces"]}
 

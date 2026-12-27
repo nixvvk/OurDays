@@ -1,5 +1,6 @@
 """Suggestions for faces in videos, in the album: hosting/video_matching.py. The answers of the recognition worker are invented."""
 from contextlib import closing
+import json
 import sqlite3
 from types import SimpleNamespace
 import unittest
@@ -27,7 +28,7 @@ class Comparing(Faces):
         if self.broken:
             raise self.broken
         with closing(sqlite3.connect(args[1])) as db:
-            self.given.append({table: db.execute(f'SELECT * FROM {table}').fetchall() for table in ('track', 'photo', 'ask', 'example', 'born', 'away')})
+            self.given.append({table: db.execute(f'SELECT * FROM {table}').fetchall() for table in ('track', 'photo', 'ask', 'example', 'born', 'away', 'twice')})
         self.during()
         with closing(sqlite3.connect(args[5])) as db, db:
             db.execute('CREATE TABLE suggestion(face,name,score)')
@@ -48,12 +49,14 @@ class Comparing(Faces):
             self.store.videos.match_after = times
         return done
 
-    def photos_with_faces(self):
+    def photos_with_faces(self, people=None):
         """Three photos in the album and one that is gone, each with a confirmed face, as the photo reader leaves them."""
         self.event('day', [self.photo(n, f'2026-07-0{n}T10:00:00', event='day') for n in range(1, 4)], hiddenPhotos=['day-3'])
         path = people_generation.filename(self.server.admin.store.db, TOKEN)
         with closing(sqlite3.connect(path)) as db, db:
             db.execute('CREATE TABLE face(photo,x,y,w,h,example,strong)')
+            db.execute('CREATE TABLE summary(data)')
+            db.execute('INSERT INTO summary VALUES(?)', (json.dumps(people or {}),))
             db.executemany('INSERT INTO face VALUES(?,.25,.5,.5,.25,?,1)', [
                 ('day-1', self.member), ('day-2', None), ('day-3', self.member), ('gone', self.member), ('day-2', 'nobody')])
         self.change('UPDATE people_generation SET active=?', TOKEN)
@@ -134,6 +137,24 @@ class Matching(Comparing):
         self.change('INSERT INTO person_birthday VALUES(?,?)', self.other, '2026-07-04')
         self.assertTrue(self.step())
         self.assertEqual([face['suggested'] for face in self.faces()], [None, self.other, None])
+
+    def test_the_worker_hears_who_is_grown_up(self):
+        self.film('v-1', 3)
+        self.change('INSERT INTO person_grown_up VALUES(?,2009)', self.member)
+        self.change('INSERT INTO person_grown_up VALUES(?,2009)', self.other)
+        self.change('INSERT INTO person_birthday VALUES(?,?)', self.other, '1980-02-03')
+        self.assertTrue(self.step())
+        born = dict(self.given[-1]['born'])
+        self.assertEqual((born.pop(self.member), born.pop(self.other)), ('adult:2009', 1980 * 12 + 1), 'a birthday counts more')
+        self.assertTrue(born)
+        self.assertEqual(set(born.values()), {None}, 'nothing is known about the others in the family, and the worker hears that too')
+
+    def test_the_worker_hears_who_was_twice_on_one_photo(self):
+        self.film('v-1', 3)
+        self.assertTrue(self.step())
+        self.photos_with_faces({self.member: dict(exam=dict(passed=True, twice=2)), self.other: dict(exam=dict(passed=True, twice=0)), 'x': {}})
+        self.assertTrue(self.step())
+        self.assertEqual([given['twice'] for given in self.given], [[], [(self.member,)]])
 
     def test_all_times_of_one_face_have_to_agree(self):
         video = self.film('v-1')

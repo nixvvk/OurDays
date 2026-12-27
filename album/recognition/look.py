@@ -88,6 +88,8 @@ def judge(faces, known, ask):
         # real date too, because a person confirms the date later. Nobody is on a photo before the birth.
         if born is None or not ask.month:
             return True
+        if isinstance(born, str) and born.startswith('adult:'):
+            return near(born, dated, [known.months[n - 1] for n in used]) if dated else True
         return near(born, dated, [known.months[n - 1] for n in used]) if dated else born <= ask.month
 
     # To keep somebody out, the similarity alone is enough: neither the age nor the quality of the picture speaks for sending it.

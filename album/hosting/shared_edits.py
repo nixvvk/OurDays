@@ -7,13 +7,13 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs,quote,urlsplit,unquote
 if __package__:
- from . import admin_cookies,document_scan,downloads,error_log,held_names,home_rules,photo_shoots,photo_turns,privacy_scan,private_answers,space,stills,unreadable_files
+ from . import admin_cookies,document_scan,downloads,error_log,held_names,import_review,home_rules,photo_shoots,photo_turns,privacy_scan,private_answers,space,stills,unreadable_files
  from .database import _readonly_db,_writable_db,now,opened
  from .backup import (
   Backup,BACKUP_DATABASES,BACKUP_EVERY,BACKUP_FOLDER,BACKUP_MARK,BACKUP_README,BACKUP_RETRY,BACKUP_SILENCE,BAD_CATALOG,CHANGED_CATALOG,MISSING_SOURCE,OUTSIDE_ASSETS,PENDING_UPLOADS,
   archive_digests,backup_directory,backup_opener,backup_write,catalog_file,check_archive_copy,file_sha256,media_entry,media_list,missing_originals,same_file,selected_catalog,tree)
 else:
- import admin_cookies,document_scan,downloads,error_log,held_names,home_rules,photo_shoots,photo_turns,privacy_scan,private_answers,space,stills,unreadable_files
+ import admin_cookies,document_scan,downloads,error_log,held_names,import_review,home_rules,photo_shoots,photo_turns,privacy_scan,private_answers,space,stills,unreadable_files
  from database import _readonly_db,_writable_db,now,opened
  from backup import (
   Backup,BACKUP_DATABASES,BACKUP_EVERY,BACKUP_FOLDER,BACKUP_MARK,BACKUP_README,BACKUP_RETRY,BACKUP_SILENCE,BAD_CATALOG,CHANGED_CATALOG,MISSING_SOURCE,OUTSIDE_ASSETS,PENDING_UPLOADS,
@@ -204,6 +204,7 @@ class Store:
    people_generation.observe(db)
  @classmethod
  def ensure_revision_triggers(cls,db):
+  db.execute('CREATE TABLE IF NOT EXISTS person_grown_up(member TEXT PRIMARY KEY,since INTEGER NOT NULL)')
   tables={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
   if 'settings' not in tables:return
   triggers={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='trigger'")}
@@ -221,6 +222,7 @@ class Store:
    ('person_choice','revision.people'),
    ('person_exclusion','revision.people'),
    ('person_birthday','revision.people'),
+   ('person_grown_up','revision.people'),
    ('person_system','revision.people'),
    ('person_audit','revision.people'),
    ('upload_events','revision.uploads'),
@@ -455,6 +457,8 @@ class Store:
   return events
  def birthdays(self,db=None):
   with opened(self.db) if db is None else contextlib.nullcontext(db) as con:return dict(con.execute('SELECT member,born FROM person_birthday'))
+ def grown_ups(self,db=None):
+  with opened(self.db) if db is None else contextlib.nullcontext(db) as con:return dict(con.execute('SELECT member,since FROM person_grown_up'))
  def site_settings(self,db=None):
   """What pages need to know about this album: its name, caption, decoration and family members.
   The family settings file is the base; values changed on the admin page replace its values."""
@@ -493,7 +497,7 @@ class Store:
     pets=con.execute("SELECT photo,member FROM person_choice WHERE action='pet'").fetchall()
     try:from . import face_audit
     except ImportError:import face_audit
-    rows.extend(face_audit.visible_assignments(con,events,rows,self.site_settings))
+    rows.extend(face_audit.visible_assignments(con,events,rows))
    approved=self.visible_approved_names(con)
    pets.extend(self.pet_labels(con).items())
   if not rows and not pets and not approved:return events
@@ -1791,7 +1795,9 @@ class Admin:
   self.import_review_lock=getattr(getattr(self.store,'uploads',None),'processing_commit',threading.RLock())
   self.scene_lock=threading.Lock();self.scene_progress={'busy':False}
   self.wider_cache = {};self.space=space.Space(store)
-  self.held_checks={};self.held_check_lock=threading.RLock();self.recheck_key=secrets.token_bytes(32)
+  try:from .held_preview import Previews
+  except ImportError:from held_preview import Previews
+  self.previews=Previews();self.recheck_key=secrets.token_bytes(32)
   self.held_cache=None;self.favourite_cache=None;self.downloads=downloads.Downloads(self,print_copy)
   try:from . import people_live
   except ImportError:import people_live
@@ -1946,7 +1952,7 @@ class Admin:
    films=video_people.origins(db,True)
    confirm=db.execute("SELECT photo,member FROM person_choice WHERE action='confirm'").fetchall()
    named=confirm+db.execute("SELECT photo,member FROM person_choice WHERE action='pet'").fetchall()+list(self.store.pet_labels(db).items())
-   found=list(face_audit.visible_assignments(db,events,confirm,self.store.site_settings))+list(self.store.visible_approved_names(db))
+   found=list(face_audit.visible_assignments(db,events,confirm))+list(self.store.visible_approved_names(db))
    waiting=db.execute("""SELECT s.photo,s.member FROM person_system s WHERE NOT EXISTS(
     SELECT 1 FROM person_audit a WHERE a.member=s.member AND a.rule=s.rule AND a.state='passed' AND a.enabled=1)
     AND NOT EXISTS(SELECT 1 FROM person_choice c WHERE c.face=s.face OR (c.photo=s.photo AND c.member=s.member))
@@ -2089,6 +2095,7 @@ class Admin:
    if members!=live['members']:
     db.execute("INSERT OR REPLACE INTO settings VALUES('members',?,?)",(json.dumps(members,ensure_ascii=False),now()))
    for i in prior.keys()-birthdays.keys():db.execute('DELETE FROM person_birthday WHERE member=?',(i,))
+   for i in old.keys()-new:db.execute('DELETE FROM person_grown_up WHERE member=?',(i,))
    db.executemany('INSERT OR REPLACE INTO person_birthday VALUES(?,?)',[(i,b) for i,b in birthdays.items() if prior.get(i)!=b])
   if members!=live['members'] and getattr(self.store,'uploads',None):self.store.uploads.set_members(members,source)
   # The log records member codes only, never names.
@@ -2911,18 +2918,7 @@ class Admin:
    if not undo and existing:raise FileExistsError
    own={('upload-'+f):sha for f,sha in db.execute("SELECT id,sha FROM upload_files WHERE batch=? AND status='published'",(batch,))}
    films,shared=video_places.imported(db,batch)
-   if not undo:
-    hashes={}
-    for p,sha in own.items():
-     if sha:hashes.setdefault(sha,set()).add(p)
-    for sha,other in db.execute("""SELECT f.sha,json_extract(f.payload,'$.duplicateOf')
-      FROM upload_files f JOIN upload_batches b ON f.batch=b.id
-      WHERE f.batch<>? AND b.published=1 AND f.status IN ('published','duplicate')
-      AND NOT coalesce(json_extract(b.payload,'$.discarded'),0)""",(batch,)):
-     if sha in hashes:shared.update(hashes[sha])
-     if other:shared.add('upload-'+other.removeprefix('upload-'))
-    for raw, in db.execute('SELECT links FROM import_operations WHERE undone=0'):
-     shared.update(link[2] for link in json.loads(raw))
+   if not undo:shared.update(import_review.shared_copies(db,batch,own))
    own|=films
    events=self.store.events();purged=self.store.purged(db);hidden=purged.copy();live=set()
    for e in events:
@@ -2941,7 +2937,7 @@ class Admin:
     if undo:group.intersection_update(edit.get('hiddenPhotos',[]))
     if not group:continue
     plan[key]=(rev,sorted(group));changed.update(group)
-   summary={'count':len(changed),'shared':len(shared & visible)}
+   summary={'count':len(changed),'shared':len(shared & visible),'waiting':import_review.waiting_count(db,batch)}
    generation=db.execute("SELECT value FROM settings WHERE key='generation'").fetchone()
    digest=hashlib.sha256(json.dumps([generation,batch,summary,plan],sort_keys=True).encode()).hexdigest()
    # A score arriving mid-preview need not block a read. Hide recomputes
@@ -2961,7 +2957,7 @@ class Admin:
     db.execute('DELETE FROM import_hidden WHERE batch=?',(batch,))
    else:
     self.store.hold(db,changed,'import',batch)
-    db.executemany('INSERT INTO import_hidden VALUES(?,?,?)',((batch,p,token) for p in changed))
+    import_review.hide(db,batch,changed,token)
    for key,(rev,photos) in plan.items():
     edit=edits.get(key,({},0))[0];before=set(edit.get('hiddenPhotos',[]))
     edit['hiddenPhotos']=sorted(before.difference(photos) if undo else before.union(photos))
@@ -3091,7 +3087,7 @@ class Admin:
   ordinary.intersection_update(i['id'] for i in waiting if kind(i)=='document')
   if ordinary:totals['ordinary']=len(ordinary)
   # Suggestions only. Use the existing colour samples and face index.
-  prints={};guessed={}
+  prints={}
   if gated:
    undated={i['id'] for i in waiting if not i['date'] and kind(i)=='unmatched'}
    if undated:
@@ -3099,7 +3095,8 @@ class Admin:
     except ImportError:import old_prints
     with opened(self.store.db) as db:prints=old_prints.suggest(self,db,undated)
     # The day of saving says nothing about the picture: it may be an old one. Such a card has the button, no list of its own.
-    guessed={i['id']:prints.pop(i['id'])[1] for i in waiting if i.get('guess') and i['id'] in prints}
+    for i in waiting:
+     if i.get('guess'):prints.pop(i['id'],None)
    if prints or category in ('prints','undated'):
     totals['prints']=sum(bool(result[0]) for result in prints.values())
     totals['undated']=len(prints)-totals['prints']
@@ -3127,12 +3124,14 @@ class Admin:
   limit=limit if limit in (24,48,96) else HELD_PAGE
   offset=offset//limit*limit
   page=unsure[offset:offset+limit]
-  document_prints={}
-  if gated and category in ('all','document','ordinary'):
+  document_prints={};by_hand={}
+  if gated and category in ('all','document','ordinary','unmatched'):
    try:from . import old_prints
    except ImportError:import old_prints
    with opened(self.store.db) as db:
     document_prints=old_prints.available(self,db,[i['id'] for i in page if kind(i)=='document'],documents=True)
+    # Any other cleared picture too: only a person knows that it shows an old print.
+    by_hand=old_prints.available(self,db,[i['id'] for i in page if kind(i)=='unmatched'],chosen=True)
   settings=self.store.site_settings();members=settings['members'];names={m['id'] for m in members}
   with contextlib.closing(self.store.uploads.connect()) as con:
    labels={b:self.store.uploads.import_sender(json.loads(raw).get('import',{}),members) for b in {i['batch'] for i in page} for raw, in con.execute('SELECT payload FROM upload_batches WHERE id=?',(b,))}
@@ -3152,12 +3151,11 @@ class Admin:
    for size in ('thumb','preview','full'):card[size]=f"/api/admin/held-media/{i['id']}/{size}"
    card['category']=kind(i)
    if i['id'] in document_prints:card['documentPrintProof']=document_prints[i['id']][2]
-   if i['id'] in guessed and category in ('all','unmatched'):card['archiveProof']=guessed[i['id']]
+   if i['id'] in by_hand:card['archiveProof']=by_hand[i['id']][2]
    if i['id'] in prints:
     reason,proof=prints[i['id']]
     card['printKind']=reason or 'undated'
     if category in ('prints','undated'):card['printProof']=proof
-    elif category in ('all','unmatched'):card['archiveProof']=proof
    raw=source[i['id']]
    if raw and raw[2]:card['awaitPeople']=True
    if i['id'] in suggested:card['names']=suggested[i['id']]
@@ -3179,7 +3177,7 @@ class Admin:
   # The importer may add people while an administrator has the page open.
   # Use the same snapshot as the suggestions without sending private profile fields.
   choices=[{'id':m['id'],'name':m['name']} for m in members]
-  return {'available':True,'members':choices,'sourceLanguage':settings['site']['sourceLanguage'],'exact':exact,'counts':counts,'total':len(items),'offset':offset,'page':limit,'category':category,'totals':totals,**({'recheck':checks,'resumeParts':parts} if checks is not None else {}),'compared':compared,'filtered':len(unsure),'ticket':self.held_ticket(waiting),'unsure':cards,'last':last}
+  return {'available':True,'members':choices,'sourceLanguage':settings['site']['sourceLanguage'],'exact':exact,'counts':counts,'frames':[i['id'] for i in items if i['group']=='frame'][:500],'total':len(items),'offset':offset,'page':limit,'category':category,'totals':totals,**({'recheck':checks,'resumeParts':parts} if checks is not None else {}),'compared':compared,'filtered':len(unsure),'ticket':self.held_ticket(waiting),'unsure':cards,'last':last}
  def held_decide(self,action,photos=None,ticket=None):
   """One step on the held list. 'dismiss-copies': set aside every held upload whose picture is already in the album.
   'add-frames': add every held frame of a moment the album shows behind the photo it repeats, as a stack.
@@ -3190,7 +3188,7 @@ class Admin:
   items=self.held_for_review(fresh=True);batch='held-'+datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S%f');result={'ok':True,'batch':batch}  # to the microsecond: each step is its own
   if action=='add-frames':
    with contextlib.closing(self.store.connect()) as db:active={i for stacks in self.active_stacks(db).values() for i in stacks}
-   result.update(uploads.held_add_behind([(i['id'],i['twin']) for i in items if i['group']=='frame'],batch,active));self.log('held-stack',str(result['added']),'','frame')
+   result.update(uploads.held_add_behind(import_review.matching_frames(items,photos),batch,active));self.log('held-stack',str(result['added']),'','frame')
   else:
    if action=='dismiss':
     if not isinstance(photos,list) or not photos or len(photos)>500 or any(not isinstance(i,str) or not re.fullmatch('[a-f0-9]{32}',i) for i in photos):raise ValueError('Invalid photo list')
@@ -3207,31 +3205,12 @@ class Admin:
    # Uploads set aside were never in the album, so the others stay sorted as they are.
    self.held_cache=None;return result
   self.held_cache=None;return result
- def held_viewed(self,session,photo):
-  # Only an authenticated request for a held image establishes a preview.
-  # Keep neither the session cookie nor a durable list of private decisions.
-  with self.held_check_lock:
-   key=(hashlib.sha256(session.encode()).digest(),photo)
-   now=time.monotonic()
-   if len(self.held_checks)>=2048:
-    self.held_checks={k:v for k,v in self.held_checks.items() if v[0]>now}
-    if len(self.held_checks)>=2048:self.held_checks.pop(next(iter(self.held_checks)))
-   if self.held_checks.get(key,(0,))[0]<=now:self.held_checks[key]=(now+3600,None)
  def held_confirm(self,session,payload):
-  photo=payload.get('photo')
-  if not isinstance(photo,str) or payload.get('privacyChecked') is not True:raise ValueError('Invalid request')
-  with self.held_check_lock:
-   key=(hashlib.sha256(session.encode()).digest(),photo)
-   expires,proof=self.held_checks.get(key,(0,None))
-   if expires<=time.monotonic():raise ValueError('Open this photo again and confirm it is safe to share')
-   proof=proof or secrets.token_hex(24)
-   self.held_checks[key]=(expires,proof)
-   return {'confirmation':proof}
+  return self.previews.confirm(session,payload)
  def held_forget(self,photos):
-  with self.held_check_lock:
-   self.held_checks={k:v for k,v in self.held_checks.items() if k[1] not in photos}
+  self.previews.forget(photos)
  def held_add_many(self,payload,session=''):
-  with self.held_check_lock:
+  with self.previews.lock:
    return self._held_add_many(payload,hashlib.sha256(session.encode()).digest())
  @staticmethod
  def held_day(day,old):
@@ -3261,10 +3240,11 @@ class Admin:
    if documents and item['status']=='document':
     if item.get('private') or (item['date'] and entry.get('ignoreCaptureDate') is not True):
      raise FileExistsError('Check the selected prints and their dates again.')
-   elif payload.get('oldPhotos') is True and (item.get('private') or item['status']!='similar' or item['date']):
+   elif payload.get('oldPhotos') is True and (item.get('private') or item['status']!='similar' or
+     item['date'] and entry.get('ignoreCaptureDate') is not True):
     raise FileExistsError('Refresh the undated photos before adding them.')
    if item.get('private'):
-    expires,proof=self.held_checks.get((session_key,photo),(0,None))
+    expires,proof=self.previews.viewed.get((session_key,photo),(0,None))
     if not proof or expires<=time.monotonic() or entry.get('confirmation')!=proof:
      raise ValueError('Open this photo again and confirm it is safe to share')
     reviewed.add(photo)
@@ -3290,12 +3270,13 @@ class Admin:
    def check_prints(db):
     if paper and not old_prints.unchanged(self,db,paper,documents=True):
      raise FileExistsError('Check the selected prints and their dates again.')
-    if undated and not old_prints.unchanged(self,db,undated):
+    if undated and not old_prints.unchanged(self,db,undated,chosen=True):
      raise FileExistsError('Refresh the undated photos before adding them.')
-  results=uploads.held_add_many(rows,batch,reviewed=reviewed,check_prints=check_prints)
+  results=uploads.held_add_many(rows,batch,reviewed=reviewed,check_prints=check_prints,admin=self)
+  if not results:return dict(ok=True,added=0,stayed=len(rows),events=0)
   self.held_forget(seen)
   self.held_cache=None;self.log('held-many',str(len(results)),'','unsure');private_answers.settle(self)
-  return {'ok':True,'batch':batch,'added':len(results),'events':len({r['eventId'] for r in results})}
+  return {'ok':True,'batch':batch,'added':len(results),'stayed':len(rows)-len(results),'events':len({r['eventId'] for r in results})}
  def name_old_photos(self,payload):
   ids=payload.get('photos')
   member=payload.get('member')
@@ -3320,7 +3301,7 @@ class Admin:
   if item and item['twin']:
    twin=self.album_index().get(item['twin'])
    if twin and str(twin[1].get('date',''))[:10]==item['date'][:10]:prefer=twin[0]['id']
-  done=uploads.held_add(photo,members,prefer,privacy_checked=privacy_checked is True,date=date,suggested=suggested);self.held_cache=None
+  done=uploads.held_add(photo,members,prefer,privacy_checked=privacy_checked is True,date=date,suggested=suggested,admin=self);self.held_cache=None
   event=next((e for e in self.store.events() if e['id']==done['eventId']),{})
   self.held_forget({photo})
   self.log('held-add','upload-'+photo,done['eventId'],'unsure');private_answers.settle(self)
@@ -4332,7 +4313,7 @@ class Handler(BaseHTTPRequestHandler):
   return data
  def _write_body(self,body):
   if self.command=='HEAD' or not body:return
-  try:self.wfile.write(body)
+  try:return self.wfile.write(body)==len(body)
   except (BrokenPipeError,ConnectionResetError):self.close_connection=True
  def send_response_only(self,code,message=None):
   self._sent_headers=set()
@@ -4383,7 +4364,7 @@ class Handler(BaseHTTPRequestHandler):
   if body is not None:self.send_header('Content-Length',str(len(body)))
   else:self.send_header('Connection','close');self.close_connection=True
   self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.end_headers()
-  if body is not None:self._write_body(body)
+  if body is not None:return self._write_body(body)
  def stream_file(self,path,content_type,cache,*,use_etag=False,headers=()):
   if use_etag:
    st=path.stat()
@@ -4419,13 +4400,14 @@ class Handler(BaseHTTPRequestHandler):
     while remaining>0:
      chunk=f.read(min(65536,remaining))
      if not chunk:break
+     if self.wfile.write(chunk)!=len(chunk):break
      remaining-=len(chunk)
-     self.wfile.write(chunk)
     if remaining>0:self.close_connection=True
+    else:return st.st_size>0
    except (BrokenPipeError,ConnectionResetError):
     self.close_connection=True
  def send_jpeg(self,path,cache,*,use_etag=False,headers=()):
-  self.stream_file(path,'image/jpeg',cache,use_etag=use_etag,headers=headers)
+  return self.stream_file(path,'image/jpeg',cache,use_etag=use_etag,headers=headers)
  def secure_request(self):
   # home_handler verifies the peer and forwarded client before any route can reach this.
   if isinstance(self.connection,ssl.SSLSocket) or bool(getattr(self.server,'proxy_url',None)):
@@ -4713,9 +4695,7 @@ class Handler(BaseHTTPRequestHandler):
     return self.reply(200,self.server.uploads.discard(discard[1],admin=True),robots)
    held_media=re.fullmatch('/api/admin/held-media/([a-f0-9]{32})/(full|preview|thumb|print)',path)
    if method=='GET' and held_media and getattr(self.server,'uploads',None):
-    self.send_upload(*held_media.groups(),admin=True,held=True)
-    admin.held_viewed(token,held_media[1])
-    return
+    return admin.previews.send(token,held_media[1],lambda:self.send_upload(*held_media.groups(),admin=True,held=True))
    upload=re.fullmatch('/api/admin/upload-media/([a-f0-9]{32})/(full|preview|thumb|print)',path)
    if method=='GET' and upload and getattr(self.server,'uploads',None):
     return self.send_upload(*upload.groups(),admin=True)
@@ -4725,7 +4705,7 @@ class Handler(BaseHTTPRequestHandler):
     off=payload.get('offset',0) if method=='POST' else parse_qs(urlsplit(self.path).query).get('offset',['0'])[0]
     if not re.fullmatch('[0-9]{1,7}',str(off)):raise ValueError('Invalid request')
     return self.reply(200,admin.cover_review(payload if method=='POST' else None,int(off)),robots)
-   automatic=re.fullmatch(r'/api/admin/people/auto-name(?:/(audit|toggle|check|remove|forget|recover|added|back|seen))?',path)
+   automatic=re.fullmatch(r'/api/admin/people/auto-name(?:/(audit|toggle|check|remove|label|forget|recover|added|back|seen))?',path)
    if path.startswith('/api/admin/people') and getattr(admin.store,'recognition_block',None) and not automatic:
     raise FileExistsError
    if path=='/api/admin/people/videos' and method in ('GET','POST'):
@@ -4992,7 +4972,7 @@ class Handler(BaseHTTPRequestHandler):
   except PermissionError as e:self.reply(403,{'error':str(e)},robots)
   except FileExistsError as e:self.reply(409,{'error':conflict_message(e)},robots)
   except LookupError as e:self.reply(404,{'error':str(e)},robots)
-  except (ValueError,TypeError) as e:self.reply(400,{'error':str(e)},robots)
+  except (ValueError,TypeError) as e:self.reply(400,{'error':str(e),**getattr(e,'answer',{})},robots)
   except Exception as e:
    error_log.report(e)
    self.close_connection=True

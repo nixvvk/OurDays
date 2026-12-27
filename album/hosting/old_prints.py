@@ -51,8 +51,12 @@ def faces(admin, db, ids):
         return {}  # Keep the manual undated list available during rebuilds.
 
 
-def available(admin, db, ids, *, documents=False):
-    """Keep the two review paths disjoint. Both require all independent checks."""
+def available(admin, db, ids, *, documents=False, chosen=False):
+    """Keep the two review paths disjoint. Both require all independent checks.
+
+    `chosen`: an administrator ticked these pictures as old photos. Then a recorded date (the day somebody photographed the
+    print again), a look-alike, a pet or an earlier decision about documents does not matter. A private picture never
+    passes here, and neither does a hidden or reported one."""
     uploads = admin.store.uploads
     if not ids or not uploads.screening:
         return {}
@@ -61,17 +65,17 @@ def available(admin, db, ids, *, documents=False):
         AND json_type(b.payload,'$.import')='object' AND NOT coalesce(json_extract(b.payload,'$.discarded'),0)
         AND json_extract(f.payload,'$.privacy')='clear' AND json_extract(f.payload,'$.privacyReview') IS NULL
         AND ((?=1 AND coalesce(json_extract(f.payload,'$.documentReview'),'ordinary')='ordinary')
-          OR (?=0 AND coalesce(json_extract(f.payload,'$.date'),'')=''
+          OR ?=1 OR (?=0 AND coalesce(json_extract(f.payload,'$.date'),'')=''
               AND json_type(f.payload,'$.document.suspected')='false'
               AND NOT coalesce(json_extract(f.payload,'$.document.screenshot'),0)
               AND json_extract(f.payload,'$.documentReview') IS NULL))
-        AND NOT coalesce(json_extract(f.payload,'$.petFound'),0)
+        AND (?=1 OR NOT coalesce(json_extract(f.payload,'$.petFound'),0))
         AND NOT EXISTS(SELECT 1 FROM photo_hold WHERE photo='upload-'||f.id AND released IS NULL)
         AND NOT EXISTS(SELECT 1 FROM import_hidden WHERE batch=f.batch)
         AND NOT EXISTS(SELECT 1 FROM admin_purged WHERE photo='upload-'||f.id)
         AND NOT EXISTS(SELECT 1 FROM review_items WHERE photo='upload-'||f.id AND state='open')
         ORDER BY f.id""", (json.dumps(sorted(ids)), 'document' if documents else 'similar',
-                            int(documents), int(documents)))
+                            int(documents), int(chosen), int(documents), int(chosen)))
     result = {}
     for ident,batch,raw in rows:
         try:
@@ -80,7 +84,7 @@ def available(admin, db, ids, *, documents=False):
         except (OSError, LookupError):
             continue
         data = json.loads(raw)
-        if data.get('pet') or data.get('similar') or (not documents and data.get('date') not in ('',None)):
+        if not chosen and (data.get('pet') or data.get('similar') or (not documents and data.get('date') not in ('',None))):
             continue
         sample = data.get('fingerprint') or {}
         visual = appearance(sample.get('rgb')) if 'lat' not in data and 'lon' not in data else ''
@@ -96,6 +100,6 @@ def suggest(admin, db, ids):
             for i,(stamp,visual,proof) in rows.items()}
 
 
-def unchanged(admin, db, proofs, *, documents=False):
-    current = available(admin, db, proofs, documents=documents)
+def unchanged(admin, db, proofs, *, documents=False, chosen=False):
+    current = available(admin, db, proofs, documents=documents, chosen=chosen)
     return bool(proofs) and all(i in current and current[i][2] == token for i,token in proofs.items())

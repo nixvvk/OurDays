@@ -3,7 +3,7 @@ faces that the album is sure about.
 
 None of them is a name yet: a suggestion waits for an answer, a candidate for the check of that person, and what happens to
 a sure face is decided by the album (hosting/video_own.py). Reads a private input database and the saved readings of photos, and writes a new private result. Never opens the album."""
-from collections import defaultdict
+from collections import Counter, defaultdict
 from contextlib import closing
 from dataclasses import dataclass, field
 import argparse
@@ -14,9 +14,9 @@ import sqlite3
 
 import numpy as np
 
-from .library_exam import near, sure
 from .matcher import Gallery, Rule, decide
 from .pins import VERSION
+from .shared_exam import sure_in_time, timely, unsettled
 
 # The numbers of the rule for photos, see `people_input.snapshot`. The second one is for a face that nobody else is near.
 SURE, ALONE = Rule(.68, .10, .40), Rule(.52, .20, .40)
@@ -80,11 +80,12 @@ def suggest(tracks, photos):
     return found
 
 
-def own(tracks, photos, born, away):
+def own(tracks, photos, born, away, twice=()):
     """({track id: name}, {(track id, name)}): the faces that the album is sure about, and for the others who of `away`
-    cannot be ruled out. `away` are the people whom somebody keeps out of an import, `born` {name: month of birth}.
+    cannot be ruled out. `away` are the people whom somebody keeps out of an import, `born` {everybody in the family: month of birth, or None}.
+    `twice`: the people whom the album found twice on one photo (shared_exam.twice). It keeps asking about them, here too.
 
-    The rule is the one for photos that library_exam.py tests, with the same clear examples from photos. A face that
+    The rule is the one for photos that shared_exam.py tests, with the same clear examples from photos. A face that
     somebody named in a video only speaks against a name."""
     asked = [i for i, name in enumerate(tracks.names) if name is None]
     if not asked:
@@ -96,17 +97,31 @@ def own(tracks, photos, born, away):
         events = {event: n for n, event in enumerate(sorted({photos.sources[i] for _, i in rows}), 1)}
         gallery = Gallery(photos.vectors[[i for _, i in rows]], members=[names.index(name) + 1 for name, _ in rows], cases=list(range(1, len(rows) + 1)),
                           blocks=[events[photos.sources[i]] for _, i in rows], years=[photos.years[i] for _, i in rows])
+        compared, seen = defaultdict(list), Counter(name for name, _ in rows)
+        occasions = {name: seen[name] for name in born}
+
+        def example(faces, i, block):
+            return dict(vector=faces.vectors[i], year=faces.years[i], month=faces.months[i], block=block)
+        for name, i in rows:
+            compared[name].append(example(photos, i, events[photos.sources[i]]))
         named = [i for i, name in enumerate(tracks.names) if name is not None]
         others = vectors @ tracks.vectors[named].T if named else None
         ranks = gallery.rank(vectors, blocks=[len(events) + 1] * len(asked), years=[tracks.years[i] for i in asked])
         for n, (i, ranking) in enumerate(zip(asked, ranks)):
-            member = tracks.strong[i] and sure(ranking, SURE, lambda member, used: near(
-                born.get(names[member - 1]), tracks.months[i], [photos.months[rows[k - 1][1]] for k in used]))
-            if not member:
+            if not tracks.strong[i] or not ranking:
                 continue
-            rival = max((float(others[n, k]) for k, j in enumerate(named) if tracks.names[j] != names[member - 1]), default=0)
-            if ranking[0].score - rival > SURE.margin:
-                known[tracks.ids[i]] = names[member - 1]
+            name, found = names[ranking[0].member - 1], []
+            if name in twice:
+                continue
+
+            def best():
+                found.append(timely(ranking, born.get(name), tracks.months[i], example(tracks, i, len(events) + 1), compared[name]))
+                return found[0]
+            if not sure_in_time(ranking, SURE, best) or unsettled(name, tracks.months[i], born, occasions):
+                continue
+            rival = max((float(others[n, k]) for k, j in enumerate(named) if tracks.names[j] != name), default=0)
+            if found[0].score - rival > SURE.margin:
+                known[tracks.ids[i]] = name
     doubt = set()
     for name in away:
         clear = [i for i, who in enumerate(photos.names) if who == name and photos.strong[i]]
@@ -187,8 +202,9 @@ def execute(source, readings, output):
                 for key, person, whole in db.execute('SELECT id,person,whole FROM ask').fetchall()}
         born = dict(db.execute('SELECT name,month FROM born'))
         away = [name for name, in db.execute('SELECT name FROM away ORDER BY name')]
+        twice = {name for name, in db.execute('SELECT name FROM twice')}
         photos = photo_faces(db, readings)
-    known, doubt = own(tracks, photos, born, away)
+    known, doubt = own(tracks, photos, born, away, twice)
     os.close(os.open(output, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
     try:
         with closing(sqlite3.connect(output)) as db, db:

@@ -3,6 +3,7 @@
 A suggestion is a question to an administrator, never a name. The candidates are the videos that a check of one person can
 ask about. Both are only a cache: they are made again after a name, a video or the faces of the photos changed."""
 from contextlib import closing
+import json
 from math import sumprod
 from pathlib import Path
 import sqlite3
@@ -10,19 +11,23 @@ import tempfile
 import time
 
 try:
-    from . import people_generation, people_input, video_checks as checks
+    from . import grown_up, people_generation, people_input, video_checks as checks
     from .library_names import GUESSED
 except ImportError:
+    import grown_up
     import people_generation
     import people_input
     import video_checks as checks
     from library_names import GUESSED
 
+# Bump when recognition/video_match.py changes who can be named automatically.
+RULE = 'shared-2'
 PAUSE, LONG = 20, 300           # seconds between two runs: usually, and while videos wait to be read or after a failure
 
 
 def create(db):
     for sql in (
+        'CREATE TABLE IF NOT EXISTS video_match_failure(id INTEGER PRIMARY KEY,stamp TEXT NOT NULL,attempts INTEGER NOT NULL)',
         'CREATE TABLE IF NOT EXISTS video_suggestion(face INTEGER PRIMARY KEY,member TEXT NOT NULL,score REAL NOT NULL)',
         'CREATE TABLE IF NOT EXISTS video_candidate(member TEXT NOT NULL,video TEXT NOT NULL,face INTEGER NOT NULL,score REAL NOT NULL,PRIMARY KEY(member,video))',
         'CREATE TABLE IF NOT EXISTS video_learned(member TEXT NOT NULL,face INTEGER NOT NULL,PRIMARY KEY(member,face))',
@@ -51,6 +56,7 @@ def create(db):
 def clear(db):
     for table in ('video_suggestion', 'video_candidate', 'video_learned'):
         db.execute('DELETE FROM ' + table)
+    db.execute('DELETE FROM video_match_failure')
     own().clear(db)
     db.execute('UPDATE video_match SET revision=revision+1')
 
@@ -68,7 +74,18 @@ def state(db):
     """(what a run would start from now, what the last one started from)"""
     revision, done = db.execute('SELECT revision,done FROM video_match').fetchone()
     row = db.execute('SELECT active FROM people_generation').fetchone()
-    return f'{revision} {row and row[0] or ""}', done
+    return f'{revision} {row and row[0] or ""} {RULE}', done
+
+
+def current(db, store):
+    key, done = state(db)
+    return key == done and people_generation.verified(db, store)
+
+
+def failed(db):
+    key, done = state(db)
+    return key != done and bool(db.execute(
+        'SELECT 1 FROM video_match_failure WHERE stamp=? AND attempts>=3', (key,)).fetchone())
 
 
 def due(store, db, busy):
@@ -95,14 +112,27 @@ def questions(db, members):
     return named, asks
 
 
-def photo_faces(admin, active, members):
-    """The confirmed faces in photos that the album shows, by the centre of the face."""
+def of_index(admin, active, sql):
+    """Rows of the index of the photos, or none when there is no index yet."""
     path = people_generation.filename(admin.store.db, active) if active else None
     if not path or path.is_symlink() or not path.is_file():
         return []
-    shown = admin.album_index()
     with closing(sqlite3.connect(path.absolute().as_uri() + '?mode=ro', uri=True)) as index:
-        rows = index.execute('SELECT photo,x+w/2,y+h/2,example,strong FROM face WHERE example IS NOT NULL').fetchall()
+        return index.execute(sql).fetchall()
+
+
+def twice(admin, active):
+    """The people whom the album found twice on one photo in several events (recognition/shared_exam.py)."""
+    return sorted(m for data, in of_index(admin, active, 'SELECT data FROM summary') for m, stats in json.loads(data).items()
+                  if (stats.get('exam') or {}).get('twice'))
+
+
+def photo_faces(admin, active, members):
+    """The confirmed faces in photos that the album shows, by the centre of the face."""
+    rows = of_index(admin, active, 'SELECT photo,x+w/2,y+h/2,example,strong FROM face WHERE example IS NOT NULL')
+    if not rows:
+        return []
+    shown = admin.album_index()
     return [(photo, x, y, member, shown[photo][0]['id'], year(shown[photo][1].get('date')), month(shown[photo][1]), int(bool(strong)))
             for photo, x, y, member, strong in rows
             if member in members and photo in shown and not shown[photo][2]]
@@ -119,8 +149,17 @@ def month(item):
     return 0 if len(date) < 10 or item.get('dateFrom') in GUESSED else people_input.month(date) or 0
 
 
+def months_of_birth(db, members):
+    """[(member, month of birth)] of everybody in the family. Somebody without a birthday has None, or "adult:<year>" when the
+    family called them grown-up from that year on."""
+    births = dict(db.execute('SELECT member,born FROM person_birthday'))
+    adults = grown_up.load(db)
+    return [(m, people_input.month(births[m], 12) if m in births else f'adult:{adults[m]}' if m in adults else None) for m in sorted(members)]
+
+
 def refresh(store, reader, admin, scope, family):
     """One run. `scope` limits a connection to the videos that an administrator can see, `family` lists the members."""
+    key = None
     videos, began = store.videos, time.monotonic()
     videos.match_after = [began + LONG] * 2
     try:
@@ -136,10 +175,10 @@ def refresh(store, reader, admin, scope, family):
                 """SELECT v.id,v.video,v.member,json_extract(f.details,'$.date'),v.vector,v.strong
                    FROM video_face v JOIN video_files f ON f.id=v.video WHERE NOT v.aside""")]
             away = own().away(db)
-            born = [(member, people_input.month(day, 12)) for member, day in db.execute('SELECT member,born FROM person_birthday')]
+            born = months_of_birth(db, members)
         with tempfile.TemporaryDirectory(dir=reader.path.parent, prefix='.face-') as folder:
             source, target = Path(folder) / 'list', Path(folder) / 'new'
-            write(source, tracks, photo_faces(admin, key.split(' ')[1], members), asks, born, away)
+            write(source, tracks, photo_faces(admin, key.split(' ')[1], members), asks, born, away, twice(admin, key.split(' ')[1]))
             reader.child('video_match', '--input', source, '--faces', reader.path, '--output', target,
                          stopped=lambda: store.stop.is_set() or videos.photos_wait())
             with closing(sqlite3.connect(target)) as result:
@@ -156,15 +195,22 @@ def refresh(store, reader, admin, scope, family):
             scope(store, db)
             save(db, named, asks, suggestions, found, key)
             own().save(db, sure, doubt, away)
+            db.execute('DELETE FROM video_match_failure')
     except (InterruptedError, FileExistsError):
         videos.match_after = [time.monotonic() + PAUSE] * 2
+        raise
+    except (RuntimeError, ValueError, OSError, sqlite3.Error):
+        if key is not None:
+            with closing(store.connect()) as db, db:
+                db.execute("""INSERT INTO video_match_failure VALUES(1,?,1) ON CONFLICT(id) DO UPDATE SET
+                              attempts=CASE WHEN stamp=excluded.stamp THEN attempts+1 ELSE 1 END,stamp=excluded.stamp""", (key,))
         raise
     # A small computer spends at most a tenth of its time on this.
     end = time.monotonic()
     videos.match_after = [end + max(PAUSE, 10 * (end - began)), end + max(LONG, 10 * (end - began))]
 
 
-def write(path, tracks, photos, asks, born=(), away=()):
+def write(path, tracks, photos, asks, born=(), away=(), twice=()):
     path.touch(mode=0o600, exist_ok=False)
     with closing(sqlite3.connect(path)) as db:
         db.execute('PRAGMA journal_mode=OFF')
@@ -172,12 +218,14 @@ def write(path, tracks, photos, asks, born=(), away=()):
         db.execute('CREATE TABLE photo(photo TEXT,x REAL,y REAL,name TEXT,event TEXT,year INTEGER,month INTEGER,strong INTEGER)')
         db.execute('CREATE TABLE born(name TEXT,month INTEGER)')
         db.execute('CREATE TABLE away(name TEXT)')
+        db.execute('CREATE TABLE twice(name TEXT)')
         db.execute('CREATE TABLE ask(id INTEGER PRIMARY KEY,person TEXT,whole INTEGER)')
         db.execute('CREATE TABLE example(ask INTEGER,face INTEGER)')
         db.executemany('INSERT INTO track VALUES(?,?,?,?,?,?,?)', tracks)
         db.executemany('INSERT INTO photo VALUES(?,?,?,?,?,?,?,?)', photos)
-        db.executemany('INSERT INTO born VALUES(?,?)', (row for row in born if row[1] is not None))
+        db.executemany('INSERT INTO born VALUES(?,?)', born)
         db.executemany('INSERT INTO away VALUES(?)', ((name,) for name in away))
+        db.executemany('INSERT INTO twice VALUES(?)', ((name,) for name in twice))
         db.executemany('INSERT INTO ask VALUES(?,?,?)', ((key, member, ident is None) for key, (member, ident, _) in asks.items()))
         db.executemany('INSERT INTO example VALUES(?,?)', ((key, face) for key, (_, ident, faces) in asks.items() if ident is not None for face in faces))
         db.commit()

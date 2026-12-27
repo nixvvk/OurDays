@@ -21,6 +21,7 @@ class Snapshot:
     birthdays: dict = field(default_factory=dict,repr=False)
     refusals: dict = field(default_factory=dict,repr=False)
     calendar: dict = field(default_factory=dict,repr=False)
+    adults: dict = field(default_factory=dict,repr=False)
 
 
 def stamp(path):
@@ -93,6 +94,9 @@ def answers(db, photos, members, files, pets):
     return [s for s in positions.values() if s['photo'] not in withheld], blocked, conflicts
 
 
+# The exam and the rule for names that the album gives by itself. A new value lets an updated album compare all faces again.
+# It is no part of `rule`, because that would also end the checks that an administrator has begun.
+EXAM = 'shared-2'
 HELD = 'pending-private-'     # the event of a photo that a check holds back. Also a 'pending-' one, so `sure` counts for it
 
 
@@ -111,6 +115,7 @@ def awaiting(admin, *, held=False):
                       f.status='similar' AND json_extract(f.payload,'$.privacy')='clear'
                         AND json_extract(f.payload,'$.privacyReview') IS NULL AND json_extract(f.payload,'$.document.suspected')=0
                         AND NOT coalesce(json_extract(f.payload,'$.petFound'),0)
+                        AND NOT EXISTS(SELECT 1 FROM import_hidden WHERE batch=f.batch)
                FROM upload_files f JOIN upload_batches b ON b.id=f.batch
                WHERE f.status IN ('similar','document') AND b.published=1 AND json_type(b.payload,'$.import')='object'
                  AND json_type(f.payload,'$.awaitPeople')='true'
@@ -147,6 +152,8 @@ def snapshot(admin, rule=None, *, include_pending=False):
                 aliases[alias] = None  # shared aliases never provide a reference
     photos, files, calendar = {}, {}, {}
     birthdays = admin.store.birthdays()
+    grown = getattr(admin.store, 'grown_ups', None)
+    adults = grown() if callable(grown) else {}
     added = {}
     with closing(admin.store.connect()) as db:
         own = held_names.marked(db)
@@ -208,10 +215,11 @@ def snapshot(admin, rule=None, *, include_pending=False):
                 missing.add(p)
     for p in missing | conflicts:
         del photos[p], files[p], calendar[p]
-    data = dict(interface=2, photos=list(photos.values()), people=[dict(id=k, kind='member', born=month(birthdays.get(k), 12))
+    data = dict(interface=2, photos=list(photos.values()), people=[dict(id=k, kind='member', born=month(birthdays.get(k), 12),
+                                                                         **({'adultSince': adults[k]} if k in adults and k not in birthdays else {}))
                                                                          for k in sorted(members)],
                 rule=rule or dict(version='review-2', score=.68, margin=.10, line=.40,
                                   wideReview=[.52, .20], calibrate=True), saved=saved, hints=[])
-    payload = (data, birthdays, blocked, calendar, [(p, s) for p, (_, s) in files.items()])
+    payload = (EXAM, data, birthdays, blocked, calendar, [(p, s) for p, (_, s) in files.items()])
     key = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
-    return Snapshot(key, data, files, len(missing), len(conflicts), birthdays, blocked, calendar)
+    return Snapshot(key, data, files, len(missing), len(conflicts), birthdays, blocked, calendar, adults)

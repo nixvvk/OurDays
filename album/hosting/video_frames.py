@@ -1,6 +1,7 @@
 """The check of the pictures of a video for private things and documents.
 
-A video is held when one of its frames would hold a photo. The frames come from the copy for watching, because that is
+A video is held when one of its frames would hold a photo as a document or a screenshot. A frame that only looks like a
+page or a screen needs words on it (`readable`). For private things video_private.py counts the frames. The frames come from the copy for watching, because that is
 what people see. A frame that cannot be checked is never let through: the video waits, and the check goes on where it
 stopped.
 """
@@ -11,15 +12,18 @@ import tempfile
 from PIL import Image
 
 try:
-    from . import screening, video_copies
+    from . import document_scores, screening, video_copies, video_private
 except ImportError:
+    import document_scores
     import screening
     import video_copies
+    import video_private
 
 EVERY = 2                                   # seconds between two frames
 MOST = 300                                  # frames of one video
 CHANGE = .3                                 # how different two pictures are when the scene changes, 0 to 1
 SAME = .1                                   # seconds: closer than this is the same picture
+WORDS = 8                                   # on a picture that only looks like a page or a screen, before it counts as one
 
 
 class Unavailable(RuntimeError):
@@ -83,7 +87,8 @@ def picture(ffmpeg, path, at, out, stop):
 
 def reasons(uploads, path):
     """Why a photo that looks like this would be held: a list of `document`, `screenshot` and `private`, or nothing. The
-    same readers, thresholds and learned rules as in `UploadStore._inspect_claim`; test_video_frames.py compares them."""
+    same readers and learned rules as in `UploadStore._inspect_claim`; test_video_frames.py compares them. `scene` beside
+    `private`: no part of the body is the reason (video_private.py)."""
     try:
         from . import uploads as photos
     except ImportError:
@@ -102,7 +107,7 @@ def reasons(uploads, path):
         uploads.document_failed = True
         raise Unavailable('documents') from error
     uploads.document_failed = False
-    document, hold, scores = 'document' if text['suspected'] else '', False, None
+    document, private_signs, scores = 'document' if text['suspected'] else '', [], None
     if uploads.screening:
         try:
             verdict = uploads.screening.check(path)
@@ -113,8 +118,8 @@ def reasons(uploads, path):
         if isinstance(verdict, screening.Admission):
             scores, seen = verdict.scores, verdict[1]
             id_card = getattr(verdict, 'id_card', None)
-            if private:
-                verdict = private.admit(scores)
+            private_signs = video_private.signs(scores, private and private.admit)
+            verdict = 'unavailable' if private_signs is None else 'hold' if private_signs else 'clear'
             features.update({key: scores[key] for key in ('paper', 'screen')})
             if id_card is not None:
                 features['id_card'] = id_card
@@ -125,7 +130,7 @@ def reasons(uploads, path):
         uploads.privacy_ok = verdict in ('clear', 'hold')
         if verdict not in ('clear', 'hold'):
             raise Unavailable('private')
-        hold = verdict == 'hold'
+        private_signs = private_signs or (['private'] if verdict == 'hold' else [])
         if seen in ('document', 'screenshot'):
             document = document or seen
     if module and (not uploads.screening or scores is not None) and not (uploads.ocr_function and text['suspected']):
@@ -134,7 +139,21 @@ def reasons(uploads, path):
             document = decision
         elif decision == 'clear' and rule > 1:
             document = ''
-    return [*([document] if document else []), *(['private'] if hold else [])]
+    if document and not (text['suspected'] or readable(features)):
+        document = ''
+    return [*([document] if document else []), *private_signs]
+
+
+def readable(features):
+    """Whether a picture that looks like a page or a screen can be one, by what is written on it.
+
+    A video has a hundred pictures, and one is enough to hold it. Blurred and small ones without a word look like a screen to
+    the reader of the scene, so nearly every video would wait. A document that can be read has words on it. Without the
+    number of words the picture counts, as it does for a photo."""
+    from_text = ('mrz', 'bank', 'identity', 'marker')
+    if any(features.get(name) for name in from_text) or features.get('id_card', 0) >= document_scores.ID_CARD_HOLD:
+        return True
+    return features.get('words_all', WORDS) >= WORDS
 
 
 def readers_work(uploads):
