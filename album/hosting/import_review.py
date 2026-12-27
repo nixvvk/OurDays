@@ -5,13 +5,15 @@ import re
 
 def hide(db, batch, changed, token):
     try:
-        from . import video_again, video_own
+        from . import video_again, video_own, video_review
     except ImportError:
         import video_again
         import video_own
+        import video_review
     db.executemany('INSERT INTO import_hidden VALUES(?,?,?)', ((batch, p, token) for p in changed))
     video_own.cancel_pending(db, batch=batch)
     video_again.cancel(db, batch)
+    video_review.wait_again(db, batch)      # after the two that know how their videos waited
 
 
 def waiting_count(db, batch):

@@ -181,20 +181,36 @@ def give_back(db, step, keep=()):
     rows = [row for row in (dict(zip(fields, row)) for row in db.execute("""SELECT id,batch,status,details FROM video_files WHERE status IN ('dismissed','ready','published')
         AND json_extract(details,'$.held.batch')=?""", (step,)).fetchall()) if not (row['status'] == 'published' and 'upload-' + row['id'] in keep)]
     for row in rows:
-        details = json.loads(row['details'])
-        held = details.pop('held')
-        if details.get('frames') and details.get('found') and details.get('rule', 1) < video_private.RULE:
-            # Undo is a decision to keep this video waiting, even after a restart.
-            details['reviewUndone'] = True
-        details.pop('named', None)
-        if held.get('dated'):
-            details.pop('date'), details.pop('dateFrom')
-        if held.get('asked'):
-            details['asked'] = held['asked']
-        if held.get('discardedBatch'):
-            db.execute("UPDATE upload_batches SET payload=json_remove(payload,'$.discarded') WHERE id=?", (row['batch'],))
-        db.execute('UPDATE video_files SET status=?,details=? WHERE id=?', (held['as'], json.dumps(details), row['id']))
+        take_back(db, row['id'], row['batch'], json.loads(row['details']))
     return len(rows), {'upload-' + row['id'] for row in rows if row['status'] == 'published'}
+
+
+def take_back(db, ident, batch, details):
+    """The video waits as it did before the decision `details.held`."""
+    held = details.pop('held')
+    if details.get('frames') and details.get('found') and details.get('rule', 1) < video_private.RULE:
+        # Undo is a decision to keep this video waiting, even after a restart.
+        details['reviewUndone'] = True
+    details.pop('named', None)
+    if held.get('dated'):
+        details.pop('date'), details.pop('dateFrom')
+    if held.get('asked'):
+        details['asked'] = held['asked']
+    if held.get('discardedBatch'):
+        db.execute("UPDATE upload_batches SET payload=json_remove(payload,'$.discarded') WHERE id=?", (batch,))
+    db.execute('UPDATE video_files SET status=?,details=? WHERE id=?', (held['as'], json.dumps(details), ident))
+
+
+def wait_again(db, batch):
+    """An administrator hides the whole import, inside that transaction. A video that was still on its way into an event
+    waits again, also when somebody had just allowed it or named the people in it: the last decision counts."""
+    for ident, raw in db.execute("SELECT id,details FROM video_files WHERE batch=? AND status='ready'", (batch,)).fetchall():
+        details = json.loads(raw)
+        if 'held' in details:
+            take_back(db, ident, batch, details)
+        else:
+            details['awaitPeople'] = True
+            db.execute("UPDATE video_files SET status='similar',details=? WHERE id=?", (json.dumps(details), ident))
 
 
 def doubt(uploads, ident):

@@ -14,7 +14,7 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 
 - **Why.** A backup made by Preview 6 could not be restored with Preview 5: its list of decisions had one table more than Preview 5 compares.
 - **Now** that list is as it was, and the answers about who is grown-up have a check of their own. Tests restore such a backup with the real tools of Preview 5 and 5.1.
-- **Hiding an import, or turning off the names of a person,** lets videos wait again at once that were just about to go in. An older version cannot add them then.
+- **Hiding an import, or turning off the names of a person,** lets videos wait again at once that were just about to go in. For a hidden import that is also true for a video that somebody had just allowed: the last decision counts. An older version cannot add them then.
 - **The advice changed.** The safe way back is the backup made before the update. Going back in the same folder is only for an update that fails. See [Home service](../docs/Home-service.md).
 
 ## 2026-12-27 — The Mac app looks for the family by itself at every later import

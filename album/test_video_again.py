@@ -171,6 +171,47 @@ class ReturningVideos(Placing):
         self.hide()
         self.remains_private(video)
 
+    def test_the_import_is_hidden_after_a_person_allowed_the_video(self):
+        video = self.old_video(mixed=True)
+        before = self.state(video)
+        with patch.object(video_places, 'place_next', return_value=False):      # it is on its way into an event
+            self.assertEqual(self.decide('allow', video, privacyChecked=True)[0], 200)
+            self.assertEqual(self.state(video)[0], 'ready')
+            self.hide()
+        status, details = self.state(video)
+        self.assertEqual((status, details['found'], 'held' in details), (before[0], before[1]['found'], False))
+        self.remains_private(video)
+        self.assertEqual(self.decide('allow', video, privacyChecked=True)[0], 200, 'a later decision counts')
+        self.settled(video, 'published')
+
+    def test_the_import_is_hidden_before_a_checked_video_got_its_event(self):
+        video = self.old_video(mixed=True)
+        self.change("UPDATE video_files SET status='ready',details=json_remove(json_set(details,'$.privacy','clear'),'$.found') WHERE id=?", video)
+        self.hide()
+        self.remains_private(video)
+
+    def test_a_check_that_was_missing_for_a_while(self):
+        video = self.old_video()
+        self.look()
+        with patch.object(self.store, 'screening', None):
+            video_places.place_next(self.store)
+        self.assertEqual(self.state(video)[0], 'similar')
+        self.restart()
+        self.checks()
+        self.look()
+        video_places.place_next(self.store)
+        self.assertTrue(self.where(video))
+
+    def test_another_copy_of_the_same_size_is_not_trusted_later(self):
+        video = self.old_video()
+        play = self.store.videos.target(video, 'play')
+        self.change("UPDATE video_files SET details=json_set(details,'$.playBytes',?) WHERE id=?", play.stat().st_size, video)
+        other = self.base / 'replacement'
+        other.write_bytes(b'X' * play.stat().st_size)
+        self.checks(lambda: other.replace(play))
+        self.look()
+        self.remains_private(video)
+
     def test_a_name_typed_during_the_look_is_kept(self):
         video = self.old_video()
         self.checks(lambda: self.change("UPDATE video_files SET details=json_set(details,'$.note','typed') WHERE id=?", video))

@@ -80,9 +80,9 @@ def check_again(videos, row):
     uploads, ident, ffmpeg = videos.uploads, row['id'], videos.tools().get('ffmpeg')
     stamp, moments = copy_stamp(uploads, ident), times(row)
     look = videos.again.get(ident)              # in memory only: a stop costs the few pictures of one video
-    if not look or (look['stamp'], look['times']) != (stamp, moments):
+    if not look or look['times'] != moments:
         look = videos.again[ident] = {'stamp': stamp, 'times': moments, 'next': 0, 'found': []}
-    if not stamp or stamp[0] != json.loads(row['details']).get('playBytes', stamp[0]):
+    if not stamp or stamp != look['stamp'] or stamp[0] != json.loads(row['details']).get('playBytes', stamp[0]):
         videos.left_alone.add(ident)            # not the copy that was checked, or none
         return True
     work = uploads.root / 'video' / f'.work-{ident}'
@@ -117,7 +117,10 @@ def write(videos, row, look):
         now = db.execute("SELECT * FROM video_files WHERE id=? AND status IN ('document','similar')", (ident,)).fetchone()
         if not now or hidden(db, now['batch']):
             return True
-        if now['details'] != row['details'] or copy_stamp(uploads, ident) != look['stamp'] or not readers(uploads):
+        if copy_stamp(uploads, ident) != look['stamp']:
+            videos.left_alone.add(ident)        # another copy: only the old pictures were looked at, so a person decides
+            return True
+        if now['details'] != row['details'] or not readers(uploads):
             return False
         if db.execute("SELECT 1 FROM video_files WHERE sha256=? AND size=? AND id!=? AND status IN ('published','removed','deleted')",
                       (now['sha256'], now['size'], ident)).fetchone() or db.execute(
@@ -126,7 +129,7 @@ def write(videos, row, look):
             videos.left_alone.add(ident)
             return True
         details = json.loads(now['details'])
-        prior = dict(found=details.pop('found'), status=now['status'], privacy=details.get('privacy', 'hold'), stamp=look['stamp'])
+        prior = dict(found=details.pop('found'), status=now['status'], privacy=details.get('privacy', 'hold'), stamp=look['stamp'], rule=details.get('rule', 1))
         status, more = video_private.outcome(details, *video_private.verdict(details, look['found']))
         if status == 'ready':
             details['secondLook'] = prior       # until an event shows it, see stopped()
@@ -152,6 +155,8 @@ def wait_again(db, ident, raw, same=True):
     details = json.loads(raw)
     prior = details.pop('secondLook')
     details.update(found=prior['found'], privacy=prior['privacy'] if same else 'unavailable')
+    if same:
+        details['rule'] = prior.get('rule', 1)      # so it gets its second look later
     db.execute("UPDATE video_files SET status=?,details=? WHERE id=? AND status='ready'", (prior['status'], json.dumps(details), ident))
 
 

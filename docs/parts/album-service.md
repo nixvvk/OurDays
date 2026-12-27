@@ -393,6 +393,7 @@ The service is one process with one SQLite file. It is made for one family.
 - `album/hosting/video_names.py`: `known`, `published`, `sure`, `wanted`, `by_hand`: the names on a card in "Videos to check". They stay in `details.named`, apart from the names of the import and of faces.
 - `album/hosting/video_groups.py`: `GROUPS`, `counts`, `listed`, `set_aside`: the videos without a face and those with only strangers, set aside many at once.
 - `album/hosting/video_album.py`: `groups`, `listed`, `correct`: videos in the album without a name or with one chosen by hand, and the correction of such a name.
+- `album/hosting/video_review.py`: the videos that wait for an administrator, and `wait_again`: when an import is hidden, each of its videos that is not in an event yet waits again, whoever let it in.
 - `album/hosting/video_private.py`: when the pictures of a video hold it as private. `album/hosting/video_again.py`: the second look at videos that an older rule held.
 - `album/hosting/video_places.py`: `place`, `place_next`, `imported`: videos in events, and the videos of one import.
 - `album/hosting/video_twins.py`: `prints`, `same`, `earlier`, `together`, `stack`: a likely copy goes behind the first video.
