@@ -1,6 +1,6 @@
 /* Family: which computers send photos for whom. An administrator makes a code, and a person types it once into the import
    app. The part stays hidden while the album does not offer codes to the apps. Loaded before admin.js, whose $, api, esc,
-   toast, askAdmin and navigation it uses once the page runs. */
+   toast, askAdmin and navigation it uses once the page runs, and TellUs.copy from admin-tell-us.js. */
 const ImportPeople=(()=>{
  'use strict';
  const url='/api/admin/import/people',every=5000;
@@ -26,14 +26,20 @@ const ImportPeople=(()=>{
   return `<section data-import-person="${esc(p.member)}"><h4>${name(p.member)}</h4><ul>${p.connections.map(c=>computer(c,false)).join('')}
    ${waits?`<li><span>${'Код чекає на комп’ютер'}<small>${'Діє до'} ${day(p.code.until)}</small></span><button type="button" class="text-button" data-code-end>Скасувати код</button></li>`:''}</ul></section>`;
  }
+ const isLocal=host=>!host||['localhost','127.0.0.1','::1','[::1]'].includes(host.toLowerCase())||host.startsWith('127.');
+ const albumAddress=()=>{
+  if(typeof location==='undefined'||!location.origin||location.origin==='null')return {addr:'',local:false};
+  if(isLocal(location.hostname||''))return {addr:'',local:true};
+  return {addr:location.origin,local:false};
+ };
  function code(inline){
   if(!shown)return '';
   const who=name(shown.member);
   const cls=inline?'fam-code-box':'import-code';
   if(shown.used)return `<div class="${cls}"><p><strong>${'Комп’ютер підключено'} · ${who}</strong></p></div>`;
-  const addr=typeof location!=='undefined'&&location.origin&&location.origin!=='null'?location.origin:'';
+  const {addr,local}=albumAddress();
   return `<div class="${cls}"><p><strong>${'Код для одного комп’ютера'} · ${who}</strong></p><p class="import-digits">${shown.code.match(/.{4}/g).join(' ')}</p>
-   ${addr?`<p class="muted">${'Адреса альбому'}: <code class="import-address">${esc(addr)}</code></p>`:''}
+   ${addr?`<p class="muted">${'Адреса альбому'}: <code class="import-address">${esc(addr)}</code></p>`:local?`<p class="muted">${'Для іншого комп’ютера використайте адресу в домашній мережі, показану під час запуску альбому.'}</p>`:''}
    <p>Введіть його в застосунку для імпорту на тому комп’ютері. Код діє один раз. Запишіть його зараз: альбом показує код лише раз.</p>${shown.port?`<p class="muted">${'Якщо брандмауер блокує з’єднання, дозвольте порт {port} із домашньої мережі.'.replace('{port}',esc(String(shown.port)))}</p>`:''}<p class="muted">${'Діє до'} ${day(shown.until)}</p>
    <div class="training-card-actions"><button type="button" class="text-button" data-code-copy>Скопіювати код</button>${addr?'<button type="button" class="text-button" data-address-copy>Скопіювати адресу</button>':''}<button type="button" class="text-button" data-code-end>Скасувати код</button></div></div>`;
  }
@@ -123,8 +129,8 @@ const ImportPeople=(()=>{
   let focusAfter=null;
   try{
    if(button.matches('[data-code-new]')){await make(member);focusAfter='[data-code-end], [data-code-new]'}
-   else if(button.matches('[data-code-copy]')){const text=shown?.code?shown.code.match(/.{4}/g).join(' '):'';if(text&&typeof navigator!=='undefined'&&navigator.clipboard?.writeText){await navigator.clipboard.writeText(text);toast('Код скопійовано.')}else toast('Виділіть і скопіюйте код вище.')}
-   else if(button.matches('[data-address-copy]')){const addr=typeof location!=='undefined'&&location.origin&&location.origin!=='null'?location.origin:'';if(addr&&typeof navigator!=='undefined'&&navigator.clipboard?.writeText){await navigator.clipboard.writeText(addr);toast('Адресу скопійовано.')}else toast('Виділіть і скопіюйте адресу вище.')}
+   else if(button.matches('[data-code-copy]')){const text=shown?.code?shown.code.match(/.{4}/g).join(' '):'';const card=button.closest('.fam-code-box,.import-code')||slot||box();if(text)await TellUs.copy(text,card?.querySelector?.('.import-digits'),'Код скопійовано.','Код виділено. Скопіюйте його з клавіатури.')}
+   else if(button.matches('[data-address-copy]')){const {addr}=albumAddress();const card=button.closest('.fam-code-box,.import-code')||slot||box();if(addr)await TellUs.copy(addr,card?.querySelector?.('.import-address'),'Адресу скопійовано.','Адресу виділено. Скопіюйте її з клавіатури.')}
    else if(button.matches('[data-code-end]')){if(shown?.member===member)shown=null;await change('code/cancel',{member});focusAfter='[data-code-new]'}
    else if(button.matches('[data-computer-confirm]')){await change('confirm',{connections:[ident]});focusAfter='[data-code-new]'}
    else if(button.closest('[data-renew]')||await askAdmin('members','Відключити цей комп’ютер?','Відключити','Він більше не зможе надсилати фото від імені цієї людини. Фото, які вже надійшли, залишаться в альбомі. Щоб підключити його знову, створіть новий код.',{danger:true})){await change('disconnect',{connection:ident});focusAfter='[data-code-new]'}

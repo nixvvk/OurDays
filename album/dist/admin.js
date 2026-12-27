@@ -6605,7 +6605,7 @@ async function optionalTools(){
  const face=toolsState.people,gate=toolsState.screening;
  indexReadyForReview=face==='indexed';
  tools.get('people').hidden=!indexReadyForReview;
- $('#people-capability').textContent=indexReadyForReview?'Index installed':face==='ready'?'Active (no photos scanned yet)':face==='off'?'Off':face==='empty'?'No faces indexed':'Status unavailable';
+ $('#people-capability').textContent=indexReadyForReview?'Index installed':face==='ready'?'Active':face==='off'?'Off':face==='empty'?'No faces indexed':'Status unavailable';
  $('#screen-capability').textContent=gate==='configured'?'Active':gate==='incomplete'?'Setup incomplete. Uploads stay in private review.':gate==='off'?'Off':'Status unavailable';
 }
 async function load(){

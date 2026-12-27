@@ -1081,7 +1081,6 @@ Needs a private face index on this computer. Rebuild it after adding photos. You
 Sensitive photo screening	Перевірка приватних знімків
 Needs a local screening worker and models. Check private photos yourself before sending.	Потрібні локальний модуль перевірки й моделі. Перед надсиланням перевірте фото на приватний вміст самостійно.
 Index installed	Індекс установлено
-Active (no photos scanned yet)	Увімкнено (фото ще не перевірялися)
 Off	Вимкнено
 No faces indexed	В індексі немає облич
 Status unavailable	Стан невідомий
@@ -1941,12 +1940,13 @@ Disconnected a computer that sends photos	Відключено комп’юте
 Let a computer send again	Комп’ютеру знову дозволено надсилати фото
 Type it into the import app on that computer. It works once. Write it down now: the album shows it only this once.	Введіть його в застосунку для імпорту на тому комп’ютері. Код діє один раз. Запишіть його зараз: альбом показує код лише раз.
 Album address	Адреса альбому
+For another computer, use the home network address printed when the album started.	Для іншого комп’ютера використайте адресу в домашній мережі, показану під час запуску альбому.
 Copy code	Скопіювати код
 Copy address	Скопіювати адресу
 Code copied.	Код скопійовано.
 Address copied.	Адресу скопійовано.
-Select and copy the code above.	Виділіть і скопіюйте код вище.
-Select and copy the address above.	Виділіть і скопіюйте адресу вище.
+The code is marked. Copy it with your keyboard.	Код виділено. Скопіюйте його з клавіатури.
+The address is marked. Copy it with your keyboard.	Адресу виділено. Скопіюйте її з клавіатури.
 If a firewall blocks the connection, allow port {port} from your home network.	Якщо брандмауер блокує з’єднання, дозвольте порт {port} із домашньої мережі.
 Photos the album added because of this name	Фото, які альбом додав через це ім’я
 No name left	Імен не залишилося

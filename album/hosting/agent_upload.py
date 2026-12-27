@@ -104,11 +104,11 @@ def upload(client,root,state_path):
  state['caFile']=client.ca_file
  status=client.request('/api/uploads/status')
  if not status['enabled']:raise RuntimeError('Document checks are not enabled')
- member_map={}
+ owners={}
  for m in client.request('/api/settings')['members']:
-  for alias in (*m.get('aliases',[]),*(m.get('name',{}).values() if isinstance(m.get('name'),dict) else [m.get('name','')])):
-   if alias:member_map.setdefault(str(alias).casefold(),m['id'])
-  member_map[m['id'].casefold()]=m['id']
+  for alias in (m['id'],*m.get('aliases',[]),*(m.get('name',{}).values() if isinstance(m.get('name'),dict) else [m.get('name','')])):
+   if alias:owners.setdefault(str(alias).casefold(),set()).add(m['id'])
+ member_map={key:next(iter(ids)) for key,ids in owners.items() if len(ids)==1}
  files={};unlabelled=[]
  for path in sorted(root.rglob('*')):
   if path.is_symlink() or not path.is_file() or path.suffix.lower() not in FORMATS:continue

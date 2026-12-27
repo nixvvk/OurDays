@@ -5,12 +5,12 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 ## 2026-12-27 — Six first-install friction fixes from Step 0 walkthrough
 
 - **What changed.**
-  1. `Admin → Settings`: `optional_tools()` now reports `people: 'ready'` when the live face reader is active before any photos are scanned, and displays `Active (no photos scanned yet)` / `Active` so `Experimental tools` no longer contradicts `Is everything ready?`.
+  1. `Admin → Settings`: `optional_tools()` now reports `people: 'ready'` when the live face reader is active before any photos are scanned, and displays `Active` so `Experimental tools` no longer contradicts `Is everything ready?`.
   2. `Welcome step 3` / `/api/admin/places`: deduplicated place search results by displayed label (`name`, shown `region`, `country`), keeping the city ahead of a same-named region (e.g. a single `Lisbon, Portugal` instead of two identical rows).
   3. `Welcome step 2`: added a `Remove` button on additional Person/Pet cards and visible button borders on `Add a person` and `Add a pet`.
-  4. `Admin → Family` pairing-code box only (`admin-import-people.js`): added `Copy code`, `Album address`, and `Copy address` beside the 12-digit code (EN + UK).
+  4. `Admin → Family` pairing-code box only (`admin-import-people.js`): added `Copy code`, `Album address`, and `Copy address` beside the 12-digit code (EN + UK), sharing `TellUs.copy` from `admin-tell-us.js` so copying works over plain HTTP too, and hiding loopback addresses (`localhost`/`127.0.0.1`/`[::1]`) behind a one-line hint on where to find the home network address.
   5. `album/setup_readers.py`: prints `OCR: Tesseract (eng) is ready.` when Tesseract is found, and prints the next `home_album.py` command on manual setup.
-  6. `album/hosting/agent_upload.py`: matches family folder names case-insensitively against member IDs, display names, and aliases.
+  6. `album/hosting/agent_upload.py`: matches family folder names case-insensitively against member IDs, display names, and aliases, while treating names or aliases shared by two or more members as ambiguous (matching nobody).
 - **What was checked.** `build_locales.py`, `node --test test_locales.cjs test_welcome.cjs test_admin_import_people.cjs test_admin_tokens.cjs`, `unittest test_step0_fixes test_config test_readers test_admin_inbox`, `scripts/check-size.py`, and `scripts/check-docs.py`.
 
 ## 2026-12-27 — The check for intimate photos learns from Sort imports

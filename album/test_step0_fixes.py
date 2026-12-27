@@ -76,6 +76,48 @@ class Step0FixesTests(unittest.TestCase):
             members_seen = sorted(m for j in saved['jobs'] for f in j['files'] for m in f['members'])
             self.assertEqual(members_seen, ['lia', 'lia', 'mum'])
 
+    def test_agent_upload_ignores_ambiguous_folder_names(self):
+        class FakeClient:
+            url = 'http://127.0.0.1:8779'
+            ca_file = None
+            def __init__(self):
+                self.uploaded = []
+            def request(self, path, payload=None, body=None, headers=None):
+                if path == '/api/uploads/status':
+                    return {'enabled': True, 'maxFileBytes': 40 * 1024 * 1024, 'maxBatch': 300}
+                if path == '/api/settings':
+                    return {'members': [
+                        {'id': 'alex1', 'name': {'en': 'Alex'}, 'aliases': ['Sasha']},
+                        {'id': 'alex2', 'name': {'en': 'alex'}, 'aliases': ['sasha', 'alex1']},
+                        {'id': 'mum', 'name': {'en': 'Mum'}, 'aliases': ['Mum']},
+                    ]}
+                if path == '/api/uploads/batches':
+                    return {'id': 'batch-1'}
+                if path.endswith('/files'):
+                    self.uploaded.append(headers['X-File-Name'])
+                    return {'id': f'f{len(self.uploaded)}'}
+                if path == '/api/uploads/batches/batch-1':
+                    return {'published': False, 'files': [{'id': f'f{i+1}', 'status': 'ready', 'date': '2026-05-01'} for i in range(len(self.uploaded))]}
+                if path.endswith('/plan'):
+                    return {'groups': [], 'unresolved': []}
+                raise AssertionError(path)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            cases = (('Alex', 'a.jpg'), ('Sasha', 'b.jpg'), ('alex1', 'c.jpg'), ('alex2', 'd.jpg'), ('Mum', 'e.jpg'))
+            for i, (sub, fname) in enumerate(cases):
+                (root / sub).mkdir()
+                Image.new('RGB', (40, 40), (40 + i * 40, 120, 140)).save(root / sub / fname, 'JPEG')
+            state = root / 'state.json'
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                agent_upload.upload(FakeClient(), root, state)
+            self.assertIn('Unique export files: 2. Without a family folder: 3.', buf.getvalue())
+            saved = json.loads(state.read_text(encoding='utf-8'))
+            members_seen = sorted(m for j in saved['jobs'] for f in j['files'] for m in f['members'])
+            self.assertEqual(members_seen, ['alex2', 'mum'])
+            self.assertEqual(sorted(saved['unlabelled']), ['Alex/a.jpg', 'Sasha/b.jpg', 'alex1/c.jpg'])
+
     def test_setup_readers_prints_ocr_ready_and_next_command(self):
         with tempfile.TemporaryDirectory() as td:
             base = Path(td) / 'readers'

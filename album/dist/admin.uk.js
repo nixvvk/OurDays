@@ -6605,7 +6605,7 @@ async function optionalTools(){
  const face=toolsState.people,gate=toolsState.screening;
  indexReadyForReview=face==='indexed';
  tools.get('people').hidden=!indexReadyForReview;
- $('#people-capability').textContent=indexReadyForReview?'Індекс установлено':face==='ready'?'Увімкнено (фото ще не перевірялися)':face==='off'?'Вимкнено':face==='empty'?'В індексі немає облич':'Стан невідомий';
+ $('#people-capability').textContent=indexReadyForReview?'Індекс установлено':face==='ready'?'Увімкнено':face==='off'?'Вимкнено':face==='empty'?'В індексі немає облич':'Стан невідомий';
  $('#screen-capability').textContent=gate==='configured'?'Увімкнено':gate==='incomplete'?'Налаштування не завершено. Завантажені фото чекають приватної перевірки.':gate==='off'?'Вимкнено':'Стан невідомий';
 }
 async function load(){
