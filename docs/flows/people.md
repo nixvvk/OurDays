@@ -77,13 +77,14 @@ An import from Apple Photos or Google Photos brings names. The album tests itsel
 A waiting photo goes into the album without a question only when all of this is true:
 
 - it has a full capture date;
-- every face found on it has a sure name, from this test, a blind check or your confirmation. A face too small or blurred to compare keeps the photo waiting;
-- each person was born by then, and a child has a dated library photo or a confirmed one within two years;
+- at least one person of the family on it has a sure name from this test. If the sender asked for at least two people of the family, two have one, from this test, a blind check or your confirmation;
+- nobody has a name on it twice, and everybody named on it was born by then;
+- a child has a dated library photo or a confirmed one within two years. Without one, the child counts as a face without a name;
 - for a child under 16, the photos that decided on the name are from about the same age: at most half the child's age away, and never more than two years. Without a birthday the limit is one year;
 - nobody answered "No" or "Not sure" for it in a blind check, and it is not an open question in one;
 - nobody rejected a name on it, and it does not look like a photo the album has.
 
-All other photos keep waiting. A face without a name can be a person you want to keep out.
+All other photos keep waiting. **Other faces do not hold a photo back**, whether the album does not know them or cannot compare them. They stay without a name, and the album may ask about them later. So a photo of your family with strangers on it can go into the album. People you keep out in the import app are left out there, before anything is sent: by the names in the photo library, and by the album's search when a photo has no names. If the album does not recognise such a person, the photo can come in. **Back to Sort imports** takes it out again.
 
 One wrong name pauses the person, and so does a "No" in a blind check. If automatic naming was off for a person before this test existed, it stays off. New names start again only when an administrator turns automatic naming on. If a later test fails, new names stop at once and the names on photos stay. They start again when a test with a quarter more occasions passes. A new index can also end the permission of a passed blind check. The page then says that automatic naming is off, and an administrator turns it on again. A name that you accepted from a suggestion of the album is not used as an example or in the test.
 

@@ -159,6 +159,21 @@ class PrivateAnswers(AdminBase):
             with self.assertRaises(ValueError):
                 self.store._place_held(db, events, nameless, [], '', False, '', recognized=nameless)
 
+    def test_photos_without_the_mark_are_added_together_like_ordinary_ones(self):
+        self.login()
+        ids = self.waiting(6, recognize=True, breast=.41)
+        self.add(self.waiting(5, breast=.42))
+        self.work()
+        cards = {p['id']: p for p in self.request('/api/admin/held?category=all')[1]['unsure']}
+        self.assertEqual({(cards[i]['private'], cards[i]['category']) for i in ids}, {(False, 'unmatched')})
+        count = len(self.answers())
+        photos = [dict(photo=i, members=['ben'], differentPhoto=True, notDocument=True) for i in ids]
+        status, result = self.request('/api/admin/held/add-many', dict(photos=photos))
+        self.assertEqual((status, result.get('added')), (200, 6), result)
+        self.assertEqual(len(self.answers()), count)  # nobody was asked about these
+        self.assertEqual(self.request('/api/admin/held/undo', dict(batch=result['batch']))[1]['taken'], 6)
+        self.assertEqual(set(self.privacy(ids)), {'clear'})
+
     def review(self, photos):
         with closing(self.store.connect()) as db, db:
             db.executemany("INSERT INTO review_items(kind,photo,score,source,created_at) VALUES('sensitive',?,.5,'reader','2020')",

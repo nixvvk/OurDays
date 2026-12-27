@@ -161,20 +161,34 @@ class WaitingPhotoTests(AdminBase):
   results.undo(self.admin,dict(batch=done['batch']),'2026-01-01')
   self.assertEqual((self.system(),self.shown()),([],set()))
   with opened(self.admin.store.db) as db:self.assertEqual(names.allowed(db),{'ben'})
- def test_every_face_needs_a_sure_name(self):
+ def test_a_face_without_a_name_does_not_hold_the_photo(self):
   self.waiting(exams={'ben':exam(),'anna':exam(passed=False)});face=self.add_face()
-  self.assertFalse(self.place());self.assertNotIn(self.key,self.admin.album_index())
   with opened(self.generation.path) as index:index.execute("INSERT INTO sure VALUES(?,'anna')",(face,));index.commit()
-  self.assertFalse(self.place("INSERT OR REPLACE INTO person_birthday VALUES('anna','1981-01-01')"))  # Anna has not passed
-  self.assertTrue(self.place("UPDATE person_audit SET state='passed',enabled=1,planned=1 WHERE member='anna'"))
+  self.assertTrue(self.place());self.assertIn(self.key,self.admin.album_index())
+  self.assertEqual(self.system(),[(self.key,'ben',RULE)])  # Anna has not passed, so her face stays without a name
+ def test_two_people_who_passed_get_both_names(self):
+  self.waiting(exams={'ben':exam(),'anna':exam()});self.add_face('anna');self.add_face()
+  self.assertTrue(self.place("INSERT OR REPLACE INTO person_birthday VALUES('anna','1981-01-01')"))
   self.assertEqual(self.system(),[(self.key,'anna',RULE),(self.key,'ben',RULE)])
- def test_a_face_that_cannot_be_compared_waits(self):
+ def test_only_faces_without_a_sure_name_wait(self):
+  self.waiting(sure=None);self.add_face();self.assertFalse(self.place());self.assertNotIn(self.key,self.admin.album_index())
+ def test_a_child_without_an_example_from_that_time_is_a_face_without_a_name(self):
+  self.waiting(exams={'ben':exam(),'anna':exam()});self.add_face('anna')
+  self.assertTrue(self.place("INSERT OR REPLACE INTO person_birthday VALUES('anna','2012-01-01')"))
+  self.assertEqual(self.system(),[(self.key,'ben',RULE)])
+ def test_such_a_child_does_not_count_towards_two_people(self):
+  self.waiting(minimumMembers=2,exams={'ben':exam(),'anna':exam()});self.add_face('anna');self.add_face()
+  self.assertFalse(self.place("INSERT OR REPLACE INTO person_birthday VALUES('anna','2012-01-01')"))
+ def test_a_name_from_before_the_birth_holds_the_photo(self):
+  self.waiting(exams={'ben':exam(),'anna':exam()});self.add_face('anna')
+  self.assertFalse(self.place("INSERT OR REPLACE INTO person_birthday VALUES('anna','2019-01-01')"));self.assertEqual(self.system(),[])
+ def test_a_face_that_cannot_be_compared_does_not_hold_the_photo(self):
   self.waiting()
   with opened(self.live.reader.path) as db:
    raw=json.loads(db.execute('SELECT faces FROM readings WHERE photo=?',(self.key,)).fetchone()[0])
    raw.append(dict(raw[0],x=.2,usable=False,strong=False));db.execute('UPDATE readings SET faces=? WHERE photo=?',(json.dumps(raw),self.key));db.commit()
   self.result['faces'].append(dict(photo=self.key,index=1,usable=False,saved=None));self.install()
-  self.assertFalse(self.place());self.assertNotIn(self.key,self.admin.album_index())
+  self.assertTrue(self.place());self.assertEqual(self.system(),[(self.key,'ben',RULE)])
  def test_the_same_person_twice_waits(self):
   self.waiting();self.add_face('ben');self.assertFalse(self.place());self.assertEqual(self.system(),[])
  def test_two_family_members_when_the_sender_asked_for_them(self):

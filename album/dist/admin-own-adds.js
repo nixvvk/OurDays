@@ -1,4 +1,4 @@
-/* Sort imports: photos the album added by itself, because it was sure of every face on them. The list is open to look
+/* Sort imports: photos the album added by itself, because it was sure of somebody in the family on them. The list is open to look
    through, and each photo has a way back. ?own=ben#admin-held opens it for one person, ?own=-#admin-held for all. The
    overview says once whom the album has learned (the first time, nothing moves before that is read), and Automatic naming how far each person is. Loaded before admin.js, whose $,
    api, esc, toast, heldRun, load and resultPhotoLabel it uses once the page runs. */
@@ -20,7 +20,7 @@ const OwnAdds=(()=>{
   if(b.hidden){b.replaceChildren();return}
   const end=list.offset+list.photos.length,who=member?` · ${esc(Locale.member(member))}`:'';
   const pager=list.total>list.limit?`<div class="result-links"><button type="button" class="text-button" data-own-page="${list.offset-list.limit}" ${list.offset?'':'disabled'}>Previous page</button><span>${list.offset+1}–${end} / ${list.total}</span><button type="button" class="text-button" data-own-page="${end}" ${end<list.total?'':'disabled'}>Next page</button></div>`:'';
-  b.innerHTML=`<div class="held-group"><p><strong>Photos the album added by itself${who} · ${list.total}</strong><small>The album was sure of every face on them. If one does not belong in the album, send it back.</small></p>
+  b.innerHTML=`<div class="held-group"><p><strong>Photos the album added by itself${who} · ${list.total}</strong><small>The album was sure of somebody in the family on each of them. Other people can be on them too. If one does not belong in the album, send it back.</small></p>
    <div class="task-links">${member?'<button type="button" class="text-button" data-own-all>Show all people</button>':''}<button type="button" class="text-button" data-own-open aria-expanded="${open}">${open?'Close the list':'Show the photos'}</button></div></div>
    ${open?(list.photos.length?`<div class="result-photos">${list.photos.map(card).join('')}</div>${pager}`:'<p class="muted">No photos in this list.</p>'):''}`;
  }
@@ -49,7 +49,7 @@ const OwnAdds=(()=>{
   const b=newsBox(),who=answer?.news||[];
   b.hidden=!who.length;b.onclick=ev=>{const button=ev.target.closest('[data-own-seen]');if(button)return seen(button)};
   b.innerHTML=!who.length?'':`<p><strong>${'The album has learned these people from the names in your photo library'} · ${who.map(id=>esc(Locale.member(id))).join(', ')}</strong></p>
-   <p>${answer.started?'A waiting photo with these people now goes into the album by itself when the album is sure of every face on it. You can send each one back.':'After you press “Got it”, waiting photos go into the album by themselves when the album is sure of every face on them. You can send each one back. Until then nothing moves.'}</p>
+   <p>${answer.started?'A waiting photo now goes into the album by itself when the album is sure of one of these people on it, also when somebody it does not know is beside them. You can send each one back.':'After you press “Got it”, waiting photos go into the album by themselves when the album is sure of one of these people on them, also when somebody it does not know is beside them. You can send each one back. Until then nothing moves.'}</p>
    ${answer.total?`<div class="task-links"><a href="?own=-#admin-held">${'Photos the album added by itself'} · ${Number(answer.total)}</a></div>`:''}<div class="training-card-actions"><button type="button" class="text-button" data-own-seen="${esc(who.join(' '))}">Got it</button></div>`;
  }
  async function seen(button){

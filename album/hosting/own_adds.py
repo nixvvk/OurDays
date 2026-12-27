@@ -1,4 +1,4 @@
-"""Photos the album added by itself, because it was sure of every face on them, and the way back to Sort imports.
+"""Photos the album added by itself, because it was sure of somebody in the family on them, and the way back to Sort imports.
 
 Each such photo carries its own step in `ownStep` of the upload. "Not Ben" on it, or an administrator, sends it back: it
 leaves its event, loses the names the album gave it and waits again. `sentBack` then keeps the album from adding it a
