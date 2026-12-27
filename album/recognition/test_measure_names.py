@@ -22,7 +22,7 @@ def near(person,draw,cosine=.93):
  other=draw.normal(size=128);other[:len(PEOPLE)+1]=0
  return (cosine*UNIT[person]+(1-cosine**2)**.5*other/np.linalg.norm(other)).astype(np.float32)
 
-def make(folder,photos,born=None):
+def make(folder,photos,born=None,soft=()):
  """photos: dicts with id, day, names, faces (vectors or None for a face too small to compare) and event."""
  web=folder/'web';(web/'assets').mkdir(parents=True)
  shutil.copy(HERE/'config/family.example.json',web/'family-settings.json')
@@ -33,7 +33,7 @@ def make(folder,photos,born=None):
  for p in photos:events.setdefault(p['event'],[]).append(p)
  with contextlib.closing(sqlite3.connect(path)) as db,db:
   for name,items in events.items():
-   listed=[dict(id=p['id'],src='/api/upload-media/'+p['id'][7:]+'/full',date=p['day']+'T10:00:00',people=p['names']) for p in items]
+   listed=[dict(id=p['id'],src='/api/upload-media/'+p['id'][7:]+'/full',date=p['day']+'T10:00:00',people=p['names'],**({'dateFrom':p['dateFrom']} if 'dateFrom' in p else {})) for p in items]
    db.execute('INSERT INTO upload_events VALUES(?,?)',('upload-'+name,json.dumps(dict(id='upload-'+name,title='Day',place='',start=items[0]['day'],
     end=items[-1]['day'],cover=listed[0]['id'],photos=listed))))
   db.executemany('INSERT INTO person_birthday VALUES(?,?)',(born or {}).items())
@@ -41,7 +41,7 @@ def make(folder,photos,born=None):
   db.execute('CREATE TABLE readings(photo TEXT PRIMARY KEY,stamp TEXT,model TEXT,faces TEXT,width INTEGER,height INTEGER)')
   for n,p in enumerate(photos):
    if p['faces'] is None:continue
-   faces=[dict(x=(i+1)/(len(p['faces'])+1),y=.4,size=.12,width=.1,height=.12,usable=v is not None,strong=v is not None,
+   faces=[dict(x=(i+1)/(len(p['faces'])+1),y=.4,size=.12,width=.1,height=.12,usable=v is not None,strong=v is not None and p['id'] not in soft,
     vector=(UNIT[127] if v is None else v).astype('<f4').tobytes().hex()) for i,v in enumerate(p['faces'])]
    db.execute('INSERT INTO readings VALUES(?,?,?,?,?,?)',(p['id'],f'{1000+n}-1577880000000000000',VERSION,json.dumps(faces),2000,1500))
 
@@ -145,6 +145,41 @@ class MeasureNamesTests(unittest.TestCase):
   # One face of Anna's photos is Ben's. With 200 occasions one wrong name is too many for him, so none of his photos goes in.
   self.assertEqual((a['photos'],a['wrongOne'],c.added[tool.EVERYBODY]['wrongOne']),(599,0,1));self.assertEqual(self.text.count('today: passed'),3)
   self.assertIn('not passed. occasions with a sure name: 201 with 1 wrong, needs 236; ',self.text)
+
+ def held(self,c,name=None):return {k:v for k,v in c.held[name or tool.EVERYBODY].items() if v}
+ def test_why_a_sure_photo_does_not_go_in(self):
+  mix=lambda c,other:(c*UNIT[0]+(1-c*c)**.5*UNIT[other]).astype(np.float32)
+  self.add(None,['Anna'],faces=[mix(.62,80)],event='y')                 # enough for a suggestion only
+  self.add(None,['Anna'],faces=[near(0,self.draw,.86)],day='2019-08-01',event='z')                       # more than a year after all examples
+  blurred=self.add(0,['Anna'],day='2018-05-05',event='u')
+  self.answer(self.photos[0]['id'],1,'anna')
+  c=self.measure(soft={blurred})
+  self.assertEqual(self.held(c),{tool.SCORE:1,tool.YEAR:1,tool.FACE:1})
+  self.assertEqual((c.one['right'],c.added[tool.EVERYBODY]['photos']),(163,160))
+  # With today's exam nobody has passed, so the others wait for that.
+  self.assertEqual(self.held(c,tool.TODAY),{tool.SCORE:1,tool.YEAR:1,tool.FACE:1,tool.EXAM:160})
+  self.assertRegex(self.text,r'the person has not passed the exam +160 +\d+ +0\n')
+ def test_a_child_waits_for_an_example_of_that_age(self):
+  self.add(0,['Anna'],day='2018-11-20',event='y')
+  c=self.measure(born=dict(ADULTS,anna='2017-01-01'));self.assertEqual(self.held(c),{tool.GROWN:1})
+ def test_a_year_without_a_photo_of_this_person_alone(self):
+  # In January 2019 the examples of November are near enough. The other rule wants a photo of Anna alone from 2019.
+  self.photos=[p for p in library(40) if p['names']!=['Anna']]
+  for n in range(20):self.add(0,['Anna'],day=(date(2018,10,1)+timedelta(days=3*n)).isoformat(),event=f'{n:032x}')
+  self.add(0,['Anna'],day='2019-01-10',event='y')
+  self.assertEqual(self.held(self.measure()),{tool.ALONE_YEAR:1})
+ def test_a_guessed_date(self):
+  for born in ({},ADULTS):
+   self.setUp();self.photos[0].update(dateFrom='estimated',faces=[near(0,self.draw,.86)])
+   self.assertEqual(self.held(self.measure(born=born)),{tool.DATE:1})
+ def test_one_undated_example_among_the_best_three_holds_a_photo_back(self):
+  face=near(0,self.draw);self.photos[0].update(dateFrom='estimated',faces=[face]);self.photos[40]['faces']=[face]
+  self.assertEqual({k for k in self.held(self.measure())},{tool.DATE,tool.YEAR})
+  self.setUp();self.photos[0].update(dateFrom='estimated',faces=[face]);self.photos[40]['faces']=[face]
+  self.assertEqual(self.held(self.measure(born=ADULTS)),{tool.DATE:1})
+ def test_an_open_question_about_a_photo(self):
+  p=self.photos[0]['id'];self.sql.append(("INSERT INTO review_items(kind,photo,score,source,state,created_at) VALUES('sensitive',?,.5,'','open','')",(p,)))
+  c=self.measure();self.assertEqual((self.held(c),c.added[tool.EVERYBODY]['photos']),({tool.DECIDED:1},159))
 
  def test_an_error_names_the_place_and_nothing_private(self):
   make(self.folder,self.photos)
