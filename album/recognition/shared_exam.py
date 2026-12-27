@@ -11,12 +11,13 @@ from dataclasses import dataclass, field
 
 from . import evaluation
 from .calibration import number
-from .library_exam import EACH, OTHERS as STRANGERS, PEOPLE, ROUNDS, WRONG, named_alone, near, needed, sure, within
+from .library_exam import ADULT, EACH, OTHERS as STRANGERS, PEOPLE, ROUNDS, WRONG, named_alone, near, needed, sure, within
 from .matcher import Gallery, resolve_photo
 
 OWN = 10        # occasions with a sure name that each person needs
 OTHERS = 2      # other people who were asked on so many occasions. Without them no wrong name could show
 PAIR = .02      # of the sure names of two people: so many wrong ones between them are a confusion, not a chance
+APART = 3       # years: children born so close together can look the same on one photo
 ALIKE = .02     # share of a person's occasions on which somebody else is named as soon as the person is unknown
 
 
@@ -89,6 +90,31 @@ def sure_in_time(ranking, limits, best):
         return 0
     evidence = best()
     return sure([evidence, *ranking[1:]], limits, lambda *_: True) if evidence else 0
+
+
+def unsettled(member, taken, born, known):
+    """The others in the family who may be this child on a photo of this month, and whom the album does not know well enough.
+
+    A face like Leo is not surely Leo while hardly any photo shows how his sister looks. The exam cannot see that: nobody
+    can be confused with her. known: {everybody in the family: occasions with a clear photo that has their name}.
+    born as for `near`. Somebody without a birthday may be a child too, unless the family said "grown-up"."""
+    def years(m):
+        """(year of birth or None, under 16 on this photo, or None when that is unknown)"""
+        value = born.get(m)
+        if isinstance(value, str):
+            return None, False if taken >= int(value.removeprefix('adult:'))*12 else None
+        return (None, None) if value is None else (value//12, taken-value < ADULT)
+    mine, child = years(member)
+    result = []
+    for other, occasions in known.items():
+        if other == member or occasions >= OWN or not taken or mine is None:
+            continue
+        theirs, young = years(other)
+        # A year alone is a possible birthday, so whole years are compared.
+        if (child and young is None if theirs is None else
+                (child or young) and abs(mine-theirs) <= APART and theirs <= taken//12):
+            result.append(other)
+    return sorted(result)
 
 
 def ask(photos, faces, labels, members, limits, born, refused=(), right_time=True):

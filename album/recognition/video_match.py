@@ -3,7 +3,7 @@ faces that the album is sure about.
 
 None of them is a name yet: a suggestion waits for an answer, a candidate for the check of that person, and what happens to
 a sure face is decided by the album (hosting/video_own.py). Reads a private input database and the saved readings of photos, and writes a new private result. Never opens the album."""
-from collections import defaultdict
+from collections import Counter, defaultdict
 from contextlib import closing
 from dataclasses import dataclass, field
 import argparse
@@ -16,7 +16,7 @@ import numpy as np
 
 from .matcher import Gallery, Rule, decide
 from .pins import VERSION
-from .shared_exam import sure_in_time, timely
+from .shared_exam import sure_in_time, timely, unsettled
 
 # The numbers of the rule for photos, see `people_input.snapshot`. The second one is for a face that nobody else is near.
 SURE, ALONE = Rule(.68, .10, .40), Rule(.52, .20, .40)
@@ -82,7 +82,7 @@ def suggest(tracks, photos):
 
 def own(tracks, photos, born, away):
     """({track id: name}, {(track id, name)}): the faces that the album is sure about, and for the others who of `away`
-    cannot be ruled out. `away` are the people whom somebody keeps out of an import, `born` {name: month of birth}.
+    cannot be ruled out. `away` are the people whom somebody keeps out of an import, `born` {everybody in the family: month of birth, or None}.
 
     The rule is the one for photos that shared_exam.py tests, with the same clear examples from photos. A face that
     somebody named in a video only speaks against a name."""
@@ -96,7 +96,8 @@ def own(tracks, photos, born, away):
         events = {event: n for n, event in enumerate(sorted({photos.sources[i] for _, i in rows}), 1)}
         gallery = Gallery(photos.vectors[[i for _, i in rows]], members=[names.index(name) + 1 for name, _ in rows], cases=list(range(1, len(rows) + 1)),
                           blocks=[events[photos.sources[i]] for _, i in rows], years=[photos.years[i] for _, i in rows])
-        compared = defaultdict(list)
+        compared, seen = defaultdict(list), Counter(name for name, _ in rows)
+        occasions = {name: seen[name] for name in born}
 
         def example(faces, i, block):
             return dict(vector=faces.vectors[i], year=faces.years[i], month=faces.months[i], block=block)
@@ -113,7 +114,7 @@ def own(tracks, photos, born, away):
             def best():
                 found.append(timely(ranking, born.get(name), tracks.months[i], example(tracks, i, len(events) + 1), compared[name]))
                 return found[0]
-            if not sure_in_time(ranking, SURE, best):
+            if not sure_in_time(ranking, SURE, best) or unsettled(name, tracks.months[i], born, occasions):
                 continue
             rival = max((float(others[n, k]) for k, j in enumerate(named) if tracks.names[j] != name), default=0)
             if found[0].score - rival > SURE.margin:

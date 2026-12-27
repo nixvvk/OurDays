@@ -141,7 +141,10 @@ class Matching(Comparing):
         self.change('INSERT INTO person_grown_up VALUES(?,2009)', self.other)
         self.change('INSERT INTO person_birthday VALUES(?,?)', self.other, '1980-02-03')
         self.assertTrue(self.step())
-        self.assertEqual(dict(self.given[-1]['born']), {self.member: 'adult:2009', self.other: 1980 * 12 + 1}, 'a birthday counts more')
+        born = dict(self.given[-1]['born'])
+        self.assertEqual((born.pop(self.member), born.pop(self.other)), ('adult:2009', 1980 * 12 + 1), 'a birthday counts more')
+        self.assertTrue(born)
+        self.assertEqual(set(born.values()), {None}, 'nothing is known about the others in the family, and the worker hears that too')
 
     def test_all_times_of_one_face_have_to_agree(self):
         video = self.film('v-1')

@@ -164,6 +164,7 @@ class MeasureNamesTests(unittest.TestCase):
  def test_children_are_counted_apart(self):
   self.photos[2]['faces']=[near(3,self.draw)]     # the library says Leo, the face is Mia's
   self.photos[6]['faces']=[near(0,self.draw)]     # and Anna's
+  self.sql.append(('INSERT INTO person_grown_up VALUES(?,1990)',('zoe',)))
   x=self.measure(born=dict(ADULTS,leo='2010-01-01',mia='2012-01-01'))
   self.assertEqual((x.sure[tool.ALL]['faces'],x.sure[tool.ALL]['wrong'],x.sure[tool.CHILD]['faces'],x.sure[tool.CHILD]['wrong'],x.sure[tool.CHILD]['children']),(160,2,80,2,1))
   self.assertEqual((x.inside[tool.EVERYBODY,tool.CHILD]['photos'],x.inside[tool.EVERYBODY,tool.CHILD]['wrongOne'],x.sure[tool.BORN]['faces']),(80,2,0))
@@ -172,6 +173,9 @@ class MeasureNamesTests(unittest.TestCase):
   self.add(0,['Anna'],day='2021-01-10',event='y')
   self.sql.append(("INSERT INTO person_grown_up VALUES('anna',2015)",()))
   c=self.measure();self.assertEqual((self.held(c),c.sure[tool.CHILD]['faces'],c.sure[tool.BORN]['faces']),({},0,120))
+ def test_a_child_waits_while_the_album_hardly_knows_another_one(self):
+  # The fifth person of this family has no photo, no birthday and no answer about being grown-up.
+  c=self.measure(born=dict(ADULTS,mia='2012-01-01'));self.assertEqual(self.held(c),{tool.CLOSE:40})
  def test_too_few_examples_from_the_right_time(self):
   self.add(0,['Anna'],day='2021-01-10',event='y')
   self.assertEqual(self.held(self.measure()),{tool.FEW:1})

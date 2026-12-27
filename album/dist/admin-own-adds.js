@@ -87,6 +87,9 @@ const OwnAdds=(()=>{
   if(e.why==='alone')return 'The album needs photos of at least two more people in the family. Only then can it see whether it mixes people up.';
   return 'The album already knows this person quite well. It needs more photos of the whole family before it adds photos by itself. Events in which it recognised somebody so far:'+count(e.family,e.familyNeeds);
  }
+ /* A child whom the album does not name by itself, because it hardly knows somebody who may look the same (shared_exam.unsettled).
+    The names stay in the form in which they were written. Also shown under Family. */
+ const unknown=(member,e)=>(e?.unknown||[]).map(other=>`<p>${'The album still asks about'} ${esc(Locale.member(member))}${', because it does not know'} ${esc(Locale.member(other))}${' well enough yet.'} ${'It needs clear photos with that name in your photo library from 10 events.'}${e.unknownAge?.includes(other)?` ${'If this other person is grown-up, say so under “Who is grown-up?” in Family.'}`:''}</p>`).join('');
  /* "Is this really Ben?": a name of the photo library that looks like a mistake. The names stay in the form in which they were
     written, because the album cannot inflect them. */
  const heading=n=>`<p><strong>${'Names in your photo library that may be wrong'} · ${Number(n)}</strong></p>`;
@@ -116,8 +119,9 @@ const OwnAdds=(()=>{
   const e=p.library?.exam,state=p.library?.state,known=state==='passed'&&p.library.allowed;
   if(!e?.why||!e.checked&&!known||['paused','off'].includes(state))return '';
   const born=p.birthday===false?`<p>${'No birthday is saved for this person, so the album only compares photos taken within one year of each other.'}</p><div class="task-links"><a href="#admin-members">${'Add the birthday in Family'}</a></div>`:'';
-  if(known)return born;
-  return `<p>${reason(e,p.member)}</p>${born}`;
+  const others=unknown(p.member,e);
+  if(known)return others+born;
+  return `<p>${reason(e,p.member)}</p>${others}${born}`;
  }
  /* Why videos wait, in the order in which a person can do something about it. The words are those of hosting/video_own.py. */
  const waits=[['named','Has a name, and one click adds it'],['date','No date that is sure'],['seen','Waits until you press “Got it” in the overview'],['nobody','Nobody is surely recognised'],
@@ -144,7 +148,7 @@ const OwnAdds=(()=>{
   finally{await load()}
  });
  return {
-  load:read,told,news,exam,films,answered,doubts,answer,
+  load:read,told,news,exam,films,answered,doubts,answer,unknown,
   after:(text,r)=>told(r)?text.replace(/\.?$/,'.')+told(r):text,
   others:(r,id)=>r?.others?' '+link(id,r.others):'',
   button:p=>p.added?`<div class="task-links">${link(p.member,p.added)}</div>`:'',

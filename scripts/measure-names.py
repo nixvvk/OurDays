@@ -46,9 +46,10 @@ FACE, SCORE, DATE, FEW, KEPT, LOW = (
     'the photo has no certain date', 'fewer than three occasions of this person from the right time',
     'the same, but the library has them and the album compares with 64 examples of a person',
     'not sure enough with the examples from the right time')
+CLOSE = 'a child, and the album knows somebody else who may be it too little'
 DECIDED, UNBORN, EXAM = ('a decision or an open question about the photo', 'before the birth of somebody on it',
                          'the person has not passed the exam')
-REASONS = (FACE, SCORE, DATE, FEW, KEPT, LOW, DECIDED, UNBORN, EXAM)
+REASONS = (FACE, SCORE, DATE, FEW, KEPT, LOW, CLOSE, DECIDED, UNBORN, EXAM)
 STEP = dict(score=.02, margin=.02)
 AGES = ((3, '0 to 2 years'), (6, '3 to 5 years'), (12, '6 to 11 years'), (16, '12 to 15 years'), (999, '16 and older'))
 GAPS = ((8, 'up to a week'), (31, 'up to a month'), (183, 'up to half a year'), (366, 'up to a year'),
@@ -211,7 +212,8 @@ class Album:
         """learn, and for each face with a sure suggestion why the planner does not let the album name it by itself, or None.
 
         The planner asks shared_exam.sure_in_time about each face that is clear and certain enough. Its answers are only noted."""
-        asked, sure, rank = [], shared_exam.sure_in_time, incremental.Links.rank
+        asked, fresh = [], []
+        sure, unsettled, rank = shared_exam.sure_in_time, shared_exam.unsettled, incremental.Links.rank
 
         def ranks(links, queries, selected, examples, faces, photos, events, code):
             who = {n: m for m, n in code.items()}
@@ -238,9 +240,18 @@ class Album:
                 seen.append(best())
                 return seen[-1]
             given = sure(ranking, limits, remember)
+            fresh.append(bool(given))
             asked.append(None if given else SCORE if not seen else LOW if seen[0] else KEPT if ranking.enough() else FEW)
             return given
-        with patch.object(shared_exam, 'sure_in_time', watch), patch.object(incremental.Links, 'rank', ranks):
+
+        def settle(*given):
+            others = unsettled(*given)
+            if fresh and fresh.pop() and others:    # about the face that was just sure, not the summary at the end
+                asked[-1] = CLOSE
+            fresh.clear()
+            return others
+        with patch.object(shared_exam, 'sure_in_time', watch), patch.object(shared_exam, 'unsettled', settle), \
+                patch.object(incremental.Links, 'rank', ranks):
             output = self.learn(source, cache)
         answers, why = iter(asked), {}
         for row in output['faces']:

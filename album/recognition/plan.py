@@ -125,7 +125,7 @@ def plan(data, readings, dimensions=None, *, links=None):
     personal, agreement, exams, doubtful = {}, {}, {}, {}
     if version == 2 and rule.get('calibrate'):
         from .calibration import calibrate
-        from .shared_exam import examine, sure_in_time, timely
+        from .shared_exam import examine, sure_in_time, timely, unsettled
         born = {p['id']: (p['born'] if p.get('born') is not None else f"adult:{p['adultSince']}")
                 for p in data['people'] if p.get('born') is not None or p.get('adultSince') is not None}
         personal, agreement = calibrate(photos, faces, labels, known, limits)
@@ -158,6 +158,9 @@ def plan(data, readings, dimensions=None, *, links=None):
     compared = defaultdict(list)
     for key in selected if exams else ():
         compared[examples[key]].append(example(key))
+    seen = Counter(m for m, _ in {(m, photos[p]['event']) for (p, _), m in examples.items()})
+    occasions = {m: seen[m] for m in members}
+    alike = defaultdict(set)    # child -> the others because of whom the album still asks
     queries = [k for k, f in faces.items() if f['usable'] and k not in veto and k not in labels]
     ranks = {}
     if selected and queries and links is not None:
@@ -220,7 +223,11 @@ def plan(data, readings, dimensions=None, *, links=None):
                 # The exam tests the fixed limits, so its permission needs them too. Tuned ones can only add to them.
                 if eligible and exams and sure_in_time(ranking, limits, lambda: timely(
                         ranking, born.get(eligible), photo.get('month', 0), example(key), compared[eligible])):
-                    rows[-1]['sure'] = eligible
+                    others = unsettled(eligible, photo.get('month', 0), born, occasions)
+                    if not others:
+                        rows[-1]['sure'] = eligible
+                    elif photo['event'].startswith('pending-'):
+                        alike[eligible].update(others)
         if not photo['named']:
             classification[p] = ('sure' if state == 2 else 'confirm' if state else
                                  'no_family' if keys else 'no_people')
@@ -249,7 +256,10 @@ def plan(data, readings, dimensions=None, *, links=None):
         if member in agreement:
             summary[member]['agreement'] = agreement[member]
         if member in exams:
-            summary[member]['exam'] = exams[member]
+            # Also when no photo waits: what the family reads is about the latest photo with this name.
+            latest = max((photos[p].get('month', 0) for (p, _), (m, _) in labels.items() if m == member), default=0)
+            others = alike[member].union(unsettled(member, latest, born, occasions) if member in occasions else ())
+            summary[member]['exam'] = dict(exams[member], unknown=sorted(others), unknownAge=sorted(o for o in others if o not in born))
     # No automatic publication until the household has chosen the audit rule.
     result = dict(interface=version, rule=rule['version'], faces=rows, cards=questions, unknown=recurring,
                 names=[], groups=classification, people=summary)

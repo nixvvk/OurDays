@@ -87,6 +87,9 @@ const OwnAdds=(()=>{
   if(e.why==='alone')return 'Альбому потрібні фото щонайменше ще двох людей із родини. Лише тоді він побачить, чи не плутає людей.';
   return 'Альбом уже досить добре впізнає цю людину. Щоб додавати фото самостійно, йому потрібно більше фото всієї родини. Події, у яких він уже когось упізнав:'+count(e.family,e.familyNeeds);
  }
+ /* A child whom the album does not name by itself, because it hardly knows somebody who may look the same (shared_exam.unsettled).
+    The names stay in the form in which they were written. Also shown under Family. */
+ const unknown=(member,e)=>(e?.unknown||[]).map(other=>`<p>${'Альбом ще питає вас, чи на фото справді'} ${esc(Locale.member(member))}${', бо поки що погано знає, як виглядає'} ${esc(Locale.member(other))}${'.'} ${'Йому потрібні чіткі фото з цим іменем у вашій фототеці з 10 подій.'}${e.unknownAge?.includes(other)?` ${'Якщо ця друга людина доросла, позначте це в розділі «Родина» під питанням «Хто вже дорослий?».'}`:''}</p>`).join('');
  /* "Is this really Ben?": a name of the photo library that looks like a mistake. The names stay in the form in which they were
     written, because the album cannot inflect them. */
  const heading=n=>`<p><strong>${'Імена у вашій фототеці, які можуть бути неправильними'} · ${Number(n)}</strong></p>`;
@@ -116,8 +119,9 @@ const OwnAdds=(()=>{
   const e=p.library?.exam,state=p.library?.state,known=state==='passed'&&p.library.allowed;
   if(!e?.why||!e.checked&&!known||['paused','off'].includes(state))return '';
   const born=p.birthday===false?`<p>${'Для цієї людини не вказано день народження, тому альбом порівнює лише фото, зняті з різницею не більше року.'}</p><div class="task-links"><a href="#admin-members">${'Додати день народження в розділі «Родина»'}</a></div>`:'';
-  if(known)return born;
-  return `<p>${reason(e,p.member)}</p>${born}`;
+  const others=unknown(p.member,e);
+  if(known)return others+born;
+  return `<p>${reason(e,p.member)}</p>${others}${born}`;
  }
  /* Why videos wait, in the order in which a person can do something about it. The words are those of hosting/video_own.py. */
  const waits=[['named','Має ім’я, його можна додати одним натисканням'],['date','Немає певної дати'],['seen','Чекає, доки ви натиснете «Зрозуміло» в огляді'],['nobody','Нікого не впізнано певно'],
@@ -144,7 +148,7 @@ const OwnAdds=(()=>{
   finally{await load()}
  });
  return {
-  load:read,told,news,exam,films,answered,doubts,answer,
+  load:read,told,news,exam,films,answered,doubts,answer,unknown,
   after:(text,r)=>told(r)?text.replace(/\.?$/,'.')+told(r):text,
   others:(r,id)=>r?.others?' '+link(id,r.others):'',
   button:p=>p.added?`<div class="task-links">${link(p.member,p.added)}</div>`:'',

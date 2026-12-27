@@ -2,6 +2,7 @@
 from contextlib import closing
 from datetime import datetime
 import json
+import sqlite3
 import unittest
 from unittest.mock import patch
 
@@ -118,6 +119,23 @@ class GrownUpApiTests(AdminBase):
             {'id': 'rex', 'name': {'en': 'Rex', 'uk': 'Рекс'}, 'aliases': ['Rex'], 'group': 'pets', 'kind': 'pet'},
         ]
         self.sql("INSERT OR REPLACE INTO settings VALUES('members',?,?)", json.dumps(members), '2026-01-01T00:00:00Z')
+
+    def test_says_because_of_whom_the_album_still_asks(self):
+        self.assertEqual(self.request(URL)[0], 401)
+        self.login()
+        self.set_family_with_pet()
+        unknown = lambda: {p['id']: (p['unknown'], p['unknownAge']) for p in self.request(URL)[1]['people']}
+        self.assertEqual(unknown(), dict.fromkeys(('anna', 'mark', 'leo'), ([], [])))      # no index yet
+        path = self.root/'index.sqlite3'
+        with closing(sqlite3.connect(path)) as index, index:
+            index.execute('CREATE TABLE summary(data)')
+            index.execute('INSERT INTO summary VALUES(?)', (json.dumps({
+                'leo': dict(exam=dict(unknown=['anna', 'gone'], unknownAge=['anna'])), 'anna': dict(exam=dict(checked=3)), 'mark': {}}),))
+        people = self.server.admin.people
+        with patch.object(people, 'path', path), patch.object(people, 'available', return_value=True):
+            self.assertEqual(grown_up._exams(self.server.admin)['leo']['unknown'], ['anna', 'gone'])
+            with patch.object(grown_up, '_face_crops', return_value={}):
+                self.assertEqual(unknown(), dict(leo=(['anna'], ['anna']), anna=([], []), mark=([], [])))      # not who has left
 
     def test_requires_admin_session(self):
         self.assertEqual(self.request(URL)[0], 401)

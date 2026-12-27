@@ -6,12 +6,45 @@ except ModuleNotFoundError:
     raise unittest.SkipTest('optional recognition dependencies')
 
 from .matcher import Gallery, Rule
-from .shared_exam import CHOSEN, VARIANTS, ask, decide, examine, sure_in_time, timely
+from .shared_exam import CHOSEN, VARIANTS, ask, decide, examine, sure_in_time, timely, unsettled
 from .test_library_exam import MAY, UNIT, library, mix
 from . import library_exam
 
 LIMITS = Rule(.68, .10, .40)
 A, B, C, D = VARIANTS
+
+
+class UnsettledTests(unittest.TestCase):
+    """Leo is born in June 2010 and asked about. Who keeps the album asking, with nine occasions or fewer?"""
+    LEO = 2010*12+5
+
+    def asks(self, other, age=5, leo=LEO, occasions=9):
+        born = dict(leo=leo, mia=other)
+        return unsettled('leo', self.LEO+age*12, {m: b for m, b in born.items() if b is not None}, dict(leo=0, mia=occasions)) == ['mia']
+
+    def test_children_at_most_three_years_apart(self):
+        for year, expected in ((2006, False), (2007, True), (2010, True), (2013, True), (2014, False)):
+            self.assertIs(self.asks(year*12+11), expected, year)
+        self.assertFalse(self.asks(2010*12, occasions=10))
+        self.assertFalse(self.asks(2013*12, age=2), 'not born yet')
+        self.assertTrue(self.asks(2012*12+11, age=2), 'a year alone counts from its first day')
+
+    def test_on_photos_where_both_are_grown_up_nobody_asks(self):
+        self.assertTrue(self.asks(2008*12, age=15))
+        self.assertTrue(self.asks(2012*12+5, age=17), 'the other one is still a child')
+        self.assertFalse(self.asks(2012*12+5, age=18))
+
+    def test_somebody_without_a_birthday(self):
+        self.assertTrue(self.asks(None, age=15))
+        self.assertFalse(self.asks(None, age=16), 'Leo is no child any more')
+        self.assertFalse(self.asks(None, occasions=10))
+        self.assertFalse(self.asks('adult:2010'))
+        self.assertTrue(self.asks('adult:2016'), 'before the photos that the answer was about')
+        for leo in (None, 'adult:2000'):
+            self.assertFalse(self.asks(2010*12, leo=leo), 'nobody knows that Leo is a child')
+
+    def test_a_photo_without_a_day(self):
+        self.assertEqual(unsettled('leo', 0, dict(leo=self.LEO, mia=self.LEO), dict(leo=0, mia=0)), [])
 
 
 class SharedExamTests(unittest.TestCase):

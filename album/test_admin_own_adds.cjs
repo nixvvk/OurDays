@@ -95,6 +95,11 @@ test('a family that is tested together reads why somebody still waits',()=>{
  assert.ok(said('alone').includes('at least two more people'));
  for(const why of ['few','shared','confused','alone'])assert.doesNotMatch(said(why),/exam|test|passed|%|about 150/);
 });
+test('a child whom the album keeps asking about, also after the test is passed',()=>{
+ const {Own}=page(),said=(state,why,more)=>Own.exam(exam({why,passed:why==='passed',unknown:['anna'],unknownAge:[],...more},state)).replace(/<[^>]*>/g,'');
+ for(const text of [said('passed','passed'),said('none','few')])assert.ok(text.includes('The album still asks about Ben, because it does not know Anna well enough yet.')&&!text.includes('grown-up'));
+ assert.ok(said('passed','passed',{unknownAge:['anna']}).includes('If this other person is grown-up'));assert.equal(said('paused','passed'),'');
+});
 const doubt=(more={})=>({member:'ben',doubts:{total:8,photos:[{face:'5',photo:'upload-a',date:'2020-05-01',eventTitle:'Lake <day>',crop:'/api/admin/people/5/crop',looksLike:'anna',...more}]}});
 test('a name of the library that looks wrong is a question with two answers',async()=>{
  const ctx=page(),html=ctx.Own.doubts(doubt()),plain=html.replace(/<[^>]*>/g,'').replace(/\s+/g,' ');
@@ -132,7 +137,7 @@ test('the questions open on the overview, and the last answer closes them',async
 });
 test('the Ukrainian page has no English left',async()=>{
  const ctx=page({lang:'uk',search:'?own=ben',answers:[list([photo('a',{eventTitle:'',names:[]}),photo('b',{canReturn:false,eventTitle:''})],{total:120})]});await ctx.Own.load();
- const text=(ctx.element.innerHTML.replace(/<[^>]*>/g,' ')+ctx.Own.told({sentBack:1,stayed:1})+ctx.Own.others({others:2},'x').replace(/<[^>]*>/g,'')+[exam(),exam({enough:true}),...['few','shared','alone','confused'].map(why=>exam({why,own:10,family:96,familyNeeds:149})),exam({why:'confused',mixed:['x']})].map(p=>ctx.Own.exam({...p,birthday:false})).join('').replace(/<[^>]*>/g,' ')+ctx.Own.doubts(doubt({eventTitle:'',looksLike:'x'})).replace(/<[^>]*>/g,' ')).replace(/Ben/g,'');
+ const text=(ctx.element.innerHTML.replace(/<[^>]*>/g,' ')+ctx.Own.told({sentBack:1,stayed:1})+ctx.Own.others({others:2},'x').replace(/<[^>]*>/g,'')+[exam(),exam({enough:true}),...['few','shared','alone','confused'].map(why=>exam({why,own:10,family:96,familyNeeds:149})),exam({why:'confused',mixed:['x']}),exam({why:'few',unknown:['x'],unknownAge:['x']})].map(p=>ctx.Own.exam({...p,birthday:false})).join('').replace(/<[^>]*>/g,' ')+ctx.Own.doubts(doubt({eventTitle:'',looksLike:'x'})).replace(/<[^>]*>/g,' ')).replace(/Ben/g,'');
  assert.ok(text.includes('Це справді'));
  for(const started of [true,false]){
   const first=page({lang:'uk',answers:[list([photo('a')],{news:['ben'],started,doubts:2})]});await first.Own.news(1);

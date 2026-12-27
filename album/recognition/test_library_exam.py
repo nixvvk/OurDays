@@ -119,8 +119,9 @@ class ExamTests(unittest.TestCase):
 
 
 class PlannedExamTests(unittest.TestCase):
-    def planned(self, suggested=(), baby=False, like=None, saved=(), recent=None):
-        people = [dict(id=m, kind='member') for m in 'abcd']
+    def planned(self, suggested=(), baby=False, like=None, saved=(), recent=None, family=None, named=0):
+        people = [dict(id=m, kind='member', **({'adultSince': int(born[6:])} if isinstance(born, str) else {'born': born}))
+                  for m, born in (family or dict.fromkeys('abcd')).items()]
         if baby:
             people[0]['born'] = MAY-24    # Mia, two years old. A new baby looks like her first photos.
         photos, readings = [], {}
@@ -140,6 +141,9 @@ class PlannedExamTests(unittest.TestCase):
                 old = str(n) not in sorted(map(str, range(0, 880, 4)))[:recent]
                 item.update(month=MAY-40*old, year=2020-3*old)
                 readings[str(n)] = [self.face(UNIT[0] if old else mix(0, 60, .95))]
+        for n in range(named):
+            photos.append(dict(photo=f'eva{n}', year=2020, month=MAY, names=['e'], named=True, event=f'eva{n}'))
+            readings[f'eva{n}'] = [self.face(UNIT[90])]
         for key, vectors in dict(one=[UNIT[0]], group=[UNIT[1], UNIT[50]], close=[mix(2, 60, .69)], twice=[UNIT[3], UNIT[3]],
                                  new=[mix(70, 71, .9)]).items():
             photos.append(dict(photo=key, year=2020, month=MAY, names=[], named=False, event='pending-2020-01-01'))
@@ -167,6 +171,20 @@ class PlannedExamTests(unittest.TestCase):
             self.assertTrue(result['people']['a']['exam']['passed'])
             row = next(r for r in result['faces'] if r['photo'] == 'one')
             self.assertEqual((row['suggestion'], row.get('sure')), (dict(person='a', strength='sure'), sure), recent)
+
+    def test_a_child_waits_while_somebody_of_about_that_age_is_hardly_known(self):
+        born = dict(a=MAY-60, b=1980*12, c=1980*12, d=1980*12)
+        for eva, others in (((MAY-30, 0), ['e']), ((MAY-30, 9), ['e']), ((MAY-30, 10), []), ((MAY-60-48, 0), []), ((1980*12, 0), []),
+                            ((None, 0), ['e']), ((None, 10), []), (('adult:2000', 0), [])):
+            with self.subTest(eva=eva):
+                result = self.planned(family=dict(born, e=eva[0]), named=eva[1])
+                rows = {r['photo']: r for r in result['faces'] if not r['photo'].isdigit()}
+                self.assertEqual(rows['one'].get('sure'), None if others else 'a')
+                self.assertEqual(rows['one']['suggestion'], dict(person='a', strength='sure'))      # a question
+                self.assertEqual(rows['close']['sure'], 'c')        # an adult has nothing to do with it
+                exam = result['people']['a']['exam']
+                self.assertEqual((exam['passed'], exam['unknown'], exam['unknownAge']), (True, others, others if eva[0] is None else []))
+                self.assertEqual(result['people']['c']['exam']['unknown'], [])
 
     def test_a_new_baby_does_not_get_the_name_of_the_older_child(self):
         result = self.planned(baby=True)
@@ -240,6 +258,9 @@ class WholeWayTests(test_admin.AdminBase):
         with opened(admin.store.db) as db:
             # Ben is a child: only his library photos from about that time count for the waiting ones.
             db.executemany('INSERT INTO person_birthday VALUES(?,?)', [('anna', '1980-01-01'), ('ben', '2012-01-01')])
+            # Nobody else in the family can be a child on these photos, else the album would ask about Ben.
+            db.executemany('INSERT INTO person_grown_up VALUES(?,1990)', [
+                (m['id'],) for m in admin.store.site_settings()['members'] if m['id'] not in ('anna', 'ben') and m.get('kind') != 'pet'])
             db.commit()
         reader = Reader(admin.store.db, self.root/'python', self.root/'models')
         live = people_live.Live(admin, reader)
