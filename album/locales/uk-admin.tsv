@@ -2011,9 +2011,20 @@ Set aside or removed: 	Відкладено або вилучено:
 Could not be read: 	Не вдалося прочитати: 
 The album has not looked at the faces on this photo yet. Names follow by themselves.	Альбом ще не переглянув обличчя на цьому фото. Імена з’являться самі.
 The album found no face here that it can compare.	Альбом не знайшов тут обличчя, яке можна порівняти.
+<<<<<<< HEAD
 Auto-hide stays on: the filter has learned since its verification and still finds all checked photos.	Автоприховування працює далі: після перевірки фільтр навчився нового й досі знаходить усі перевірені фото.
 Auto-hide was switched off: the limits changed, and the verification no longer covers them.	Автоприховування вимкнено: межі змінилися, і попередня перевірка на них уже не поширюється.
 Auto-hide was switched off: an administrator brought one of its photos back, called it safe or was not sure.	Автоприховування вимкнено: адміністратор повернув одне з його фото, назвав його безпечним або не був певен.
 Auto-hide was switched off: an earlier rule was restored, and it needs a verification of its own.	Автоприховування вимкнено: відновлено попереднє правило, і воно потребує власної перевірки.
 Auto-hide is paused: the private content reader is not available or has changed.	Автоприховування призупинено: зчитувач приватного вмісту недоступний або змінився.
 Auto-hide is off since the album was restored from a backup.	Автоприховування вимкнено після відновлення альбому з резервної копії.
+=======
+Names waiting from an import ·	Імена з імпорту, що чекають на перевірку ·
+Check these names before adding them. Clear a checkbox to leave a name out.	Перевірте імена перед додаванням. Зніміть позначку, щоб пропустити ім’я.
+Add all	Додати всіх
+Add selected names	Додати вибрані імена
+Dismiss list	Відхилити список
+Save your family changes first.	Спочатку збережіть зміни в родині.
+The list changed. Reload Family.	Список змінився. Оновіть сторінку родини.
+Add	Додати
+>>>>>>> origin/od-astra/import-name-inbox

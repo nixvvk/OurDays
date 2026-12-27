@@ -139,6 +139,7 @@ struct AlbumConnection: View {
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 CodeLine(model: model)
+                SuggestMembers(model: model)
                 ForEach(model.mappingCards) { card in
                     MemberChoice(model: model, card: card, album: album)
                 }
