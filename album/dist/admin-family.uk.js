@@ -246,7 +246,7 @@ const AdminGrownUp=(()=>{
    ?`<p class="training-summary-lead">${'Хто вже дорослий?'}</p>`
    :`<h3>${'Хто вже дорослий?'}</h3>`;
   box.innerHTML=`<div class="gu-head"><div>${heading}<p class="muted gu-sub">${'Тоді альбом зможе впізнавати їх на старих і нових фото. Позначте всіх, хто вже був дорослим на всіх цих фото; для тих, хто на частині фото був дитиною, укажіть рік народження або залиште поле порожнім.'}</p></div><button type="button" class="ov-btn" data-gu-all>${'Усі дорослі'}</button></div>
-   <ul class="gu-list">${people.map(p=>rowHtml(p,prefix)).join('')}</ul>
+   ${isOverview?'':people.map(p=>OwnAdds.unknown(p.id,p)).join('')}<ul class="gu-list">${people.map(p=>rowHtml(p,prefix)).join('')}</ul>
    <p class="gu-error" role="alert" hidden></p>
    <div class="gu-actions"><button type="button" class="primary" data-gu-save>${'Зберегти'}</button>${laterBtn}</div>`;
   box.hidden=false;

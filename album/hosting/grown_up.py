@@ -11,12 +11,12 @@ import re
 import sqlite3
 
 if __package__:
-    from . import library_names, tell_us
+    from . import tell_us
     from .database import now
     from .home_rules import primary_name
     from .shared_edits import person_key
 else:
-    import library_names, tell_us
+    import tell_us
     from database import now
     from home_rules import primary_name
     from shared_edits import person_key
@@ -176,6 +176,18 @@ def _face_crops(admin, db, members):
     return crops
 
 
+def _exams(admin):
+    """What the current index says about each person, or nothing."""
+    people = getattr(admin, 'people', None)
+    if not people or not people.available() or people.path == people.original or getattr(admin.store, 'recognition_block', None):
+        return {}
+    try:
+        with closing(sqlite3.connect(people.path.absolute().as_uri() + '?mode=ro', uri=True)) as index:
+            return {m: stats.get('exam') or {} for m, stats in json.loads(index.execute('SELECT data FROM summary').fetchone()[0]).items()}
+    except (sqlite3.Error, OSError, ValueError, TypeError):
+        return {}
+
+
 def _has_imported_photos(admin, db):
     try:
         if db.execute("""SELECT 1 FROM upload_files WHERE status IN ('published','similar','document')
@@ -199,6 +211,7 @@ def state(admin):
         dismissed_map = _read_dismissed(db)
         years = _first_years(admin, db, settings)
         crops = _face_crops(admin, db, member_ids)
+        exams = _exams(admin)
         has_photos = _has_imported_photos(admin, db)
         busy = bool(getattr(admin.store, 'uploads', None)) and tell_us.busy(db)
     rows = []
@@ -221,6 +234,9 @@ def state(admin):
             needsAsk=needs_ask,
             birthday=born,
             hasFullBirthday=len(born) == 10,
+            # Because of whom the album still asks about this child, and who of them may be grown-up.
+            unknown=[o for o in exams.get(mid, {}).get('unknown', ()) if o in member_ids],
+            unknownAge=[o for o in exams.get(mid, {}).get('unknownAge', ()) if o in member_ids],
         ))
     needs = any(r['needsAsk'] for r in rows)
     revision = _revision(births, adults, [r['id'] for r in rows])
@@ -330,11 +346,6 @@ def save(admin, payload):
                     if len(old_born) != 10:
                         dismissed_map[mid] = years.get(mid)
         if changed:
-            # Allow the re-run exam to record a newly passing result without waiting for 25% more photos.
-            db.executemany(
-                "UPDATE person_audit SET total=0 WHERE member=? AND rule=? AND state='insufficient'",
-                [(mid, library_names.RULE) for mid in changed],
-            )
             # Ensure people_generation advances even if triggers were created before person_grown_up existed.
             if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='people_generation'").fetchone():
                 db.execute('UPDATE people_generation SET revision=revision+1')

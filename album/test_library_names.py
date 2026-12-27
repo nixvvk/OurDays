@@ -7,7 +7,7 @@ from test_admin_base import AdminBase,HAVE_IMAGES
 import test_admin_inbox
 
 RULE=names.RULE
-def exam(checked=200,passed=True,enough=True):return dict(checked=checked,wrong=0,others=900,mistaken=0,enough=enough,passed=passed)
+def exam(checked=200,passed=True,proven=False):return dict(checked=checked,wrong=0,passed=passed,proven=proven,why='passed' if passed else 'shared')
 
 class PermissionTests(unittest.TestCase):
  def setUp(self):
@@ -17,20 +17,25 @@ class PermissionTests(unittest.TestCase):
   r=names.row(self.db,'m');return r and tuple(r.values())
  def blind(self,state,enabled,rule='blind'):self.db.execute('INSERT INTO person_audit VALUES(?,?,0,1000,238,?,?)',('m',rule,state,enabled))
  def test_pass_allows_and_too_few_leaves_no_trace(self):
-  self.record(checked=90,passed=False,enough=False);self.assertIsNone(self.row())
+  self.record(checked=90,passed=False);self.assertIsNone(self.row())
   self.record();self.assertEqual(self.row(),(200,1,'passed',1));self.assertEqual(names.allowed(self.db),{'m'})
- def test_again_only_after_a_quarter_more_occasions(self):
-  self.record(passed=False);self.assertEqual(self.row(),(200,0,'insufficient',0))
-  self.record(checked=249);self.assertEqual(self.row(),(200,0,'insufficient',0))
-  self.record(checked=250);self.assertEqual(self.row(),(250,1,'passed',1))
-  self.record(checked=260);self.assertEqual(self.row(),(250,1,'passed',1))
+ def test_who_failed_the_first_exam_passes_the_shared_one_with_the_same_photos(self):
+  self.db.execute("INSERT INTO person_audit VALUES('m',?,1,200,0,'insufficient',0)",(RULE,))
+  self.record(passed=False,proven=True);self.assertEqual(self.row(),(200,0,'insufficient',0))
+  self.record(checked=40);self.assertEqual(self.row(),(40,1,'passed',1));self.assertEqual(names.allowed(self.db),{'m'})
+ def test_who_passed_stays_passed_with_enough_evidence_of_their_own(self):
+  # Another person of the family fails the shared exam for everybody. It gives nobody a new permission.
+  self.record(passed=False,proven=True);self.assertIsNone(self.row())
+  self.record();self.record(passed=False,proven=True);self.assertEqual(names.allowed(self.db),{'m'})
+  names.stop(self.db,'m','paused');self.record(passed=False,proven=True);self.assertEqual(self.row(),(200,1,'paused',0))
+  audit.toggle(self.db,'m','blind',True);self.record(passed=False);self.assertEqual(names.allowed(self.db),set())
+  self.record(passed=False,proven=True);self.assertEqual(names.allowed(self.db),set())
  def test_failing_later_ends_new_names_and_keeps_the_given_ones(self):
-  # At once, also with nearly the same photos, and with fewer after names were corrected. Only a new pass has to wait.
-  for later in (dict(checked=201,passed=False),dict(checked=190,passed=False),dict(checked=90,passed=False,enough=False)):
-   self.db.execute('DELETE FROM person_audit');self.record();self.record(**later);checked=max(200,later['checked'])
+  # At once, also with nearly the same photos, and with fewer after names were corrected.
+  for checked in (201,190,90):
+   self.db.execute('DELETE FROM person_audit');self.record();self.record(checked=checked,passed=False)
    self.assertEqual(self.row(),(checked,0,'passed',1));self.assertEqual(names.allowed(self.db),set())
-   self.record(checked=249);self.assertEqual(names.allowed(self.db),set())
-   self.record(checked=260);self.assertEqual(names.allowed(self.db),{'m'})
+   self.record(checked=checked);self.assertEqual(names.allowed(self.db),{'m'})
  def test_wrong_name_pauses_until_the_administrator_turns_it_on(self):
   self.record();names.give(self.db,'p',[(1,'m'),(2,'n')]);audit.remove(self.db,'m',1)
   self.assertEqual(self.row(),(200,1,'paused',0))
@@ -78,16 +83,6 @@ class PermissionTests(unittest.TestCase):
   self.record();self.blind('passed',1,'older')
   with patch.object(auto_name,'log'):auto_name.checkpoint(self.db,lambda db:None,{},{},{'m':exam()})
   self.assertEqual(self.db.execute('SELECT rule,enabled FROM person_audit ORDER BY rule').fetchall(),[(RULE,1),('older',0)])
- def test_years_come_from_dated_photos_with_one_library_name(self):
-  settings=dict(site=dict(sourceLanguage='en'),members=[dict(id='m',name=dict(en='Mia'),aliases=['mimi']),dict(id='n',name=dict(en='Noah'),aliases=[]),
-    dict(id='x',kind='pet',name=dict(en='Rex'),aliases=[])])
-  photo=lambda i,year,*people,**k:dict(id=i,date=f'{year}-05-01T10:00:00',people=list(people),**k)
-  events=[dict(photos=[photo('a',2015,'Mia'),photo('b',2016,'Mia','Noah'),photo('c',2017,'Mia',dateFrom='estimated'),photo('d',2018,'MIMI','Mia'),
-    photo('e',2019,'Mia','Someone'),photo('upload-f',2020,'Mia'),photo('g',2009,'Mia'),photo('h',2021,'Mia'),dict(id='i',date='',people=['Mia']),photo('j',2015,'Rex')],
-    hiddenPhotos=['h']),dict(deleted=True,photos=[photo('k',2022,'Mia')])]
-  self.db.execute('CREATE TABLE upload_files(id,payload,status)')
-  self.db.execute('INSERT INTO upload_files VALUES(?,?,?)',('f',json.dumps(dict(suggestedNames=['m'])),'published'))
-  self.assertEqual(names.label_years(self.db,events,settings,{'m':'2010-01-01'}),{'m':{2015,2018}})
 
 @unittest.skipUnless(HAVE_IMAGES,'needs Pillow and pillow-heif (.venv-upload)')
 class WaitingPhotoTests(AdminBase):
@@ -172,13 +167,6 @@ class WaitingPhotoTests(AdminBase):
   self.assertEqual(self.system(),[(self.key,'anna',RULE),(self.key,'ben',RULE)])
  def test_only_faces_without_a_sure_name_wait(self):
   self.waiting(sure=None);self.add_face();self.assertFalse(self.place());self.assertNotIn(self.key,self.admin.album_index())
- def test_a_child_without_an_example_from_that_time_is_a_face_without_a_name(self):
-  self.waiting(exams={'ben':exam(),'anna':exam()});self.add_face('anna')
-  self.assertTrue(self.place("INSERT OR REPLACE INTO person_birthday VALUES('anna','2012-01-01')"))
-  self.assertEqual(self.system(),[(self.key,'ben',RULE)])
- def test_such_a_child_does_not_count_towards_two_people(self):
-  self.waiting(minimumMembers=2,exams={'ben':exam(),'anna':exam()});self.add_face('anna');self.add_face()
-  self.assertFalse(self.place("INSERT OR REPLACE INTO person_birthday VALUES('anna','2012-01-01')"))
  def test_a_name_from_before_the_birth_holds_the_photo(self):
   self.waiting(exams={'ben':exam(),'anna':exam()});self.add_face('anna')
   self.assertFalse(self.place("INSERT OR REPLACE INTO person_birthday VALUES('anna','2019-01-01')"));self.assertEqual(self.system(),[])
@@ -225,11 +213,27 @@ class WaitingPhotoTests(AdminBase):
   with opened(self.admin.store.db) as db:db.execute("INSERT INTO person_audit VALUES('ben','blind',1,1000,238,'running',0)");db.commit()
   self.assertFalse(self.place("INSERT INTO person_sample VALUES('ben','blind',?,?,3,NULL)",face,self.key))
   self.assertTrue(self.place('UPDATE person_sample SET number=238'))  # not among the questions
- def test_a_child_needs_a_library_photo_from_about_that_time(self):
-  self.waiting(born='2012-01-01');self.assertFalse(self.place())
-  with patch.object(names,'label_years',return_value={'ben':{2014}}):self.assertFalse(self.place())
-  with patch.object(names,'label_years',return_value={'ben':{2016}}):
-   self.assertTrue(self.place());self.assertEqual(len(self.shown()),1)
-  self.assertEqual(self.shown(),set())  # without such a photo the name is not shown either
+ def keeps(self,born):
+  """The index is only sure after comparing with photos from about that time. No library photo of that year is needed here."""
+  self.waiting(born=born);self.assertTrue(self.place());self.assertEqual(len(self.shown()),1)
+ def test_the_age_of_a_child_does_not_take_back_what_the_index_allowed(self):
+  self.keeps('2012-01-01')
+  with opened(self.admin.store.db) as db:db.execute("UPDATE person_birthday SET born='2019-01-01'");db.commit()
+  self.assertEqual(self.shown(),set())  # from before the birth: not shown
+ def test_nor_does_a_year_of_birth(self):self.keeps('2012')
+ def test_nor_does_an_unknown_birthday(self):self.keeps(None)
+ def test_an_updated_album_compares_again_by_itself(self):
+  """Without a new import, and without ending a check that an administrator has begun: its key stays the same."""
+  from hosting import auto_name,people_input,people_live
+  self.waiting(sure=None);keys=[]
+  for exam_of,jobs in ((people_input.EXAM,0),('older',1)):
+   with patch.object(people_input,'EXAM',exam_of):self.install()
+   with opened(self.generation.path) as index:keys.append(json.loads(index.execute('SELECT data FROM summary').fetchone()[0])['ben']['auditKey'])
+   with opened(self.admin.store.db) as db:
+    db.execute('UPDATE people_generation SET ready=revision');db.commit()
+    live=people_live.Live(self.admin,self.live.reader)     # the album starts
+    live.poll(db);live.poll(db)
+    self.assertEqual(db.execute("SELECT count(*) FROM processing_job WHERE kind='rescore-all' AND module='faces' AND state='queued'").fetchone()[0],jobs,exam_of)
+  self.assertEqual(keys[0],keys[1])
 
 if __name__=='__main__':unittest.main()

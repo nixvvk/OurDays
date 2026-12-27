@@ -5491,7 +5491,7 @@ function drawAutoName(){
    <div class="training-card-head"><strong>${esc(p.name||p.member)}</strong><span class="training-badge">${p.enabled?'Automatic naming on':p.paused?'Paused':'Suggestions only'}</span></div>
    <p class="muted">${esc(autoNameAuditText(p))}</p>
    ${!p.enabled&&!p.paused&&p.library?.state==='off'?`<p>${'Automatic naming is off. Somebody turned it off, or it ended when the album read the faces again.'}</p>`:''}
-   ${OwnAdds.exam(p)}${OwnAdds.button(p)}
+   ${OwnAdds.exam(p)}${OwnAdds.doubts(p)}${OwnAdds.button(p)}
    ${consent}
    <div class="training-card-actions">${toggleBtn}${auditBtn}${checkBtn}${forgetBtn}</div>
    ${Number.isInteger(p.total)&&p.total>0?`<p class="muted">${esc(`Names set by the system: ${p.total}. Shown: ${recent.length}.`)}</p>`:''}
@@ -5766,7 +5766,7 @@ $('#other-faces-list')?.addEventListener('change',ev=>{
  const btn=sel.closest('.other-face-card')?.querySelector('[data-other-act="assign"]');if(btn)btn.disabled=!sel.value;
 });
 $('#autoname-list')?.addEventListener('click',ev=>{
- const rec=ev.target.closest('[data-autoname-recover]');
+ const says=ev.target.closest('[data-name-says]'),rec=ev.target.closest('[data-autoname-recover]');if(says)return OwnAdds.answer(says);
  if(rec&&!rec.disabled)return recoverAutoName(rec.dataset.autonameRecover);
  const toggle=ev.target.closest('[data-autoname-toggle]');
  if(toggle&&!toggle.disabled)return toggleAutoName(toggle.dataset.autonameToggle,toggle.dataset.next==='on');

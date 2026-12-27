@@ -53,10 +53,8 @@ def eligible_age(photo, born, verified):
     return age >= 16 or (age >= 0 and any(abs(day.year-y) <= 2 for y in verified))
 
 
-def visible_assignments(db, events, confirmations, settings=None):
-    """Check permission and current dates each time a family view is built, for photos and for videos.
-
-    settings: reads the family's names. Then a dated library name also proves a year, for names the exam allowed."""
+def visible_assignments(db, events, confirmations):
+    """Check permission and current dates each time a family view is built, for photos and for videos."""
     try:
         from . import grown_up, video_own, video_people
         from .shared_edits import before_birth
@@ -100,15 +98,10 @@ def visible_assignments(db, events, confirmations, settings=None):
             verified.setdefault(member, set()).add(day.year)
     fits = {(key, m) for key, m in assigned if key in photos and
             eligible_age(photos[key], grown_up.effective_born(m, births, adults), verified.get(m, ()))}
-    # The album was only sure after comparing with photos of this person from about that time (recognition/library_exam.py).
-    for key, m in {('upload-' + video, m) for video, m in video_own.named(db).values()} & set(assigned):
+    # The album was only sure after comparing with photos of this person from about that time (recognition/shared_exam.py).
+    for key, m in (learned | {('upload-' + video, m) for video, m in video_own.named(db).values()}) & set(assigned):
         if key in photos and photos[key].get('dateFrom') not in ('estimated', 'unknown', 'event') and not before_birth(photos[key], {m: births[m]} if m in births else {}):
             fits.add((key, m))
-    late = [(key, m) for key, m in learned - fits if key in photos] if settings else []
-    if late:
-        years = library_names.label_years(db, events, settings(db), births)
-        fits.update((key, m) for key, m in late if
-                    eligible_age(photos[key], grown_up.effective_born(m, births, adults), {*verified.get(m, ()), *years.get(m, ())}))
     return [pair for pair in assigned if pair in fits]
 
 

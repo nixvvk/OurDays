@@ -1971,14 +1971,6 @@ After you press “Got it”, waiting photos and videos go into the album by the
 Got it	Зрозуміло
 No birthday is saved for this person, so the album only compares photos taken within one year of each other.	Для цієї людини не вказано день народження, тому альбом порівнює лише фото, зняті з різницею не більше року.
 Add the birthday in Family	Додати день народження в розділі «Родина»
-The album tested itself on the names in your photo library and made too many mistakes with this person. Some of those names may be wrong. New photos keep waiting for you.	Альбом перевірив себе на іменах із вашої фототеки й зробив забагато помилок щодо цієї людини. Можливо, деякі з цих імен неправильні. Нові фото й далі чекають на вас.
-The album is still learning this person from the names in your photo library. That needs photos from many different events, so more photos help.	Альбом ще вчиться впізнавати цю людину за іменами з вашої фототеки. Для цього потрібні фото з багатьох різних подій, тож що більше фото, то краще.
-Events in which the album recognised this person	Події, у яких альбом упізнав цю людину
-about 150 needed	потрібно близько 150
-Events with other people to compare	Події з іншими людьми для порівняння
-about 600 needed	потрібно близько 600
-Other people with at least 20 such events	Інші люди, у яких таких подій щонайменше 20
-3 needed	потрібно 3
 Short home events joining their week ·	Короткі домашні події, що приєднаються до свого тижня ·
 Short home events that stay as they are ·	Короткі домашні події, що лишаються як є ·
 Chosen covers set aside ·	Відкладені вибрані обкладинки ·
@@ -2072,3 +2064,24 @@ YYYY	РРРР
 Save	Зберегти
 Enter a 4-digit year of birth, or leave it empty.	Уведіть 4-значний рік народження або залиште поле порожнім.
 Saved. The album will compare faces again.	Збережено. Альбом знову порівняє обличчя.
+Names in your photo library that may be wrong	Імена у вашій фототеці, які можуть бути неправильними
+Your answers help the album learn your family.	Ваші відповіді допоможуть альбому навчитися впізнавати вашу родину.
+Answer the questions	Відповісти на запитання
+The album still needs more photos of this person, from different events. Events in which it recognised them so far:	Альбому потрібно ще більше фото цієї людини з різних подій. Події, у яких він її вже впізнав:
+The album still mixes up these people, so it keeps asking you about them:	Альбом ще плутає цих людей, тому й далі питатиме вас про них:
+The album still mixes up this person with somebody else, so it keeps asking you.	Альбом ще плутає цю людину з іншою, тому й далі питатиме вас.
+The album needs photos of at least two more people in the family. Only then can it see whether it mixes people up.	Альбому потрібні фото щонайменше ще двох людей із родини. Лише тоді він побачить, чи не плутає людей.
+The album already knows this person quite well. It needs more photos of the whole family before it adds photos by itself. Events in which it recognised somebody so far:	Альбом уже досить добре впізнає цю людину. Щоб додавати фото самостійно, йому потрібно більше фото всієї родини. Події, у яких він уже когось упізнав:
+If you are not sure, leave the question open. After “No” the album no longer learns from this photo. The name in your photo library stays: change it there and import the photo again.	Якщо ви не певні, залиште запитання без відповіді. Після «Ні» альбом більше не вчитиметься на цьому фото. Ім’я у вашій фототеці залишиться: змініть його там та імпортуйте фото знову.
+Is this really	Це справді
+Your photo library says:	У вашій фототеці вказано:
+To the album it looks like:	Альбому здається, що це:
+Yes, this is	Так, це
+No, this isn’t	Ні, це не
+Thank you. The name stays, and the album keeps learning from this photo.	Дякуємо. Ім’я залишається, і альбом далі вчиться на цьому фото.
+The album no longer learns from this photo.	Альбом більше не вчиться на цьому фото.
+The album still asks about	Альбом ще питає вас, чи на фото справді
+, because it does not know	, бо поки що погано знає, як виглядає
+ well enough yet.	.
+It needs clear photos with that name in your photo library from 10 events.	Йому потрібні чіткі фото з цим іменем у вашій фототеці з 10 подій.
+If this other person is grown-up, say so under “Who is grown-up?” in Family.	Якщо ця друга людина доросла, позначте це в розділі «Родина» під питанням «Хто вже дорослий?».

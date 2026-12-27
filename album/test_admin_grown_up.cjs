@@ -87,13 +87,14 @@ function loadGrownUp(lang, apiImpl) {
   api: apiImpl,
   tabSignal: () => undefined,
   toast: msg => toasts.push(msg),
-  Locale: { lang, locale: lang === 'uk' ? 'uk-UA' : 'en-GB' },
+  Locale: { lang, locale: lang === 'uk' ? 'uk-UA' : 'en-GB', member: id => ({ leo: 'Leo', mia: 'Mia <3', zoe: 'Zoe' })[id] },
   navigation: 1,
   activeTool: 'overview',
   family: { languages: ['en', 'uk'], sourceLanguage: 'en' },
   loadMembers: () => { ctx.membersReloaded = (ctx.membersReloaded || 0) + 1; },
  };
- vm.runInNewContext(src, ctx);
+ vm.createContext(ctx);
+ for (const code of [fs.readFileSync(path.join(DIST, lang === 'uk' ? 'admin-own-adds.uk.js' : 'admin-own-adds.js'), 'utf8'), src]) vm.runInContext(code, ctx);
  return { dom, ctx, toasts, GU: ctx.window.AdminGrownUp };
 }
 
@@ -205,5 +206,20 @@ for (const lang of ['en', 'uk']) {
   await ov.onclick({ target: ov._buttons.later });
   assert.equal(ov.hidden, true);
   assert.equal(fam.hidden, false);
+ });
+}
+
+for (const lang of ['en', 'uk']) {
+ test(`${lang}: Family says because of whom the album still asks about a child`, async () => {
+  const person = (id, more = {}) => ({ id, name: id, names: {}, grownUp: false, needsAsk: true, birthday: '', unknown: [], unknownAge: [], ...more });
+  const { dom, GU } = loadGrownUp(lang, async () => ({ askOverview: true, revision: 'r', people: [person('leo', { unknown: ['mia', 'zoe'], unknownAge: ['zoe'] }), person('mia'), person('zoe')] }));
+  await GU.load();
+  const text = id => dom.$(id).innerHTML.replace(/<[^>]*>/g, '');
+  const [family, overview] = [text('#grown-up-family'), text('#grown-up-overview')];
+  for (const words of lang === 'uk'
+   ? ['чи на фото справді Leo, бо поки що погано знає, як виглядає Mia &lt;3. Йому', 'як виглядає Zoe. ', 'Якщо ця друга людина доросла']
+   : ['The album still asks about Leo, because it does not know Mia &lt;3 well enough yet. It needs', 'does not know Zoe well enough yet. ', 'If this other person is grown-up'])
+   assert.equal(family.split(words).length, 2, words);
+  assert.ok(!overview.includes('Mia &lt;3 well enough') && !overview.includes('як виглядає'));
  });
 }

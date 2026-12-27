@@ -2,6 +2,16 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-27 — The album adds photos with the family by itself, also in an ordinary family
+
+- **Why.** Before the album gives names by itself, it tests itself on the names from the photo library. That exam wanted so much evidence for each person that an ordinary family could never pass it. Every photo waited for a click.
+- **The exam is shared now.** The sure names of the whole family show together that at most 2 in 100 are wrong. Each person needs only 10 events of their own. Two people whom the album confuses are both left out, and nobody else.
+- **The right time.** A face is compared with examples of that person from about the same time. A good example from another year no longer takes the name away.
+- **Children.** The album keeps asking about a child while another child in Family, born within three years, has fewer than 10 events with a clear named photo. This needs the child's year of birth.
+- **A doubtful name.** When a name of the photo library looks like a mistake, the album asks once: "Is this really Ben?" The name in the library itself never changes. Family also says why the album still asks about somebody.
+- **For builders:** `scripts/measure-names.py` shows on a copy of an album what the rules would do. It prints counts, no names.
+- **Not checked.** Relatives and friends who are not in Family, children without a year of birth, and the update of a real family's album.
+
 ## 2026-12-27 — A video is no document because of one blurred picture
 
 - **Why.** The album looks at a picture of a video every two seconds, and one that looks like a page or a screen held the whole video. Small and blurred pictures without a single word look like a screen to the reader. So most ordinary videos waited as "document".

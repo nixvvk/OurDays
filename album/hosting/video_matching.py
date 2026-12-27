@@ -120,11 +120,12 @@ def month(item):
     return 0 if len(date) < 10 or item.get('dateFrom') in GUESSED else people_input.month(date) or 0
 
 
-def months_of_birth(db):
-    """[(member, month of birth)], and "adult:<year>" for somebody without a birthday whom the family called grown-up from that year on."""
+def months_of_birth(db, members):
+    """[(member, month of birth)] of everybody in the family. Somebody without a birthday has None, or "adult:<year>" when the
+    family called them grown-up from that year on."""
     births = dict(db.execute('SELECT member,born FROM person_birthday'))
-    return [*((member, people_input.month(day, 12)) for member, day in births.items()),
-            *((member, f'adult:{since}') for member, since in grown_up.load(db).items() if member not in births)]
+    adults = grown_up.load(db)
+    return [(m, people_input.month(births[m], 12) if m in births else f'adult:{adults[m]}' if m in adults else None) for m in sorted(members)]
 
 
 def refresh(store, reader, admin, scope, family):
@@ -144,7 +145,7 @@ def refresh(store, reader, admin, scope, family):
                 """SELECT v.id,v.video,v.member,json_extract(f.details,'$.date'),v.vector,v.strong
                    FROM video_face v JOIN video_files f ON f.id=v.video WHERE NOT v.aside""")]
             away = own().away(db)
-            born = months_of_birth(db)
+            born = months_of_birth(db, members)
         with tempfile.TemporaryDirectory(dir=reader.path.parent, prefix='.face-') as folder:
             source, target = Path(folder) / 'list', Path(folder) / 'new'
             write(source, tracks, photo_faces(admin, key.split(' ')[1], members), asks, born, away)
@@ -184,7 +185,7 @@ def write(path, tracks, photos, asks, born=(), away=()):
         db.execute('CREATE TABLE example(ask INTEGER,face INTEGER)')
         db.executemany('INSERT INTO track VALUES(?,?,?,?,?,?,?)', tracks)
         db.executemany('INSERT INTO photo VALUES(?,?,?,?,?,?,?,?)', photos)
-        db.executemany('INSERT INTO born VALUES(?,?)', (row for row in born if row[1] is not None))
+        db.executemany('INSERT INTO born VALUES(?,?)', born)
         db.executemany('INSERT INTO away VALUES(?)', ((name,) for name in away))
         db.executemany('INSERT INTO ask VALUES(?,?,?)', ((key, member, ident is None) for key, (member, ident, _) in asks.items()))
         db.executemany('INSERT INTO example VALUES(?,?)', ((key, face) for key, (_, ident, faces) in asks.items() if ident is not None for face in faces))

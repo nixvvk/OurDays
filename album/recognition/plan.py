@@ -122,14 +122,16 @@ def plan(data, readings, dimensions=None, *, links=None):
     # A wider gap can support a review suggestion at a lower similarity.
     # This never relaxes the original gate for eligibility below.
     wide = Rule(*rule['wideReview'], limits.review) if version == 2 and 'wideReview' in rule else None
-    personal, agreement, exams = {}, {}, {}
+    personal, agreement, exams, doubtful = {}, {}, {}, {}
     if version == 2 and rule.get('calibrate'):
         from .calibration import calibrate
-        from .library_exam import examine, near, sure
+        from .shared_exam import examine, sure_in_time, timely, unsettled
         born = {p['id']: (p['born'] if p.get('born') is not None else f"adult:{p['adultSince']}")
                 for p in data['people'] if p.get('born') is not None or p.get('adultSince') is not None}
         personal, agreement = calibrate(photos, faces, labels, known, limits)
-        exams = examine(photos, faces, labels, known, limits, born)
+        exams, doubtful = examine(photos, faces, labels, known, limits, born, {
+            (s['photo'], m) for s in data['saved'] for m in ([*photos[s['photo']]['names']] if s['nobody'] else s['is_not'])
+            if s['photo'] in photos})
 
     def decision(key):
         ranked = ranks.get(key, [])
@@ -149,6 +151,16 @@ def plan(data, readings, dimensions=None, *, links=None):
             counts[m] += 1
             seen.add(pair)
     references = set(selected)
+
+    def example(key):
+        photo = photos[key[0]]
+        return dict(vector=faces[key]['vector'], year=photo['year'], month=photo.get('month', 0), block=events[photo['event']])
+    compared = defaultdict(list)
+    for key in selected if exams else ():
+        compared[examples[key]].append(example(key))
+    seen = Counter(m for m, _ in {(m, photos[p]['event']) for (p, _), m in examples.items()})
+    occasions = {m: seen[m] for m in members}
+    alike = defaultdict(set)    # child -> the others because of whom the album still asks
     queries = [k for k, f in faces.items() if f['usable'] and k not in veto and k not in labels]
     ranks = {}
     if selected and queries and links is not None:
@@ -209,9 +221,13 @@ def plan(data, readings, dimensions=None, *, links=None):
                 rows[-1].update(index=key[1], usable=bool(face['usable']), saved=linked.get(key),
                                 reference=key in references,eligible=eligible)
                 # The exam tests the fixed limits, so its permission needs them too. Tuned ones can only add to them.
-                if eligible and exams and sure(ranking, limits, lambda member, used, taken=photo.get('month', 0): near(
-                        born.get(known[member-1]), taken, [photos[selected[n-1][0]].get('month', 0) for n in used])):
-                    rows[-1]['sure'] = eligible
+                if eligible and exams and sure_in_time(ranking, limits, lambda: timely(
+                        ranking, born.get(eligible), photo.get('month', 0), example(key), compared[eligible])):
+                    others = unsettled(eligible, photo.get('month', 0), born, occasions)
+                    if not others:
+                        rows[-1]['sure'] = eligible
+                    elif photo['event'].startswith('pending-'):
+                        alike[eligible].update(others)
         if not photo['named']:
             classification[p] = ('sure' if state == 2 else 'confirm' if state else
                                  'no_family' if keys else 'no_people')
@@ -240,12 +256,17 @@ def plan(data, readings, dimensions=None, *, links=None):
         if member in agreement:
             summary[member]['agreement'] = agreement[member]
         if member in exams:
-            summary[member]['exam'] = exams[member]
+            # Also when no photo waits: what the family reads is about the latest photo with this name.
+            latest = max((photos[p].get('month', 0) for (p, _), (m, _) in labels.items() if m == member), default=0)
+            others = alike[member].union(unsettled(member, latest, born, occasions) if member in occasions else ())
+            summary[member]['exam'] = dict(exams[member], unknown=sorted(others), unknownAge=sorted(o for o in others if o not in born))
     # No automatic publication until the household has chosen the audit rule.
     result = dict(interface=version, rule=rule['version'], faces=rows, cards=questions, unknown=recurring,
                 names=[], groups=classification, people=summary)
     if version == 2:
         result['placements'] = placements
+        # A name of the library that looks like a mistake: one question for the family, no change by itself.
+        result['doubts'] = [dict(photo=p, index=i, person=m, other=o) for (p, i), (m, o) in sorted(doubtful.items()) if m in members]
         if any('pet' in s for s in data['saved']):
             result['petLinks'] = pet_links(unknown, faces, linked, data['saved'], photos)
     return result

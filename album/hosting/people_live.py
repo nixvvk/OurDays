@@ -356,7 +356,7 @@ class Live:
                 choices[photo] = row[0]
                 if len(choices)>=12:
                     break
-            learned = {p:v for p,v in library_names.choose(db,index,pending,self.admin.store,birthdays,rules,
+            learned = {p:v for p,v in library_names.choose(db,index,pending,birthdays,rules,
                                                            12-len(choices)).items() if p not in choices}
             choices.update((p,stamp) for p,(stamp,_) in learned.items())
         if not choices:

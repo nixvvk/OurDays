@@ -2,6 +2,7 @@
 from contextlib import closing
 from datetime import datetime
 import json
+import sqlite3
 import unittest
 from unittest.mock import patch
 
@@ -119,6 +120,23 @@ class GrownUpApiTests(AdminBase):
         ]
         self.sql("INSERT OR REPLACE INTO settings VALUES('members',?,?)", json.dumps(members), '2026-01-01T00:00:00Z')
 
+    def test_says_because_of_whom_the_album_still_asks(self):
+        self.assertEqual(self.request(URL)[0], 401)
+        self.login()
+        self.set_family_with_pet()
+        unknown = lambda: {p['id']: (p['unknown'], p['unknownAge']) for p in self.request(URL)[1]['people']}
+        self.assertEqual(unknown(), dict.fromkeys(('anna', 'mark', 'leo'), ([], [])))      # no index yet
+        path = self.root/'index.sqlite3'
+        with closing(sqlite3.connect(path)) as index, index:
+            index.execute('CREATE TABLE summary(data)')
+            index.execute('INSERT INTO summary VALUES(?)', (json.dumps({
+                'leo': dict(exam=dict(unknown=['anna', 'gone'], unknownAge=['anna'])), 'anna': dict(exam=dict(checked=3)), 'mark': {}}),))
+        people = self.server.admin.people
+        with patch.object(people, 'path', path), patch.object(people, 'available', return_value=True):
+            self.assertEqual(grown_up._exams(self.server.admin)['leo']['unknown'], ['anna', 'gone'])
+            with patch.object(grown_up, '_face_crops', return_value={}):
+                self.assertEqual(unknown(), dict(leo=(['anna'], ['anna']), anna=([], []), mark=([], [])))      # not who has left
+
     def test_requires_admin_session(self):
         self.assertEqual(self.request(URL)[0], 401)
         self.assertEqual(self.request(URL, {'action': 'later'})[0], 401)
@@ -202,7 +220,7 @@ class GrownUpApiTests(AdminBase):
             audits = dict(db.execute("SELECT member,total||':'||state FROM person_audit WHERE rule='library-1'"))
         self.assertGreater(rev_after, rev_before)
         self.assertNotEqual(proof_after, proof_empty)
-        self.assertEqual(audits['anna'], '0:insufficient')
+        self.assertEqual(audits['anna'], '200:insufficient')
         self.assertEqual(audits['mark'], '200:paused')
         self.assertEqual(audits['leo'], '200:off')
 
@@ -214,11 +232,11 @@ class GrownUpApiTests(AdminBase):
         self.assertIsNone(anna_entry['born'])
         self.assertEqual(anna_entry.get('adultSince'), 2009)
 
-        # face_audit.visible_assignments accepts 2009 photo and rejects 1985 photo before since.
+        # A name from the blind check: visible_assignments accepts the 2009 photo and rejects the one of 1985 before `since`.
         with closing(self.server.admin.store.connect()) as db:
-            db.execute("UPDATE person_audit SET state='passed',enabled=1 WHERE member='anna' AND rule='library-1'")
-            db.execute("INSERT INTO person_system VALUES(99,'p-after','anna','library-1',1,0)")
-            db.execute("INSERT INTO person_system VALUES(100,'p-before','anna','library-1',1,0)")
+            db.execute("INSERT INTO person_audit VALUES('anna','blind',1,1000,238,'passed',1)")
+            db.execute("INSERT INTO person_system VALUES(99,'p-after','anna','blind',1,0)")
+            db.execute("INSERT INTO person_system VALUES(100,'p-before','anna','blind',1,0)")
             events = [{'id': 'e1', 'photos': [{'id': 'p-after', 'date': '2009-06-01'}, {'id': 'p-before', 'date': '1985-06-01'}]}]
             self.assertEqual(face_audit.visible_assignments(db, events, []), [('p-after', 'anna')])
 

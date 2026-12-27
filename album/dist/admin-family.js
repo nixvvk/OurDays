@@ -246,7 +246,7 @@ const AdminGrownUp=(()=>{
    ?`<p class="training-summary-lead">${'Who is grown-up?'}</p>`
    :`<h3>${'Who is grown-up?'}</h3>`;
   box.innerHTML=`<div class="gu-head"><div>${heading}<p class="muted gu-sub">${'Then the album can recognise them on old and new photos. Tick everyone who was already grown-up on all these photos; for anyone who was a child on some, enter their year of birth or leave it empty.'}</p></div><button type="button" class="ov-btn" data-gu-all>${'All are grown-up'}</button></div>
-   <ul class="gu-list">${people.map(p=>rowHtml(p,prefix)).join('')}</ul>
+   ${isOverview?'':people.map(p=>OwnAdds.unknown(p.id,p)).join('')}<ul class="gu-list">${people.map(p=>rowHtml(p,prefix)).join('')}</ul>
    <p class="gu-error" role="alert" hidden></p>
    <div class="gu-actions"><button type="button" class="primary" data-gu-save>${'Save'}</button>${laterBtn}</div>`;
   box.hidden=false;

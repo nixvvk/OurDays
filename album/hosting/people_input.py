@@ -94,6 +94,9 @@ def answers(db, photos, members, files, pets):
     return [s for s in positions.values() if s['photo'] not in withheld], blocked, conflicts
 
 
+# The exam and the rule for names that the album gives by itself. A new value lets an updated album compare all faces again.
+# It is no part of `rule`, because that would also end the checks that an administrator has begun.
+EXAM = 'shared-1'
 HELD = 'pending-private-'     # the event of a photo that a check holds back. Also a 'pending-' one, so `sure` counts for it
 
 
@@ -216,6 +219,6 @@ def snapshot(admin, rule=None, *, include_pending=False):
                                                                          for k in sorted(members)],
                 rule=rule or dict(version='review-2', score=.68, margin=.10, line=.40,
                                   wideReview=[.52, .20], calibrate=True), saved=saved, hints=[])
-    payload = (data, birthdays, blocked, calendar, [(p, s) for p, (_, s) in files.items()])
+    payload = (EXAM, data, birthdays, blocked, calendar, [(p, s) for p, (_, s) in files.items()])
     key = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
     return Snapshot(key, data, files, len(missing), len(conflicts), birthdays, blocked, calendar, adults)
