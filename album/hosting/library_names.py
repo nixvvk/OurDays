@@ -53,6 +53,11 @@ def stop(db, member, state):
     db.execute("""INSERT INTO person_audit VALUES(?,?,?,0,0,?,0) ON CONFLICT(member,rule)
                   DO UPDATE SET state=CASE WHEN state='off' THEN state ELSE excluded.state END,enabled=0""",
                (member, RULE, time.time(), state))
+    try:
+        from . import video_own
+    except ImportError:
+        import video_own
+    video_own.cancel_pending(db, member=member)
 
 
 def can_start(db, member):

@@ -334,6 +334,23 @@ class PlaceTests(Placing):
 
     # --- a whole import
 
+    def test_hide_restores_a_second_look_left_ready_by_an_earlier_build(self):
+        video = self.ready(where=HOME, status='similar', **PRIVATE)
+        self.ready('v-2', where=HOME)
+        self.finish('v-1', 'v-2')
+        with patch.object(video_places, 'place_next', return_value=False):
+            details = self.state(video)[1]
+            details['secondLook'] = dict(status='similar', privacy='hold', found=details.pop('found'))
+            details['privacy'] = 'clear'
+            self.change("UPDATE video_files SET status='ready',details=? WHERE id=?", json.dumps(details), video)
+            path = '/api/admin/imports/'
+            preview = self.admin(path+'preview', dict(batch=self.batch))[1]
+            code, result = self.admin(path+'hide', dict(batch=self.batch, ticket=preview['ticket']))
+            self.assertEqual(code, 200, result)
+            status, details = self.state(video)
+            self.assertEqual((status, details['privacy'], details['found']), ('similar', 'hold', PRIVATE['found']))
+            self.assertNotIn('secondLook', details)
+
     def test_a_whole_import_of_videos_is_hidden_and_comes_back(self):
         video = self.ready(where=HOME)
         self.finish()

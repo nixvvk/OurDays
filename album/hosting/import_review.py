@@ -3,6 +3,24 @@ import json
 import re
 
 
+def hide(db, batch, changed, token):
+    try:
+        from . import video_own
+    except ImportError:
+        import video_own
+    db.executemany('INSERT INTO import_hidden VALUES(?,?,?)', ((batch, p, token) for p in changed))
+    video_own.cancel_pending(db, batch=batch)
+    # A previous build could leave a completed second look waiting for placement.
+    rows = db.execute("""SELECT id,details FROM video_files WHERE batch=? AND status='ready'
+                         AND json_type(details,'$.secondLook')='object'""", (batch,)).fetchall()
+    for video, raw in rows:
+        details = json.loads(raw)
+        prior = details.pop('secondLook')
+        details.pop('look', None)
+        details.update(found=prior['found'], privacy=prior['privacy'])
+        db.execute('UPDATE video_files SET status=?,details=? WHERE id=?', (prior['status'], json.dumps(details), video))
+
+
 def waiting_count(db, batch):
     """Include automatic videos between the decision and placement."""
     photos = db.execute("SELECT count(*) FROM upload_files WHERE batch=? AND status IN ('similar','document')", (batch,)).fetchone()[0]
