@@ -5,9 +5,9 @@ from math import floor
 import sqlite3
 
 try:
-    from . import document_rounds, privacy_limits, private_answers, screening, training_journal as journal
+    from . import document_rounds, filter_audit, privacy_limits, private_answers, screening, training_journal as journal
 except ImportError:
-    import document_rounds, privacy_limits, private_answers, screening, training_journal as journal
+    import document_rounds, filter_audit, privacy_limits, private_answers, screening, training_journal as journal
 
 
 LABELS = privacy_limits.LABELS
@@ -64,6 +64,11 @@ class Privacy(document_rounds.Documents):
 
     def request(self, db):
         return super().request(db) if self.uploads.screening else ()
+
+    def snapshot(self, db, extra=()):
+        view = super().snapshot(db, extra)
+        view.verified_scores = filter_audit.evidence(view, db)
+        return view
 
     def __call__(self, part):
         if not self.uploads.screening and part.kind != 'run':

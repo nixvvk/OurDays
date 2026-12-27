@@ -82,7 +82,23 @@ Sort imports learns after every fifth Safe answer, and at once after a Hide or a
 - The photos that wait in Sort imports are judged again from their saved scores. A photo may lose the mark "May be intimate", or get it. **It still waits.** The page says how many lost the mark, and **Look at them** shows them. They are ordinary waiting photos now: **Resume cleared imports** adds all that have a name and a date with one click, and the others can be selected and added together.
 - The album never adds such a photo by itself, also not when it recognizes the people in it.
 - Photos in the album stay where they are.
-- **Automatic hiding is switched off** and asks for a new verification, because the last one judged the old limits.
+- **Automatic hiding goes on only while its verification still proves the same.** Otherwise it is switched off and asks for a new verification.
+
+**When a verification stays valid**
+
+A verification is about one fixed list of photos that the check had found. 60 of them, drawn by chance, were shown to an administrator, and all were right. Automatic hiding never touches a photo outside this list.
+
+| Change | What happens to the list |
+|---|---|
+| All limits are the same or stricter | It stays. Stricter limits still find every photo on it. Photos that only the stricter limits find are not on the list and are not hidden. |
+| A limit became looser, and all 60 checked photos are still found | It shrinks to the photos that are still found. The 60 are a fair sample of the shorter list, because the answers of a verification teach the check nothing. |
+| A limit became looser, and one of the 60 is no longer found or has no saved score | The verification ends. |
+| Somebody called a photo on the list safe, was not sure about it, or brought it back | The verification ends with the next change of the limits. Bringing back a photo that the filter had hidden ends it at once. |
+| An earlier rule is restored, the reader changed, or these limits have another verification | The verification ends. |
+
+The card of **Training → Private content** says in one sentence why automatic hiding is still on, or why it went off.
+
+The list never grows. A verification that was passed but not switched on stays that way. The rule is `keep()` in `album/hosting/filter_audit.py`. It applies to private content only: a changed rule for documents always needs a new verification.
 
 **Taking an answer back**
 

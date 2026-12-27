@@ -1745,13 +1745,15 @@ This album has no administrator yet. Enter the setup code shown where the album 
 Welcome to your album	Вітаємо у вашому альбомі
 Three short questions. You can skip each one and change everything later.	Три короткі запитання. Кожне можна пропустити, а все змінити пізніше.
 What is the album called?	Як називається альбом?
+Leave a translation blank to use the main language.	Залиште поле перекладу порожнім, щоб використати текст основною мовою.
+8 digits (spaces optional)	8 цифр (пробіли не обов’язкові)
 Save and continue	Зберегти й продовжити
 Save and finish	Зберегти й завершити
 Skip	Пропустити
 Who is in your family?	Хто у вашій родині?
-People and pets help the album name and find photos. Later: Family.	Люди й улюбленці допомагають альбому підписувати й знаходити фото. Пізніше: «Родина».
+People and pets help the album name and find photos. You can add or edit them later under Family.	Люди й улюбленці допомагають альбому підписувати й знаходити фото. Додати або змінити їх можна пізніше в розділі «Родина».
 Where is home?	Де ваш дім?
-Photos taken away from home become trips. Only administrators see the town. Later: Events & trips.	Фото, зроблені далеко від дому, стають поїздками. Місто бачать лише адміністратори. Пізніше: «Події та поїздки».
+Photos taken away from home become trips. Only administrators see the town. You can change this later under Events & trips.	Фото, зроблені далеко від дому, стають поїздками. Місто бачать лише адміністратори. Змінити це можна пізніше в розділі «Події та поїздки».
 The town you live in	Місто, де ви живете
 Step 	Крок 
 Pet	Улюбленець
@@ -1938,7 +1940,7 @@ Cancelled a code for an import app	Скасовано код для застос
 Connected a computer that sends photos	Підключено комп’ютер, з якого надсилають фото
 Disconnected a computer that sends photos	Відключено комп’ютер, з якого надсилали фото
 Let a computer send again	Комп’ютеру знову дозволено надсилати фото
-Type it into the import app on that computer. It works once. Write it down now: the album shows it only this once.	Введіть його в застосунку для імпорту на тому комп’ютері. Код діє один раз. Запишіть його зараз: альбом показує код лише раз.
+Type it into the Our Days Mac or Windows app on that computer (under Rules or People). It works once. Write it down now: the album shows it only this once.	Введіть його в застосунку Our Days для Mac або Windows на тому комп’ютері (у розділі «Правила» або «Люди»). Код діє один раз. Запишіть його зараз: альбом показує код лише раз.
 If a firewall blocks the connection, allow port {port} from your home network.	Якщо брандмауер блокує з’єднання, дозвольте порт {port} із домашньої мережі.
 Photos the album added because of this name	Фото, які альбом додав через це ім’я
 No name left	Імен не залишилося
@@ -2037,3 +2039,9 @@ The album cannot see very small or turned faces, so watch each video before you 
 Why the other videos wait	Чому чекають інші відео
 The album adds the videos it is sure about in a moment.	За мить альбом додасть відео, в яких він певен.
 These videos wait for you.	Ці відео чекають на вас.
+Auto-hide stays on: the filter has learned since its verification and still finds all checked photos.	Автоприховування працює далі: після перевірки фільтр навчився нового й досі знаходить усі перевірені фото.
+Auto-hide was switched off: the limits changed, and the verification no longer covers them.	Автоприховування вимкнено: межі змінилися, і попередня перевірка на них уже не поширюється.
+Auto-hide was switched off: an administrator brought one of its photos back, called it safe or was not sure.	Автоприховування вимкнено: адміністратор повернув одне з його фото, назвав його безпечним або не був певен.
+Auto-hide was switched off: an earlier rule was restored, and it needs a verification of its own.	Автоприховування вимкнено: відновлено попереднє правило, і воно потребує власної перевірки.
+Auto-hide is paused: the private content reader is not available or has changed.	Автоприховування призупинено: зчитувач приватного вмісту недоступний або змінився.
+Auto-hide is off since the album was restored from a backup.	Автоприховування вимкнено після відновлення альбому з резервної копії.

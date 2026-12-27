@@ -169,6 +169,9 @@ def dashboard(db, admin=None, *, begin=False):
         if m in filter_audit.FILTERS:
             audit = filter_audit.status(db, m, admin)
             audit['minimum'] = filter_audit.MINIMUM
+            reason = filter_audit.why(db, m, admin, audit)
+            if reason:
+                audit['why'] = reason
             if not audit['planned']:
                 audit['candidates'] = counts.get((m, rev, version), 0)
         rounds = db.execute("""SELECT count(*) FROM training_round WHERE module=? AND closed IS NOT NULL
