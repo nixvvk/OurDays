@@ -1795,7 +1795,9 @@ class Admin:
   self.import_review_lock=getattr(getattr(self.store,'uploads',None),'processing_commit',threading.RLock())
   self.scene_lock=threading.Lock();self.scene_progress={'busy':False}
   self.wider_cache = {};self.space=space.Space(store)
-  self.held_checks={};self.held_check_lock=threading.RLock();self.recheck_key=secrets.token_bytes(32)
+  try:from .held_preview import Previews
+  except ImportError:from held_preview import Previews
+  self.previews=Previews();self.recheck_key=secrets.token_bytes(32)
   self.held_cache=None;self.favourite_cache=None;self.downloads=downloads.Downloads(self,print_copy)
   try:from . import people_live
   except ImportError:import people_live
@@ -3201,31 +3203,12 @@ class Admin:
    # Uploads set aside were never in the album, so the others stay sorted as they are.
    self.held_cache=None;return result
   self.held_cache=None;return result
- def held_viewed(self,session,photo):
-  # Only an authenticated request for a held image establishes a preview.
-  # Keep neither the session cookie nor a durable list of private decisions.
-  with self.held_check_lock:
-   key=(hashlib.sha256(session.encode()).digest(),photo)
-   now=time.monotonic()
-   if len(self.held_checks)>=2048:
-    self.held_checks={k:v for k,v in self.held_checks.items() if v[0]>now}
-    if len(self.held_checks)>=2048:self.held_checks.pop(next(iter(self.held_checks)))
-   if self.held_checks.get(key,(0,))[0]<=now:self.held_checks[key]=(now+3600,None)
  def held_confirm(self,session,payload):
-  photo=payload.get('photo')
-  if not isinstance(photo,str) or payload.get('privacyChecked') is not True:raise ValueError('Invalid request')
-  with self.held_check_lock:
-   key=(hashlib.sha256(session.encode()).digest(),photo)
-   expires,proof=self.held_checks.get(key,(0,None))
-   if expires<=time.monotonic():raise ValueError('Open this photo again and confirm it is safe to share')
-   proof=proof or secrets.token_hex(24)
-   self.held_checks[key]=(expires,proof)
-   return {'confirmation':proof}
+  return self.previews.confirm(session,payload)
  def held_forget(self,photos):
-  with self.held_check_lock:
-   self.held_checks={k:v for k,v in self.held_checks.items() if k[1] not in photos}
+  self.previews.forget(photos)
  def held_add_many(self,payload,session=''):
-  with self.held_check_lock:
+  with self.previews.lock:
    return self._held_add_many(payload,hashlib.sha256(session.encode()).digest())
  @staticmethod
  def held_day(day,old):
@@ -3258,7 +3241,7 @@ class Admin:
    elif payload.get('oldPhotos') is True and (item.get('private') or item['status']!='similar' or item['date']):
     raise FileExistsError('Refresh the undated photos before adding them.')
    if item.get('private'):
-    expires,proof=self.held_checks.get((session_key,photo),(0,None))
+    expires,proof=self.previews.viewed.get((session_key,photo),(0,None))
     if not proof or expires<=time.monotonic() or entry.get('confirmation')!=proof:
      raise ValueError('Open this photo again and confirm it is safe to share')
     reviewed.add(photo)
@@ -4327,7 +4310,7 @@ class Handler(BaseHTTPRequestHandler):
   return data
  def _write_body(self,body):
   if self.command=='HEAD' or not body:return
-  try:self.wfile.write(body)
+  try:return self.wfile.write(body)==len(body)
   except (BrokenPipeError,ConnectionResetError):self.close_connection=True
  def send_response_only(self,code,message=None):
   self._sent_headers=set()
@@ -4378,7 +4361,7 @@ class Handler(BaseHTTPRequestHandler):
   if body is not None:self.send_header('Content-Length',str(len(body)))
   else:self.send_header('Connection','close');self.close_connection=True
   self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.end_headers()
-  if body is not None:self._write_body(body)
+  if body is not None:return self._write_body(body)
  def stream_file(self,path,content_type,cache,*,use_etag=False,headers=()):
   if use_etag:
    st=path.stat()
@@ -4414,13 +4397,14 @@ class Handler(BaseHTTPRequestHandler):
     while remaining>0:
      chunk=f.read(min(65536,remaining))
      if not chunk:break
+     if self.wfile.write(chunk)!=len(chunk):break
      remaining-=len(chunk)
-     self.wfile.write(chunk)
     if remaining>0:self.close_connection=True
+    else:return st.st_size>0
    except (BrokenPipeError,ConnectionResetError):
     self.close_connection=True
  def send_jpeg(self,path,cache,*,use_etag=False,headers=()):
-  self.stream_file(path,'image/jpeg',cache,use_etag=use_etag,headers=headers)
+  return self.stream_file(path,'image/jpeg',cache,use_etag=use_etag,headers=headers)
  def secure_request(self):
   # home_handler verifies the peer and forwarded client before any route can reach this.
   if isinstance(self.connection,ssl.SSLSocket) or bool(getattr(self.server,'proxy_url',None)):
@@ -4708,9 +4692,7 @@ class Handler(BaseHTTPRequestHandler):
     return self.reply(200,self.server.uploads.discard(discard[1],admin=True),robots)
    held_media=re.fullmatch('/api/admin/held-media/([a-f0-9]{32})/(full|preview|thumb|print)',path)
    if method=='GET' and held_media and getattr(self.server,'uploads',None):
-    self.send_upload(*held_media.groups(),admin=True,held=True)
-    admin.held_viewed(token,held_media[1])
-    return
+    return admin.previews.send(token,held_media[1],lambda:self.send_upload(*held_media.groups(),admin=True,held=True))
    upload=re.fullmatch('/api/admin/upload-media/([a-f0-9]{32})/(full|preview|thumb|print)',path)
    if method=='GET' and upload and getattr(self.server,'uploads',None):
     return self.send_upload(*upload.groups(),admin=True)

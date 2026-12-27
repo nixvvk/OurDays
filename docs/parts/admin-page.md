@@ -189,7 +189,7 @@ Two more lists hold videos that are in the album already and that the family can
 
 The files of a video that was set aside are deleted after 30 days, because one can have 4 GB.
 
-Open **Private review** to see private thumbnails and compare saved exposure results. Every tab, **All waiting** included, shows private thumbnails directly. Viewing photos never approves them. Choose **Resume cleared imports** to return eligible pictures across all pages in one confirmation. See [Privacy check](privacy-check.md#recheck-earlier-imports).
+Open **Private review** to see private thumbnails and compare saved exposure results. Every tab, **All waiting** included, shows private thumbnails directly. Viewing photos never approves them. If a confirmation arrives while the same session is still receiving that photo, the server waits up to one second for a successful send. If the preview fails or takes longer, open the photo again and confirm it. Choose **Resume cleared imports** to return eligible pictures across all pages in one confirmation. See [Privacy check](privacy-check.md#recheck-earlier-imports).
 
 Uploads held back when they were checked and not yet decided. Photos here are private: the album does not show them. See [Review inbox](../flows/review-inbox.md) for the work flow.
 
