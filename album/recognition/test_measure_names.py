@@ -64,13 +64,13 @@ class MeasureNamesTests(unittest.TestCase):
   ident=f'upload-{1000+len(self.photos):032x}'
   self.photos.append(dict(id=ident,day=day,event=event,names=names,faces=faces if faces is not None else [near(p,self.draw) for p in (person,*others)]))
   return ident
- def measure(self,quick=True,**k):
+ def measure(self,quick=True,right_time=False,**k):
   make(self.folder,self.photos,**k)
   with contextlib.closing(sqlite3.connect(self.folder/'album.sqlite3')) as db,db:
    for sql,values in self.sql:db.execute(sql,values)
   out=io.StringIO()
-  with contextlib.redirect_stdout(out):steps=tool.measure(self.folder,self.folder/'web',quick)
-  self.text=out.getvalue();return next(iter(steps.values()))
+  with contextlib.redirect_stdout(out):steps=tool.measure(self.folder,self.folder/'web',quick,right_time)
+  self.text=out.getvalue();self.timed=steps.get('right time');return next(iter(steps.values()))
 
  def test_only_counts_are_printed_and_the_copy_stays_as_it_was(self):
   c=self.measure(quick=False)
@@ -177,6 +177,41 @@ class MeasureNamesTests(unittest.TestCase):
   self.assertEqual({k for k in self.held(self.measure())},{tool.DATE,tool.YEAR})
   self.setUp();self.photos[0].update(dateFrom='estimated',faces=[face]);self.photos[40]['faces']=[face]
   self.assertEqual(self.held(self.measure(born=ADULTS)),{tool.DATE:1})
+ def test_the_right_time_beside_the_rule_of_today(self):
+  face=near(0,self.draw);self.photos[0].update(dateFrom='estimated',faces=[face]);self.photos[40]['faces']=[face]
+  c=self.measure(right_time=True)
+  self.assertEqual((self.held(c),self.held(self.timed)),({tool.DATE:1,tool.YEAR:1},{tool.DATE:1}))
+  self.assertEqual((dict(c.sure[tool.BORN]),dict(self.timed.sure[tool.BORN])),({'faces':160,'right':158,'wrong':0,'children':0},{'faces':160,'right':159,'wrong':0,'children':0}))
+  self.assertEqual((c.inside[tool.EVERYBODY,tool.ALL]['photos'],self.timed.inside[tool.EVERYBODY,tool.ALL]['photos']),(158,159))
+  best=tool.shared_exam.VARIANTS[2].name
+  self.assertEqual((c.exams.shared[best]['checked'],self.timed.exams.shared[best]['checked']),(157,159))
+  self.assertEqual(c.one,self.timed.one)     # which names come into question stays as it is
+  self.assertRegex(self.text,r'everybody +today +160 +158 .*\n +everybody +right time +160 +159 ')
+  self.assertIn('Person 4 with exam C: passed. With the right time: passed',self.text)
+  for private in ('Anna','anna','Ben','Leo','Mia','upload',str(self.folder)):self.assertNotIn(private,self.text)
+ def test_it_is_off_by_default(self):
+  self.measure();self.assertIsNone(self.timed);self.assertNotIn('right time, beside',self.text)
+ def test_children_are_counted_apart(self):
+  self.photos[2]['faces']=[near(3,self.draw)]     # the library says Leo, the face is Mia's
+  self.photos[6]['faces']=[near(0,self.draw)]     # and Anna's
+  c=self.measure(right_time=True,born=dict(ADULTS,leo='2010-01-01',mia='2012-01-01'))
+  for x in (c,self.timed):
+   self.assertEqual((x.sure[tool.ALL]['faces'],x.sure[tool.ALL]['wrong'],x.sure[tool.CHILD]['faces'],x.sure[tool.CHILD]['wrong'],x.sure[tool.CHILD]['children']),(160,2,80,2,1))
+   self.assertEqual((x.inside[tool.EVERYBODY,tool.CHILD]['photos'],x.inside[tool.EVERYBODY,tool.CHILD]['wrongOne'],x.sure[tool.BORN]['faces']),(80,2,0))
+ def test_too_few_examples_from_the_right_time(self):
+  self.add(0,['Anna'],day='2021-01-10',event='y')
+  self.measure(right_time=True);self.assertEqual(self.held(self.timed),{tool.FEW:1})
+ def test_the_library_has_more_examples_than_the_album_compares_with(self):
+  # 64 photos of Anna from one time are taken first. Her eight of 2021 are not among them.
+  self.photos=library(100)
+  for n in range(1,9):self.add(0,['Anna'],day=f'2021-0{n}-10',event=f'late{n}')
+  self.measure(right_time=True);self.assertEqual(self.held(self.timed),{tool.KEPT:8})
+ def test_not_sure_enough_with_the_right_time(self):
+  weak=lambda n:(.66*UNIT[0]+(1-.66**2)**.5*UNIT[80+n]).astype(np.float32)
+  for n in range(3):self.add(None,['Anna'],faces=[weak(n)],day=f'2021-0{1+n}-10',event=f'late{n}')
+  self.add(0,['Anna'],faces=[UNIT[0]],day='2021-04-10',event='z')
+  self.measure(right_time=True);self.assertEqual(self.held(self.timed)[tool.LOW],1)
+
  def test_an_open_question_about_a_photo(self):
   p=self.photos[0]['id'];self.sql.append(("INSERT INTO review_items(kind,photo,score,source,state,created_at) VALUES('sensitive',?,.5,'','open','')",(p,)))
   c=self.measure();self.assertEqual((self.held(c),c.added[tool.EVERYBODY]['photos']),({tool.DECIDED:1},159))
