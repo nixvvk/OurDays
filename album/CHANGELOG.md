@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-27 — The album asks when it finds one person twice on a photo
+
+- **Why.** A child whom nobody ever named can look like a brother or sister in Family. The album could then give that child the wrong name, and its own test cannot notice it.
+- **Now** the album looks for photos on which two faces both surely are the same person. When that happens at two or more events, it goes on asking about this person, in photos and in videos. Recognition says why, and what helps.
+- **One event is not enough,** because a mirror, a collage or a picture on the wall can also show somebody twice. An answer about one of the two faces ends the doubt for that photo.
+- **After the update** the album compares all faces once more.
+- **Its limit.** It finds nothing when the two children are hardly ever on one photo.
+
 ## 2026-12-27 — The way back to Preview 5 is safe
 
 - **Why.** A backup made by Preview 6 could not be restored with Preview 5: its list of decisions had one table more than Preview 5 compares.
