@@ -263,11 +263,14 @@ class Live:
 
     def __init__(self, admin, reader):
         self.admin, self.people, self.reader = admin, admin.people, reader
-        self.seen = self.batch = self.input = self.checked_imports = None
+        self.seen = self.batch = self.input = self.checked_imports = self.verified_version = None
+        self.restart_retry = None
         if reader:
             reader.sweep()
             with admin.import_review_lock, closing(admin.store.connect()) as db, db:
                 generations.observe(db)
+                self.restart_retry = db.execute("""SELECT max(id) FROM processing_job WHERE module='faces'
+                    AND state='failed' AND kind='rescore-all' AND retry LIKE 'replan:%'""").fetchone()[0]
         generations.activate(self.people, legacy=reader is None)
         reconcile_erased_faces(self.people)
 
@@ -365,7 +368,8 @@ class Live:
         with self.admin.import_review_lock, self.people.lock, uploads.lock, closing(uploads.connect()) as con, con:
             con.execute('BEGIN IMMEDIATE')
             current = con.execute('SELECT revision,ready,active FROM people_generation').fetchone()
-            if (tuple(current)!=(revision,revision,active) or getattr(self.admin.store,'recognition_block',None)
+            if (tuple(current)!=(revision,revision,active) or generations.comparing(con)
+                    or generations.failed(con,self.verified_version) or getattr(self.admin.store,'recognition_block',None)
                     or con.execute('SELECT max(id) FROM admin_log').fetchone()[0]!=mark[2]):
                 return False
             events = {e['id']:e for e in uploads.events()}
@@ -395,14 +399,18 @@ class Live:
             return
         sql = 'SELECT revision,active,previous FROM people_generation'
         revision, active, previous = observed = db.execute(sql).fetchone()
-        if (active and db.execute('SELECT ready FROM people_generation').fetchone()[0] == revision
-                and self.place_imports(db,revision,active)):
+        # A previous release may have left ready=revision with different comparison rules.
+        # Only a successful input check in this process authorizes either placement path.
+        if generations.comparing(db):
+            self.seen = self.checked_imports = None
             return
-        if self.seen == (revision,active) and (not active or self.people.path.is_file()):
+        if (active and self.seen == (revision,active) and self.people.path.is_file()
+                and not self.people.path.is_symlink()
+                and not generations.failed(db,self.verified_version)
+                and db.execute('SELECT ready FROM people_generation').fetchone()[0] == revision):
+            self.place_imports(db,revision,active)
             return
-        busy = "SELECT 1 FROM processing_job WHERE module='faces' AND state IN ('working','queued') LIMIT 1"
-        if db.execute(busy).fetchone():
-            return
+        self.seen = self.checked_imports = None
         with self.admin.import_review_lock, self.people.lock:
             if observed != db.execute(sql).fetchone():
                 return
@@ -417,7 +425,7 @@ class Live:
         missing = self.reader.dirty(source)
         current = False
         if not missing and isinstance(active,str) and re.fullmatch('[a-f0-9]{32}',active):
-            if self.people.path == generations.filename(self.admin.store.db,active):
+            if self.people.path == generations.filename(self.admin.store.db,active) and not self.people.path.is_symlink():
                 try:
                     uri = self.people.path.absolute().as_uri()+'?mode=ro'
                     with closing(sqlite3.connect(uri, uri=True)) as index:
@@ -425,20 +433,29 @@ class Live:
                 except (sqlite3.Error,OSError):
                     pass
         with self.admin.import_review_lock, self.people.lock, db:
-            if observed != db.execute(sql).fetchone() or db.execute(busy).fetchone():
+            if observed != db.execute(sql).fetchone() or generations.comparing(db):
                 return
             self.reader.prune(source)
             db.execute('BEGIN IMMEDIATE')
-            if observed != db.execute(sql).fetchone() or db.execute(busy).fetchone():
+            if observed != db.execute(sql).fetchone() or generations.comparing(db):
+                return
+            failed = generations.failed(db,source.version)
+            if failed:
+                # A restart permits one more attempt of the same background comparison.
+                # A failure during this process must not start an endless loop.
+                if failed == self.restart_retry:
+                    db.execute("UPDATE processing_job SET state='queued',attempts=2 WHERE id=?", (failed,))
+                    self.restart_retry = None
                 return
             if current:
                 db.execute('UPDATE people_generation SET ready=revision WHERE ready!=revision')
-            elif source.files and not db.execute(
-                    "SELECT 1 FROM processing_job WHERE module='faces' AND state='failed' AND version=?",
-                    (source.version,)).fetchone():
+            elif source.files:
                 processing.enqueue(db,'rescore-all','faces','replan:'+secrets.token_hex(16),
                                    source.version,missing or list(source.files)[:1])
-        self.seen = revision,active
+        if current:
+            self.verified_version = source.version
+            self.seen = revision,active
+            self.place_imports(db,revision,active)
 
     def __call__(self, part):
         if not self.reader or getattr(self.admin.store,'recognition_block',None):

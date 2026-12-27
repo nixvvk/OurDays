@@ -6,6 +6,7 @@ import sqlite3
 import subprocess
 import sys
 import unittest
+from types import SimpleNamespace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -20,6 +21,15 @@ class Sure(Comparing):
         super().setUp()
         self.allow(self.member)
         self.read_news()
+        self.change('UPDATE people_generation SET active=?', 'b'*32)
+        self.live = SimpleNamespace(seen=None, verified_version='v', admin=self.server.admin, reader=self.reader,
+                                    people=SimpleNamespace(path=self.root / 'checked'))
+        self.live.people.path.touch()
+        self.store.processing_handlers['faces'] = self.live
+
+    def verified(self):
+        self.change('UPDATE people_generation SET ready=revision')
+        self.live.seen = tuple(self.change_and_read('SELECT revision,active FROM people_generation'))
 
     def allow(self, *members, **state):
         for member in members:
@@ -54,6 +64,7 @@ class Sure(Comparing):
         """One matching. `sure` and `doubt` are what the worker says."""
         self.sure, self.doubt = sure or {}, list(doubt)
         self.assertTrue(self.step())
+        self.verified()
 
     def words(self):
         with closing(self.store.connect()) as db:
@@ -349,6 +360,65 @@ class Adding(Sure):
         self.assertEqual((self.state(video)[0], bool(self.where(video))), ('ready', False))
         return video
 
+    def test_changed_rule_and_unverified_photo_input_block_video(self):
+        video = self.waits()
+        self.compare({self.ids(video)[0]: self.member})
+        with patch.object(video_own.matching, 'RULE', 'next'):
+            self.assertEqual(self.word(video), 'comparing')
+            self.assertFalse(self.look())
+            self.compare({self.ids(video)[0]: self.member})
+            self.live.seen = None
+            self.assertFalse(self.look())
+            self.verified()
+            self.assertTrue(self.look())
+        # The rule changed again after the first decision.
+        video_places.place_next(self.store)
+        self.assertEqual((self.state(video)[0], self.where(video)), ('similar', []))
+
+    def test_face_jobs_block_new_videos_but_leave_given_names(self):
+        earlier = self.added()
+        names = self.people(earlier)
+        video = self.waits('v-2')
+        self.compare({self.ids(video)[0]: self.member})
+        self.change("INSERT INTO processing_job(kind,module,retry,version,digest,total) VALUES('rescore-all','faces','wait','v','x',1)")
+        for state in ('queued', 'working', 'failed'):
+            self.change("UPDATE processing_job SET state=? WHERE retry='wait'", state)
+            self.assertFalse(self.look())
+            self.assertEqual(self.people(earlier), names)
+            self.assertFalse(self.where(video))
+
+    def test_changed_photo_input_blocks_the_last_step(self):
+        video = self.on_its_way()
+        self.change('UPDATE people_generation SET revision=revision+1')
+        video_places.place_next(self.store)
+        self.assertEqual((self.state(video)[0], self.where(video)), ('similar', []))
+
+    def test_matching_failure_shown_until_success(self):
+        video = self.waits()
+        self.broken = RuntimeError('unavailable')
+        for attempt in range(3):
+            with self.assertRaises(RuntimeError):
+                self.step()
+            self.assertEqual(self.waiting()['own']['comparisonFailed'], attempt == 2)
+            self.assertFalse(self.look())
+        self.broken = None
+        self.compare({self.ids(video)[0]: self.member})
+        self.assertFalse(self.waiting()['own']['comparisonFailed'])
+        self.assertTrue(self.look())
+
+    def test_hidden_import_stops_a_video_on_its_way(self):
+        video = self.on_its_way()
+        batch, = self.change_and_read('SELECT batch FROM video_files WHERE id=?', video)
+        self.change('INSERT INTO import_hidden VALUES(?,?,?)', batch, 'upload-other', 'receipt')
+        video_places.place_next(self.store)
+        self.assertEqual((self.state(video)[0], self.where(video)), ('similar', []))
+        self.assertEqual(self.word(video), 'hidden')
+        self.change('DELETE FROM import_hidden WHERE batch=?', batch)
+        self.verified()
+        self.look()
+        video_places.place_next(self.store)
+        self.assertTrue(self.where(video))
+
     def test_a_permission_taken_away_on_the_way_holds_the_video(self):
         video = self.on_its_way()
         self.allow(self.member, state='off', enabled=0)
@@ -389,7 +459,15 @@ class Adding(Sure):
         self.read_news()
         with patch.object(video_own, 'ONCE', 2):
             self.assertTrue(self.look())
+        self.settled(videos[0], 'published')
+        # The first event changes the photo input. Run the next photo poll before continuing.
+        self.until(lambda: self.state(videos[1])[0] != 'ready')
+        self.verified()
+        if self.state(videos[1])[0] == 'similar':
+            with patch.object(video_own, 'ONCE', 1):
+                self.assertTrue(self.look())
         self.settled(videos[1], 'published')
+        self.verified()
         self.assertEqual(self.state(videos[2])[0], 'similar')
         self.change("INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES('','x','','','','')")
         self.assertTrue(self.look())
@@ -589,6 +667,8 @@ class DryRun(Sure):
 
     def test_it_counts_and_writes_the_ids_and_changes_nothing(self):
         sure, asked, other = self.waits('v-1'), self.waits('v-2', sent={}), self.waits('v-3', faces=())
+        # Without its reader the album's own background thread does not place the sure video in between.
+        self.live.reader = None
         self.compare({self.ids(video)[0]: self.member for video in (sure, asked)})
         with closing(self.store.connect()) as db:
             before = list(db.iterdump())

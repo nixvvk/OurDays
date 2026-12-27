@@ -3,6 +3,8 @@ Invented pictures and invented scores only."""
 import io
 import json
 import time
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 import unittest
 from contextlib import closing
 from unittest.mock import patch
@@ -123,6 +125,82 @@ class PrivateBase(AdminBase):
 
 @unittest.skipUnless(HAVE_IMAGES, 'needs Pillow and pillow-heif (.venv-upload)')
 class PrivateAnswers(PrivateBase):
+    def test_confirmation_during_the_last_moment_of_sending(self):
+        from hosting.shared_edits import Handler
+        self.login()
+        photo, = self.waiting(1, breast=.42)
+        sent, release, confirming = Event(), Event(), Event()
+        write = Handler.send_upload
+        lock = self.server.admin.previews.lock
+        wait = lock.wait
+
+        def delayed(handler, *args, **kwargs):
+            result = write(handler, *args, **kwargs)
+            sent.set()
+            release.wait(5)
+            return result
+
+        def waiting(timeout):
+            confirming.set()
+            return wait(timeout)
+
+        with patch.object(Handler, 'send_upload', delayed), patch.object(lock, 'wait', waiting), ThreadPoolExecutor(1) as pool:
+            try:
+                self.assertEqual(self.request(f'/api/admin/held-media/{photo}/thumb', raw=True)[0], 200)
+                self.assertTrue(sent.wait(2))
+                future = pool.submit(self.request, '/api/admin/held/confirm', dict(photo=photo, privacyChecked=True))
+                self.assertTrue(confirming.wait(2))
+                self.assertFalse(future.done())
+            finally:
+                release.set()
+            status, reply = future.result(timeout=3)
+            self.assertEqual(status, 200, reply)
+            self.assertIn('confirmation', reply)
+
+    def test_a_stalled_send_waits_only_for_the_same_session_and_photo(self):
+        checks = self.server.admin.previews
+        release, started = Event(), Event()
+
+        def hang():
+            started.set()
+            return release.wait(5)
+
+        def refused(session, photo):
+            with self.assertRaisesRegex(ValueError, 'Open this photo again'):
+                checks.confirm(session, dict(photo=photo, privacyChecked=True))
+
+        with ThreadPoolExecutor(1) as pool:
+            future = pool.submit(checks.send, 'one', 'photo', hang)
+            try:
+                self.assertTrue(started.wait(2))
+                with patch.object(checks.lock, 'wait', side_effect=AssertionError('unrelated request waited')):
+                    refused('two', 'photo')
+                    refused('one', 'other')
+                with patch.object(checks.lock, 'wait', wraps=checks.lock.wait) as wait:
+                    refused('one', 'photo')
+                    self.assertGreater(wait.call_args_list[0].args[0], 0)
+                    self.assertLessEqual(wait.call_args_list[0].args[0], 2)
+                checks.forget({'photo'})
+            finally:
+                release.set()
+            future.result(timeout=2)
+            refused('one', 'photo')
+
+    def test_a_broken_or_short_write_never_confirms(self):
+        from hosting.shared_edits import Handler
+        from unittest.mock import Mock
+        checks = self.server.admin.previews
+        image = self.root / 'small.jpg'
+        image.write_bytes(b'example')
+        for error in (BrokenPipeError(), ConnectionResetError(), None):
+            handler = Mock(command='GET')
+            handler.wfile.write.side_effect = error
+            handler.wfile.write.return_value = 1
+            checks.send('session', 'photo', lambda: Handler.stream_file(handler, image, 'image/jpeg', 'private'))
+            self.assertTrue(handler.close_connection)
+            with self.assertRaisesRegex(ValueError, 'Open this photo again'):
+                checks.confirm('session', dict(photo='photo', privacyChecked=True))
+
     def test_adding_private_photos_teaches_and_clears_the_mark_of_others_without_adding_them(self):
         self.login()
         ids = self.waiting(7, breast=.42)

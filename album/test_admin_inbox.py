@@ -3023,7 +3023,7 @@ class HeldInboxTests(AdminBase):
   self.assertEqual([row['action'] for row in self.held_log()],['held-dismiss','held-undo','held-dismiss'])
  def test_frames_of_a_moment_go_behind_their_photo_and_can_be_taken_back(self):
   event,a1=self.publish(held_scene(1));_,frame=self.send(held_scene(1,8,'2020-06-01T10:00:20'));_,later=self.send(held_scene(1,12,'2020-06-02T15:00:00'))
-  self.login();before=self.album(event);r=self.decide('add-frames');self.assertEqual((r['added'],r['events'],r['stacks'],r['skipped'],r['refused']),(1,1,1,0,0))
+  self.login();before=self.album(event);r=self.decide('add-frames',photos=[frame]);self.assertEqual((r['added'],r['events'],r['stacks'],r['skipped'],r['refused']),(1,1,1,0,0))
   e=self.album(event);self.assertEqual([p['id'] for p in e['photos']],[a1,'upload-'+frame])
   shown,added=e['photos'];self.assertEqual((added['people'],added['place'],added['country'],added['date']),(shown['people'],shown['place'],shown['country'],'2020-06-01T10:00:20'))
   # The album shows the same photo as before; the frame is behind it.
@@ -3031,7 +3031,7 @@ class HeldInboxTests(AdminBase):
   self.assertEqual(self.state(frame)[0],'published');self.assertEqual(self.state(later)[0],'similar');self.assertEqual(self.counts(),{'copy':0,'frame':0,'unsure':1})
   self.assertEqual(self.request('/api/admin/stacks')[1]['total'],1)
   # A second frame of the same moment joins the same stack.
-  _,third=self.send(held_scene(1,6,'2020-06-01T10:00:30'));self.assertEqual(self.counts()['frame'],1);r2=self.decide('add-frames');self.assertEqual((r2['added'],r2['stacks']),(1,1))
+  _,third=self.send(held_scene(1,6,'2020-06-01T10:00:30'));self.assertEqual(self.counts()['frame'],1);r2=self.decide('add-frames',photos=[third]);self.assertEqual((r2['added'],r2['stacks']),(1,1))
   self.assertEqual([(s['cover'],len(s['photos'])) for s in self.album(event)['stacks']],[(a1,3)])
   status,back=self.request('/api/admin/held/undo',{'batch':r2['batch']});self.assertEqual((status,back['taken']),(200,1))
   self.assertEqual([(s['cover'],s['photos']) for s in self.album(event)['stacks']],[(a1,[a1,'upload-'+frame])])
@@ -3039,7 +3039,7 @@ class HeldInboxTests(AdminBase):
   self.assertEqual(self.album(event),before);self.assertEqual(self.request('/api/admin/stacks')[1]['total'],0)
   status,payload=self.state(frame);self.assertEqual(status,'similar');self.assertNotIn('held',payload);self.assertEqual(self.counts()['frame'],2)
   # A frame that an administrator hid after it was added stays where it is.
-  r=self.decide('add-frames');self.assertEqual(r['added'],2);status,d=self.request('/api/admin/events/'+event,{'hiddenPhotos':['upload-'+frame],'revision':0});self.assertEqual(status,200,d)
+  r=self.decide('add-frames',photos=[frame,third]);self.assertEqual(r['added'],2);status,d=self.request('/api/admin/events/'+event,{'hiddenPhotos':['upload-'+frame],'revision':0});self.assertEqual(status,200,d)
   status,back=self.request('/api/admin/held/undo',{'batch':r['batch']});self.assertEqual((status,back['taken']),(200,1));self.assertEqual(self.state(frame)[0],'published');self.assertEqual(self.state(third)[0],'similar')
  def test_a_frame_is_not_added_into_a_decided_group_or_after_its_picture_was_deleted(self):
   event,a1=self.publish(held_scene(1));_,b1=self.publish(held_scene(1,10,'2020-06-01T10:00:10'),target=event)
@@ -3047,11 +3047,11 @@ class HeldInboxTests(AdminBase):
   self.login();self.assertEqual(self.request('/api/admin/stacks/decide',{'stack':'s1','action':'separate'})[0],200)
   _,frame=self.send(held_scene(1,8,'2020-06-01T10:00:20'))
   # Its photo sits in a stack the family took apart: the frame waits for a person.
-  self.assertEqual(self.counts(),{'copy':0,'frame':0,'unsure':1});self.assertEqual(self.decide('add-frames')['added'],0);self.assertEqual(self.state(frame)[0],'similar')
+  self.assertEqual(self.counts(),{'copy':0,'frame':0,'unsure':1});self.assertEqual(self.decide('add-frames',photos=[frame])['added'],0);self.assertEqual(self.state(frame)[0],'similar')
  def test_a_frame_of_a_picture_deleted_for_good_is_never_added(self):
   event,a1=self.publish(held_scene(1));_,b1=self.publish(held_scene(1,10,'2020-06-01T10:00:10'),target=event);_,frame=self.send(held_scene(1,8,'2020-06-01T10:00:20'))
   self.login();status,d=self.request('/api/admin/events/'+event,{'hiddenPhotos':[b1],'revision':0});self.assertEqual(status,200,d);self.assertEqual(self.request('/api/admin/delete',{'photo':b1,'confirm':b1})[0],200)
-  self.assertEqual(self.counts()['frame'],1);before=self.album(event);r=self.decide('add-frames');self.assertEqual((r['added'],r['refused']),(0,1))
+  self.assertEqual(self.counts()['frame'],1);before=self.album(event);r=self.decide('add-frames',photos=[frame]);self.assertEqual((r['added'],r['refused']),(0,1))
   self.assertEqual(self.album(event),before);self.assertEqual(self.state(frame)[0],'removed');self.assertEqual(self.counts(),{'copy':0,'frame':0,'unsure':0})
  def test_an_unsure_photo_is_added_with_the_people_the_administrator_names(self):
   event,a1=self.publish(held_scene(1));_,afternoon=self.send(held_scene(1,12,'2020-06-01T15:00:00'));_,paper=self.send(held_scene(7,0,'2020-06-03T09:00:00',paper=True))

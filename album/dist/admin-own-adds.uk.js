@@ -139,7 +139,7 @@ const OwnAdds=(()=>{
  function films(own){
   if(!own)return '';
   const n=key=>Number(own.waits[key]||0),busy=n('reading')+n('comparing')+n('go'),rows=waits.filter(([key])=>n(key));
-  return own.asks.map(question).join('')+(!own.reader?'':(busy?`<p>${'Відео, які альбом ще переглядає сам'}: ${busy}</p>`:'')+
+  return own.asks.map(question).join('')+(!own.reader?'':(own.comparisonFailed?`<p role="alert">${'Після кількох спроб альбому не вдалося порівняти обличчя на відео. Відео чекатимуть до наступного успішного порівняння. Альбом спробує ще раз автоматично.'}</p>`:busy?`<p>${'Відео, які альбом ще переглядає сам'}: ${busy}</p>`:'')+
    (n('kept')?`<p>${'Відео, що чекають, бо на них може бути хтось, кого ви не хочете бачити в альбомі'}: ${n('kept')}. ${'Альбом не бачить дуже малих або відвернених облич, тож перегляньте кожне відео, перш ніж додати.'}</p>`:'')+
    (rows.length?`<details><summary>Чому чекають інші відео</summary><ul class="muted">${rows.map(([key,words])=>`<li>${words}: ${n(key)}</li>`).join('')}</ul></details>`:''));
  }

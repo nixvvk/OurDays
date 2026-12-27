@@ -2,6 +2,18 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-27 — Nothing goes into the album against an earlier decision
+
+An adversarial review of everything that puts a photo in front of the family by itself found six ways past a decision. All are closed.
+
+- **After an update** the album waits for its new comparison of the faces before it adds a photo or a video by itself. The same holds after a person was switched on again. Names that were given before stay.
+- **A failed comparison** no longer needs a click. The next new photo or answer starts another one, and a restart tries once more. When videos cannot be compared three times in a row, Sort imports says so.
+- **Hide everything from this import** also holds for photos and videos of that import that still wait. They stay in Sort imports until somebody adds them by hand or takes the hiding back.
+- **Add to stacks** adds only the frames that the page has counted, not one that arrived a moment later.
+- **Accept guessed dates** no longer adds a photo with a suggested name that the album has taken back since. That photo keeps waiting, and the others go in.
+- **Safe to share:** a very quick click right after the photo appeared could be refused. It works now.
+- **Not checked.** A real update of a family's album, a phone, and Windows by hand.
+
 ## 2026-12-27 — The album adds photos with the family by itself, also in an ordinary family
 
 - **Why.** Before the album gives names by itself, it tests itself on the names from the photo library. That exam wanted so much evidence for each person that an ordinary family could never pass it. Every photo waited for a click.

@@ -101,3 +101,11 @@ for(const lang of ['en','uk'])test(lang+' Sort imports keeps one focus stop per 
  // Set aside moves focus to the next card or to #admin-held h2 after heldRun clears panel.inert.
  assert.match(src,/await heldRun\(async\(\)=>\{[\s\S]*?done=true;\n \}\);\n if\(done&&\(action==='dismiss'\|\|all\)\)\{[\s\S]*?const focusTarget=targetCard\?\.querySelector\('a:not\(\[hidden\]\), \[data-held-pick\]:not\(:disabled\), button'\)\|\|\$\('#admin-held h2'\);/);
 });
+
+test('a partial addition reports the count left for review in both languages',()=>{
+ for(const lang of ['en','uk']){
+  const {ctx}=page(lang);
+  assert.equal(ctx.heldAddResult({},'OK'),'OK');
+  assert.match(ctx.heldAddResult({stayed:2},'OK'),lang==='uk'?/Ще чекають · 2/:/Still waiting · 2/);
+ }
+});

@@ -115,6 +115,7 @@ def awaiting(admin, *, held=False):
                       f.status='similar' AND json_extract(f.payload,'$.privacy')='clear'
                         AND json_extract(f.payload,'$.privacyReview') IS NULL AND json_extract(f.payload,'$.document.suspected')=0
                         AND NOT coalesce(json_extract(f.payload,'$.petFound'),0)
+                        AND NOT EXISTS(SELECT 1 FROM import_hidden WHERE batch=f.batch)
                FROM upload_files f JOIN upload_batches b ON b.id=f.batch
                WHERE f.status IN ('similar','document') AND b.published=1 AND json_type(b.payload,'$.import')='object'
                  AND json_type(f.payload,'$.awaitPeople')='true'

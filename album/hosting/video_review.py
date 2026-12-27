@@ -64,7 +64,7 @@ def listed(uploads, members, offset=0, few=False):
                    for said, in db.execute('SELECT payload FROM upload_batches WHERE id=?', (batch,))}
         groups = video_groups.counts(db)
         words = video_own.judge(db, people=people)
-        own = {'reader': bool(reader), 'waits': dict(Counter(why for why, _ in words.values())),
+        own = {'reader': bool(reader), 'comparisonFailed': video_own.matching.failed(db), 'waits': dict(Counter(why for why, _ in words.values())),
                'asks': video_own.imports(db, words, lambda sent: uploads.import_sender(sent, members))}
         known = {row['id']: video_names.known(db, row, people, reader) for row in rows}
         last = db.execute("""SELECT json_extract(details,'$.held.batch') step,count(*) videos,sum(status!='dismissed') allowed FROM video_files

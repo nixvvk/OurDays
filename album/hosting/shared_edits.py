@@ -7,13 +7,13 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs,quote,urlsplit,unquote
 if __package__:
- from . import admin_cookies,document_scan,downloads,error_log,held_names,home_rules,photo_shoots,photo_turns,privacy_scan,private_answers,space,stills,unreadable_files
+ from . import admin_cookies,document_scan,downloads,error_log,held_names,import_review,home_rules,photo_shoots,photo_turns,privacy_scan,private_answers,space,stills,unreadable_files
  from .database import _readonly_db,_writable_db,now,opened
  from .backup import (
   Backup,BACKUP_DATABASES,BACKUP_EVERY,BACKUP_FOLDER,BACKUP_MARK,BACKUP_README,BACKUP_RETRY,BACKUP_SILENCE,BAD_CATALOG,CHANGED_CATALOG,MISSING_SOURCE,OUTSIDE_ASSETS,PENDING_UPLOADS,
   archive_digests,backup_directory,backup_opener,backup_write,catalog_file,check_archive_copy,file_sha256,media_entry,media_list,missing_originals,same_file,selected_catalog,tree)
 else:
- import admin_cookies,document_scan,downloads,error_log,held_names,home_rules,photo_shoots,photo_turns,privacy_scan,private_answers,space,stills,unreadable_files
+ import admin_cookies,document_scan,downloads,error_log,held_names,import_review,home_rules,photo_shoots,photo_turns,privacy_scan,private_answers,space,stills,unreadable_files
  from database import _readonly_db,_writable_db,now,opened
  from backup import (
   Backup,BACKUP_DATABASES,BACKUP_EVERY,BACKUP_FOLDER,BACKUP_MARK,BACKUP_README,BACKUP_RETRY,BACKUP_SILENCE,BAD_CATALOG,CHANGED_CATALOG,MISSING_SOURCE,OUTSIDE_ASSETS,PENDING_UPLOADS,
@@ -1795,7 +1795,9 @@ class Admin:
   self.import_review_lock=getattr(getattr(self.store,'uploads',None),'processing_commit',threading.RLock())
   self.scene_lock=threading.Lock();self.scene_progress={'busy':False}
   self.wider_cache = {};self.space=space.Space(store)
-  self.held_checks={};self.held_check_lock=threading.RLock();self.recheck_key=secrets.token_bytes(32)
+  try:from .held_preview import Previews
+  except ImportError:from held_preview import Previews
+  self.previews=Previews();self.recheck_key=secrets.token_bytes(32)
   self.held_cache=None;self.favourite_cache=None;self.downloads=downloads.Downloads(self,print_copy)
   try:from . import people_live
   except ImportError:import people_live
@@ -2916,18 +2918,7 @@ class Admin:
    if not undo and existing:raise FileExistsError
    own={('upload-'+f):sha for f,sha in db.execute("SELECT id,sha FROM upload_files WHERE batch=? AND status='published'",(batch,))}
    films,shared=video_places.imported(db,batch)
-   if not undo:
-    hashes={}
-    for p,sha in own.items():
-     if sha:hashes.setdefault(sha,set()).add(p)
-    for sha,other in db.execute("""SELECT f.sha,json_extract(f.payload,'$.duplicateOf')
-      FROM upload_files f JOIN upload_batches b ON f.batch=b.id
-      WHERE f.batch<>? AND b.published=1 AND f.status IN ('published','duplicate')
-      AND NOT coalesce(json_extract(b.payload,'$.discarded'),0)""",(batch,)):
-     if sha in hashes:shared.update(hashes[sha])
-     if other:shared.add('upload-'+other.removeprefix('upload-'))
-    for raw, in db.execute('SELECT links FROM import_operations WHERE undone=0'):
-     shared.update(link[2] for link in json.loads(raw))
+   if not undo:shared.update(import_review.shared_copies(db,batch,own))
    own|=films
    events=self.store.events();purged=self.store.purged(db);hidden=purged.copy();live=set()
    for e in events:
@@ -2946,7 +2937,7 @@ class Admin:
     if undo:group.intersection_update(edit.get('hiddenPhotos',[]))
     if not group:continue
     plan[key]=(rev,sorted(group));changed.update(group)
-   summary={'count':len(changed),'shared':len(shared & visible)}
+   summary={'count':len(changed),'shared':len(shared & visible),'waiting':import_review.waiting_count(db,batch)}
    generation=db.execute("SELECT value FROM settings WHERE key='generation'").fetchone()
    digest=hashlib.sha256(json.dumps([generation,batch,summary,plan],sort_keys=True).encode()).hexdigest()
    # A score arriving mid-preview need not block a read. Hide recomputes
@@ -3184,7 +3175,7 @@ class Admin:
   # The importer may add people while an administrator has the page open.
   # Use the same snapshot as the suggestions without sending private profile fields.
   choices=[{'id':m['id'],'name':m['name']} for m in members]
-  return {'available':True,'members':choices,'sourceLanguage':settings['site']['sourceLanguage'],'exact':exact,'counts':counts,'total':len(items),'offset':offset,'page':limit,'category':category,'totals':totals,**({'recheck':checks,'resumeParts':parts} if checks is not None else {}),'compared':compared,'filtered':len(unsure),'ticket':self.held_ticket(waiting),'unsure':cards,'last':last}
+  return {'available':True,'members':choices,'sourceLanguage':settings['site']['sourceLanguage'],'exact':exact,'counts':counts,'frames':[i['id'] for i in items if i['group']=='frame'][:500],'total':len(items),'offset':offset,'page':limit,'category':category,'totals':totals,**({'recheck':checks,'resumeParts':parts} if checks is not None else {}),'compared':compared,'filtered':len(unsure),'ticket':self.held_ticket(waiting),'unsure':cards,'last':last}
  def held_decide(self,action,photos=None,ticket=None):
   """One step on the held list. 'dismiss-copies': set aside every held upload whose picture is already in the album.
   'add-frames': add every held frame of a moment the album shows behind the photo it repeats, as a stack.
@@ -3195,7 +3186,7 @@ class Admin:
   items=self.held_for_review(fresh=True);batch='held-'+datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S%f');result={'ok':True,'batch':batch}  # to the microsecond: each step is its own
   if action=='add-frames':
    with contextlib.closing(self.store.connect()) as db:active={i for stacks in self.active_stacks(db).values() for i in stacks}
-   result.update(uploads.held_add_behind([(i['id'],i['twin']) for i in items if i['group']=='frame'],batch,active));self.log('held-stack',str(result['added']),'','frame')
+   result.update(uploads.held_add_behind(import_review.matching_frames(items,photos),batch,active));self.log('held-stack',str(result['added']),'','frame')
   else:
    if action=='dismiss':
     if not isinstance(photos,list) or not photos or len(photos)>500 or any(not isinstance(i,str) or not re.fullmatch('[a-f0-9]{32}',i) for i in photos):raise ValueError('Invalid photo list')
@@ -3212,31 +3203,12 @@ class Admin:
    # Uploads set aside were never in the album, so the others stay sorted as they are.
    self.held_cache=None;return result
   self.held_cache=None;return result
- def held_viewed(self,session,photo):
-  # Only an authenticated request for a held image establishes a preview.
-  # Keep neither the session cookie nor a durable list of private decisions.
-  with self.held_check_lock:
-   key=(hashlib.sha256(session.encode()).digest(),photo)
-   now=time.monotonic()
-   if len(self.held_checks)>=2048:
-    self.held_checks={k:v for k,v in self.held_checks.items() if v[0]>now}
-    if len(self.held_checks)>=2048:self.held_checks.pop(next(iter(self.held_checks)))
-   if self.held_checks.get(key,(0,))[0]<=now:self.held_checks[key]=(now+3600,None)
  def held_confirm(self,session,payload):
-  photo=payload.get('photo')
-  if not isinstance(photo,str) or payload.get('privacyChecked') is not True:raise ValueError('Invalid request')
-  with self.held_check_lock:
-   key=(hashlib.sha256(session.encode()).digest(),photo)
-   expires,proof=self.held_checks.get(key,(0,None))
-   if expires<=time.monotonic():raise ValueError('Open this photo again and confirm it is safe to share')
-   proof=proof or secrets.token_hex(24)
-   self.held_checks[key]=(expires,proof)
-   return {'confirmation':proof}
+  return self.previews.confirm(session,payload)
  def held_forget(self,photos):
-  with self.held_check_lock:
-   self.held_checks={k:v for k,v in self.held_checks.items() if k[1] not in photos}
+  self.previews.forget(photos)
  def held_add_many(self,payload,session=''):
-  with self.held_check_lock:
+  with self.previews.lock:
    return self._held_add_many(payload,hashlib.sha256(session.encode()).digest())
  @staticmethod
  def held_day(day,old):
@@ -3269,7 +3241,7 @@ class Admin:
    elif payload.get('oldPhotos') is True and (item.get('private') or item['status']!='similar' or item['date']):
     raise FileExistsError('Refresh the undated photos before adding them.')
    if item.get('private'):
-    expires,proof=self.held_checks.get((session_key,photo),(0,None))
+    expires,proof=self.previews.viewed.get((session_key,photo),(0,None))
     if not proof or expires<=time.monotonic() or entry.get('confirmation')!=proof:
      raise ValueError('Open this photo again and confirm it is safe to share')
     reviewed.add(photo)
@@ -3297,10 +3269,11 @@ class Admin:
      raise FileExistsError('Check the selected prints and their dates again.')
     if undated and not old_prints.unchanged(self,db,undated):
      raise FileExistsError('Refresh the undated photos before adding them.')
-  results=uploads.held_add_many(rows,batch,reviewed=reviewed,check_prints=check_prints)
+  results=uploads.held_add_many(rows,batch,reviewed=reviewed,check_prints=check_prints,admin=self)
+  if not results:return dict(ok=True,added=0,stayed=len(rows),events=0)
   self.held_forget(seen)
   self.held_cache=None;self.log('held-many',str(len(results)),'','unsure');private_answers.settle(self)
-  return {'ok':True,'batch':batch,'added':len(results),'events':len({r['eventId'] for r in results})}
+  return {'ok':True,'batch':batch,'added':len(results),'stayed':len(rows)-len(results),'events':len({r['eventId'] for r in results})}
  def name_old_photos(self,payload):
   ids=payload.get('photos')
   member=payload.get('member')
@@ -3325,7 +3298,7 @@ class Admin:
   if item and item['twin']:
    twin=self.album_index().get(item['twin'])
    if twin and str(twin[1].get('date',''))[:10]==item['date'][:10]:prefer=twin[0]['id']
-  done=uploads.held_add(photo,members,prefer,privacy_checked=privacy_checked is True,date=date,suggested=suggested);self.held_cache=None
+  done=uploads.held_add(photo,members,prefer,privacy_checked=privacy_checked is True,date=date,suggested=suggested,admin=self);self.held_cache=None
   event=next((e for e in self.store.events() if e['id']==done['eventId']),{})
   self.held_forget({photo})
   self.log('held-add','upload-'+photo,done['eventId'],'unsure');private_answers.settle(self)
@@ -4337,7 +4310,7 @@ class Handler(BaseHTTPRequestHandler):
   return data
  def _write_body(self,body):
   if self.command=='HEAD' or not body:return
-  try:self.wfile.write(body)
+  try:return self.wfile.write(body)==len(body)
   except (BrokenPipeError,ConnectionResetError):self.close_connection=True
  def send_response_only(self,code,message=None):
   self._sent_headers=set()
@@ -4388,7 +4361,7 @@ class Handler(BaseHTTPRequestHandler):
   if body is not None:self.send_header('Content-Length',str(len(body)))
   else:self.send_header('Connection','close');self.close_connection=True
   self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.end_headers()
-  if body is not None:self._write_body(body)
+  if body is not None:return self._write_body(body)
  def stream_file(self,path,content_type,cache,*,use_etag=False,headers=()):
   if use_etag:
    st=path.stat()
@@ -4424,13 +4397,14 @@ class Handler(BaseHTTPRequestHandler):
     while remaining>0:
      chunk=f.read(min(65536,remaining))
      if not chunk:break
+     if self.wfile.write(chunk)!=len(chunk):break
      remaining-=len(chunk)
-     self.wfile.write(chunk)
     if remaining>0:self.close_connection=True
+    else:return st.st_size>0
    except (BrokenPipeError,ConnectionResetError):
     self.close_connection=True
  def send_jpeg(self,path,cache,*,use_etag=False,headers=()):
-  self.stream_file(path,'image/jpeg',cache,use_etag=use_etag,headers=headers)
+  return self.stream_file(path,'image/jpeg',cache,use_etag=use_etag,headers=headers)
  def secure_request(self):
   # home_handler verifies the peer and forwarded client before any route can reach this.
   if isinstance(self.connection,ssl.SSLSocket) or bool(getattr(self.server,'proxy_url',None)):
@@ -4718,9 +4692,7 @@ class Handler(BaseHTTPRequestHandler):
     return self.reply(200,self.server.uploads.discard(discard[1],admin=True),robots)
    held_media=re.fullmatch('/api/admin/held-media/([a-f0-9]{32})/(full|preview|thumb|print)',path)
    if method=='GET' and held_media and getattr(self.server,'uploads',None):
-    self.send_upload(*held_media.groups(),admin=True,held=True)
-    admin.held_viewed(token,held_media[1])
-    return
+    return admin.previews.send(token,held_media[1],lambda:self.send_upload(*held_media.groups(),admin=True,held=True))
    upload=re.fullmatch('/api/admin/upload-media/([a-f0-9]{32})/(full|preview|thumb|print)',path)
    if method=='GET' and upload and getattr(self.server,'uploads',None):
     return self.send_upload(*upload.groups(),admin=True)

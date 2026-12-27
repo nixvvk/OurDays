@@ -100,7 +100,7 @@ async function acceptGuessedDates(){
  return heldRun(async()=>{
   const r=await api('/api/admin/held/add-many',{photos});
   for(const p of ready){heldPeople.delete(p.id);heldSelected.delete(p.id)}
-  toast(`Added to the album: ${r.added}`);await load();
+  toast(heldAddResult(r,`Added to the album: ${r.added}`));await load();
   (document.querySelector?.('[data-held-select]')||document.querySelector?.('#held-last button, #held-tabs button'))?.focus?.();
  });
 }
@@ -116,6 +116,10 @@ async function addHeldSelection(){
  return heldRun(async()=>{
   const r=await api('/api/admin/held/add-many',{photos});
   for(const p of chosen)heldPeople.delete(p.id);
-  heldSelected.clear();toast(`Added to the album: ${r.added}`);await load();
+  heldSelected.clear();toast(heldAddResult(r,`Added to the album: ${r.added}`));await load();
  });
+}
+
+function heldAddResult(r,text){
+ return r.stayed?text+'\n'+'Some suggested names changed. Still waiting'+' · '+r.stayed:text;
 }

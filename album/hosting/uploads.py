@@ -2544,23 +2544,26 @@ class UploadStore:
       if isinstance(target,_BandHashDict):target.add_hex(ident,hval)
       else:target[ident]=int(hval,16)
    except MemoryError:self.match_hashes=None
- def held_add(self,ident,members,prefer='',*,privacy_checked=False,date='',suggested=()):
+ def held_add(self,ident,members,prefer='',*,privacy_checked=False,date='',suggested=(),admin=None):
   """An administrator adds one held photo to the album, naming the people in it. It goes into the event that already
   holds photos of its day nearby. Without coordinates it goes into the only event of that day, or into `prefer` (the
   event of the photo it resembles) when several cover the day. Otherwise it starts a day of its own."""
-  return self.held_add_many([(ident,members,prefer,date,suggested)],'',privacy_checked=privacy_checked,date=date)[0]
- def held_add_many(self,rows,batch,*,privacy_checked=False,date='',reviewed=frozenset(),check_prints=None):
-  """Publish all explicitly reviewed items or none, even across different upload batches."""
+  return self.held_add_many([(ident,members,prefer,date,suggested)],'',privacy_checked=privacy_checked,date=date,admin=admin)[0]
+ def held_add_many(self,rows,batch,*,privacy_checked=False,date='',reviewed=frozenset(),check_prints=None,admin=None):
+  """Leave stale suggestions waiting. Publish the rest in one transaction."""
   try:from . import held_names,private_answers
   except ImportError:import held_names,private_answers
   if not self.index_ready:raise ValueError('The existing album index is still being prepared')
   with self.lock,closing(self.connect()) as con,con:
    con.execute('BEGIN IMMEDIATE')
    current={e['id']:e for e in self.events(con)}
+   stale=held_names.stale(admin,con,rows)
+   if stale and not batch:raise FileExistsError('Refresh the suggested names before adding this photo.')
    if check_prints is not None:check_prints(con)
    results=[]
    # After the event: the date an administrator gave this undated photo, and the names the album had suggested.
    for ident,members,prefer,*day in rows:
+    if ident in stale:continue
     existing=con.execute("SELECT status,json_extract(payload,'$.privacy') AS privacy FROM upload_files WHERE id=? AND status IN ('similar','document')",(ident,)).fetchone()
     if not existing:raise LookupError('This photo is no longer waiting. Refresh the page.')
     if (privacy_checked or date) and (len(rows)!=1 or batch):raise ValueError('Review this upload individually')
@@ -2580,7 +2583,8 @@ class UploadStore:
   date=capture_date(d.get('date')) or guessed_dates.confirm_date(d,entered)
   if (self.screening or 'privacy' in d) and d.get('privacy')!='clear' and privacy_checked is not True:
    raise ValueError('This photo needs a private review by an administrator')
-  if recognized is not None and (recognized!=ident or not self.screening or not d.get('awaitPeople') or
+  if recognized is not None and (con.execute('SELECT 1 FROM import_hidden WHERE batch=?',(r['batch'],)).fetchone() or
+       recognized!=ident or not self.screening or not d.get('awaitPeople') or
        r['status']!='similar' or d.get('privacy')!='clear' or d.get('privacyReview') is not None or
        d.get('document',{}).get('suspected',True) or d.get('petFound')):
    raise ValueError('Review this upload individually')

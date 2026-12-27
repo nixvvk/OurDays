@@ -6,13 +6,48 @@ try:
     from . import test_admin_inbox as inbox
 except ImportError:
     import test_admin_inbox as inbox
-from hosting import people_input
+from unittest.mock import patch
+from hosting import forget, people_input
 from hosting.database import opened
 
 Base = next(c for c in vars(inbox).values() if isinstance(c, type) and hasattr(c, 'recognition_fixture'))
 
 
 class HeldNames(Base):
+    def test_stack_only_frames_counted_before_confirmation(self):
+        event, _ = self.publish(inbox.held_scene(1))
+        _, first = self.send(inbox.held_scene(1, 8, '2020-06-01T10:00:20'))
+        self.login()
+        frames = self.request('/api/admin/held')[1]['frames']
+        self.assertEqual(frames, [first])
+        _, later = self.send(inbox.held_scene(1, 6, '2020-06-01T10:00:30'))
+        self.assertEqual(self.request('/api/admin/held/decide', dict(action='add-frames'))[0], 400)
+        self.assertEqual(self.decide('add-frames', photos=frames)['added'], 1)
+        self.assertNotIn('upload-'+later, [p['id'] for p in self.album(event)['photos']])
+        self.assertEqual(self.counts()['frame'], 1)
+
+    def test_old_suggestion_stays_but_manual_choice_goes_ahead(self):
+        store = self.server.uploads
+        receive = store.receive
+        with patch.object(store, 'receive', lambda *args: receive(*args, hints={'fileTime': '2018-06-01T10:00:00'})):
+            photo, other, _ = self.ready(undated=True)
+        old = self.cards()[photo]
+        self.assertEqual(old['names']['sure'], ['ben'])
+        admin = self.server.admin
+        revision = forget.request(admin, 'ben', None, 'Test')['revision']
+        forget.request(admin, 'ben', dict(confirm=True, retry='erase2', revision=revision), 'Test')
+        self.assertNotIn('ben', self.cards()[photo].get('names', {}).get('sure', []))
+        entry = dict(photo=photo, members=['ben'], suggested=['ben'], date=old['guess'][:10],
+                     notDocument=True, differentPhoto=True)
+        for entries in ([entry], [entry, dict(entry, photo=other, suggested=[])]):
+            status, reply = self.request('/api/admin/held/add-many', dict(photos=entries))
+            self.assertEqual(status, 200, reply)
+            self.assertEqual(reply['stayed'], 1)
+            self.assertEqual(reply['added'], len(entries)-1)
+            self.assertIn(photo, self.cards())
+            self.assertNotIn('upload-'+photo, admin.album_index())
+        self.assertIn('upload-'+other, admin.album_index())
+
     def cards(self):
         return {p['id']: p for p in self.request('/api/admin/held')[1]['unsure']}
 
@@ -62,9 +97,7 @@ class HeldNames(Base):
         self.assertNotIn('names', waiting)
         self.assertTrue(waiting['unread'])
 
-    def test_a_held_photo_gets_a_name_on_its_card_and_nothing_else(self):
-        photo, document, private = self.ready(automatic=True)
-        admin = self.server.admin
+    def suggest_ben(self, photo, document, private):
         with opened(self.path) as db:
             for n, ident in enumerate((document, private), 1):
                 columns = [d[0] for d in db.execute('SELECT * FROM face').description]
@@ -74,6 +107,47 @@ class HeldNames(Base):
                 db.execute("INSERT INTO proposal VALUES(?,'ben','sure')", (row['id'],))
                 db.execute("INSERT INTO sure VALUES(?,'ben')", (row['id'],))
             db.commit()
+
+    def three_suggestions(self):
+        from hosting import screening
+        clear = screening.admission(dict.fromkeys(screening.FIELDS, 0.))
+        with patch.object(screening, 'admission', return_value=clear):
+            ids = self.ready()
+        self.suggest_ben(*ids)
+        return ids
+
+    def add_in_order(self, sizes, single=False):
+        ids = self.three_suggestions()
+        admin = self.server.admin
+        for n in sizes:
+            cards = self.cards()
+            chosen, ids = ids[:n], ids[n:]
+            entries = []
+            for photo in chosen:
+                self.assertEqual(cards[photo]['names']['sure'], ['ben'])
+                entries.append(dict(photo=photo, members=['ben'], suggested=['ben'], differentPhoto=True))
+            if single:
+                status, result = self.request('/api/admin/held/add', entries[0])
+            else:
+                status, result = self.request('/api/admin/held/add-many', dict(photos=entries))
+                self.assertEqual(result.get('added'), n, result)
+            self.assertEqual(status, 200, result)
+            for photo in chosen:
+                self.assertIn('upload-'+photo, admin.album_index())
+            if ids:
+                with opened(admin.store.db) as db:
+                    self.assertTrue(db.execute('SELECT revision!=ready FROM people_generation').fetchone()[0])
+
+    def test_three_manual_clicks_before_another_comparison(self):
+        self.add_in_order([1, 1, 1], single=True)
+
+    def test_two_manual_groups_before_another_comparison(self):
+        self.add_in_order([2, 1])
+
+    def test_a_held_photo_gets_a_name_on_its_card_and_nothing_else(self):
+        photo, document, private = self.ready(automatic=True)
+        admin = self.server.admin
+        self.suggest_ben(photo, document, private)
         cards = self.cards()
         self.assertTrue(cards[private]['private'])
         for ident in (document, private):

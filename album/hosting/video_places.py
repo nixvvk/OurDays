@@ -28,10 +28,10 @@ def remember(db, batch, asked):
             db.execute('UPDATE video_files SET details=? WHERE id=?', (json.dumps(details), row['id']))
 
 
-def settle(db, batch, copies):
+def settle(db, batch, copies, uploads):
     """Take out what does not go into an event now. `copies` is what `video_twins.earlier` found.
     Returns the ids whose files are of no use any more."""
-    gone, back = [], video_own.withdrawn(db, batch, photos.MEMBERS)
+    gone, back = [], video_own.withdrawn(db, batch, photos.MEMBERS, uploads)
     for row in db.execute("SELECT * FROM video_files WHERE batch=? AND status='ready' ORDER BY rowid", (batch,)).fetchall():
         details = json.loads(row['details'])
         if 'asked' not in details:
@@ -82,7 +82,7 @@ def place(uploads, batch):
         copies = video_twins.earlier(uploads, db.execute(ready, (batch,)).fetchall())
     with closing(uploads.connect()) as db, db:
         db.execute('BEGIN IMMEDIATE')
-        gone = settle(db, batch, copies)
+        gone = settle(db, batch, copies, uploads)
     for ident in gone:
         uploads.videos.remove_files(ident)
     with closing(uploads.connect()) as db:
@@ -102,7 +102,7 @@ def place(uploads, batch):
                 db.execute('BEGIN IMMEDIATE')
                 if [row['id'] for row in db.execute(ready, (batch,))] != [row['id'] for row in rows]:
                     raise ValueError('The videos of this import have changed. Finish it again.')
-                if video_own.withdrawn(db, batch, photos.MEMBERS):
+                if video_own.withdrawn(db, batch, photos.MEMBERS, uploads):
                     return                          # changed a moment ago: the next round lets them wait
                 before = {event['id']: event for event in uploads.events(db)}
                 told = uploads._into_events(db, spec, items, groups, before, inferred=inferred,

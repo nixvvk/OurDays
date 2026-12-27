@@ -92,6 +92,31 @@ def observe(db):
                     ' BEGIN UPDATE people_generation SET revision=revision+1; END')
 
 
+def comparing(db):
+    """Only unfinished work blocks every version of the input."""
+    return db.execute("""SELECT 1 FROM processing_job WHERE module='faces'
+                         AND state IN ('working','queued') LIMIT 1""").fetchone() is not None
+
+
+def failed(db, version):
+    """The latest failed comparison of this input, unless a newer one already succeeded."""
+    row = db.execute("""SELECT f.id FROM processing_job f WHERE f.module='faces' AND f.state='failed'
+                        AND f.version=? AND NOT EXISTS (SELECT 1 FROM processing_job d WHERE d.module='faces'
+                        AND d.id>f.id AND d.state='done' AND d.version=f.version) ORDER BY f.id DESC LIMIT 1""",
+                     (version,)).fetchone()
+    return row[0] if row else None
+
+
+def verified(db, uploads):
+    """Only the live photo worker can vouch for a saved index after startup."""
+    live = uploads.processing_handlers.get('faces')
+    if not getattr(live, 'seen', None) or getattr(live.admin.store, 'recognition_block', None):
+        return False
+    row = db.execute('SELECT revision,active FROM people_generation WHERE ready=revision').fetchone()
+    return bool(row and row[1] and tuple(row) == live.seen and live.people.path.is_file()
+                and not live.people.path.is_symlink() and not comparing(db) and not failed(db, live.verified_version))
+
+
 def revision(db):
     return db.execute('SELECT revision FROM people_generation').fetchone()[0]
 

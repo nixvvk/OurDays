@@ -1,7 +1,7 @@
 """Automatic names from the exam: the permission, and the photos in Sort imports that it may place."""
 import json,sqlite3,time,unittest
 from unittest.mock import patch
-from hosting import face_audit as audit,library_names as names
+from hosting import face_audit as audit,library_names as names,people_input,people_live
 from hosting.shared_edits import opened
 from test_admin_base import AdminBase,HAVE_IMAGES
 import test_admin_inbox
@@ -108,7 +108,11 @@ class WaitingPhotoTests(AdminBase):
   from hosting import auto_name,people_generation as gen,people_input
   source=people_input.snapshot(self.admin,include_pending=True)
   self.generation=gen.prepare(self.admin.store.db,self.live.reader.path,source,self.result,self.revision())
-  with opened(self.admin.store.db) as db:auto_name.prepare(self.admin.store,self.generation)(db);db.commit()
+  with opened(self.admin.store.db) as db:
+   auto_name.prepare(self.admin.store,self.generation)(db)
+   # This fixture installs the completed comparison in place of the photo worker.
+   db.execute("UPDATE processing_job SET state='done',cursor=total WHERE module='faces' AND state='queued' AND kind='index-new'")
+   db.commit()
   gen.activate(self.admin.people)
  def revision(self):
   with opened(self.admin.store.db) as db:return db.execute('SELECT revision FROM people_generation').fetchone()[0]
@@ -190,6 +194,46 @@ class WaitingPhotoTests(AdminBase):
   self.assertFalse(self.place())  # the decision is not tied to a face of this index
   self.assertTrue(self.place("INSERT INTO person_face_link(photo,face,saved) VALUES(?,?,'1')",self.key,face))
   self.assertEqual(self.system(),[(self.key,'ben',RULE)])
+ def hide_mixed(self):
+  import io
+  from test_admin_base import checked
+  from test_uploads import photo_at
+  from hosting import screening,people_input
+  store=self.server.uploads
+  finish=store.import_finish
+  def mixed(batch, payload):
+   self.batch=batch
+   store.screening.values=dict.fromkeys(screening.FIELDS,0.)
+   data=photo_at(89,'2019-08-03T11:00:00')
+   store.receive(batch,'f','extra.jpg',io.BytesIO(data),len(data))
+   checked(store,batch)
+   payload['photos'].append(dict(id='f',members=['ben']))
+   return finish(batch,payload)
+  with patch.object(store,'import_finish',mixed):
+   self.waiting()
+  status,preview=self.request('/api/admin/imports/preview',dict(batch=self.batch))
+  self.assertEqual((preview['count'],preview['waiting']),(1,3))
+  status,done=self.request('/api/admin/imports/hide',dict(batch=self.batch,ticket=preview['ticket']))
+  self.assertEqual(done['count'],1)
+  self.assertNotIn(self.key,people_input.awaiting(self.admin))
+  self.assertIn(self.key,people_input.awaiting(self.admin,held=True))
+  return done['undo']
+ def test_hidden_import_blocks_automatic_placement_until_undo(self):
+  undo=self.hide_mixed()
+  self.install()
+  self.assertFalse(self.place())
+  with self.server.uploads.connect() as db:
+   with self.assertRaises(ValueError):
+    self.server.uploads._place_held(db,{},self.key[7:],[],'',False,'',recognized=self.key[7:])
+  self.assertNotIn(self.key,self.admin.album_index())
+  self.assertEqual(self.request('/api/admin/imports/undo',dict(batch=self.batch,undo=undo))[0],200)
+  self.install()
+  self.assertTrue(self.place())
+  self.assertIn(self.key,self.admin.album_index())
+ def test_hidden_import_allows_individual_add(self):
+  self.hide_mixed()
+  self.assertEqual(self.request('/api/admin/held/add',dict(photo=self.key[7:],members=['ben']))[0],200)
+  self.assertIn(self.key,self.admin.album_index())
  def test_undated_waits(self):
   self.waiting(undated=True);self.assertFalse(self.place());self.assertEqual(self.system(),[])
  def test_decisions_and_look_alikes_wait(self):
@@ -255,5 +299,153 @@ class WaitingPhotoTests(AdminBase):
     live.poll(db);live.poll(db)
     self.assertEqual(db.execute("SELECT count(*) FROM processing_job WHERE kind='rescore-all' AND module='faces' AND state='queued'").fetchone()[0],jobs,exam_of)
   self.assertEqual(keys[0],keys[1])
+
+ def test_old_child_waits_for_current_rules(self):
+  with patch.object(people_input,'EXAM','older'):
+   self.waiting(born='2012-01-01')
+  with opened(self.admin.store.db) as db:
+   self.assertTrue(db.execute('SELECT revision=ready FROM people_generation').fetchone()[0])
+   with opened(self.generation.path) as index:
+    self.assertNotEqual(index.execute('SELECT version FROM snapshot').fetchone()[0],
+                        people_input.snapshot(self.admin,include_pending=True).version)
+   people_live.Live(self.admin,self.live.reader).poll(db)
+   jobs=db.execute("SELECT count(*) FROM processing_job WHERE kind='rescore-all' AND module='faces'").fetchone()[0]
+  status,page=self.request('/api/library/year/2018')
+  self.assertEqual(status,200)
+  self.assertNotIn(self.key,[p['id'] for e in page['events'] for p in e['photos']])
+  self.assertEqual((jobs,self.system()),(1,[]))
+
+ def change_permission(self, enabled, page, retry):
+  return self.request('/api/admin/people/auto-name/toggle',
+      dict(member='ben',enabled=enabled,retry=retry,revision=page['revision']))[0]
+
+ def test_toggle_while_queued(self):
+  with patch.object(people_input,'EXAM','older'):
+   self.waiting()
+  page=lambda:self.request('/api/admin/people/auto-name')[1]
+  first=page()
+  self.assertEqual(self.change_permission(False,first,'stop1'),200)
+  self.assertEqual(self.change_permission(True,first,'old1'),409)
+  live=people_live.Live(self.admin,self.live.reader)
+  with opened(self.admin.store.db) as db:
+   live.poll(db)
+   self.assertNotIn(self.key,self.admin.album_index())
+   self.assertTrue(db.execute("SELECT 1 FROM processing_job WHERE kind='rescore-all' AND module='faces' AND state='queued'").fetchone())
+   self.assertEqual(self.change_permission(True,page(),'on2'),200)
+   live.poll(db)
+  status,page=self.request('/api/library/year/2018')
+  self.assertEqual(status,200)
+  self.assertNotIn(self.key,[p['id'] for e in page['events'] for p in e['photos']],self.system())
+
+ def test_recompared_without_a_sure_name_stays_out(self):
+  with patch.object(people_input,'EXAM','older'):
+   self.waiting()
+  self.result['faces'][0]['sure']=None
+  self.install()
+  with opened(self.admin.store.db) as db:
+   live=people_live.Live(self.admin,self.live.reader)
+   live.poll(db)
+   live.poll(db)
+  self.assertNotIn(self.key,self.admin.album_index())
+  self.assertEqual(self.system(),[])
+
+ def test_job_queued_after_choice_blocks_the_write(self):
+  self.waiting()
+  def choose(*args):
+   result=original(*args)
+   self.assertIn(self.key,result)
+   with opened(self.admin.store.db) as other:
+    other.execute("INSERT INTO processing_job(kind,module,retry,version,digest,total) VALUES('rescore-all','faces','race','v','x',1)")
+    other.commit()
+   return result
+  original=names.choose
+  with opened(self.admin.store.db) as db,patch.object(names,'choose',side_effect=choose) as decision:
+   self.live.poll(db)
+   decision.assert_called_once()
+  self.assertNotIn(self.key,self.admin.album_index())
+  self.assertEqual(self.system(),[])
+
+ def test_only_a_verified_snapshot_is_reused_and_jobs_block_placement(self):
+  self.waiting(started=False)
+  live=self.live
+  with opened(self.admin.store.db) as db,patch.object(people_input,'snapshot',wraps=people_input.snapshot) as snapshot:
+   live.poll(db);live.poll(db)
+   self.assertEqual(snapshot.call_count,1)
+   db.execute("INSERT INTO settings VALUES('people.announced','[]','')")
+   db.execute("INSERT INTO processing_job(kind,module,retry,version,digest,total) VALUES('rescore-all','faces','x',?,'x',1)",(live.verified_version,))
+   for state in ('queued','working','failed'):
+    db.execute("UPDATE processing_job SET state=? WHERE retry='x'",(state,));db.commit()
+    live.poll(db)
+    self.assertIsNone(live.seen)
+    self.assertNotIn(self.key,self.admin.album_index())
+   db.execute("UPDATE processing_job SET state='done' WHERE retry='x'");db.commit()
+   live.poll(db)
+   self.assertEqual(snapshot.call_count,3)
+   self.assertIn(self.key,self.admin.album_index())
+
+ def test_failed_comparison_before_the_update_does_not_block_a_current_index(self):
+  self.waiting()
+  with opened(self.admin.store.db) as db:
+   db.execute("""INSERT INTO processing_job(kind,module,retry,version,digest,total,state,attempts)
+                 VALUES('rescore-all','faces','replan:old','old','x',1,'failed',3)""")
+   db.commit()
+   people_live.Live(self.admin,self.live.reader).poll(db)
+   self.assertEqual(db.execute("SELECT state FROM processing_job WHERE retry='replan:old'").fetchone()[0],'failed')
+  self.assertIn(self.key,self.admin.album_index())
+
+ def failed_comparison(self,db):
+  self.live.poll(db)
+  job,version=db.execute("SELECT id,version FROM processing_job WHERE retry LIKE 'replan:%'").fetchone()
+  db.execute("UPDATE processing_job SET state='failed',attempts=3 WHERE id=?",(job,));db.commit()
+  self.live.poll(db)
+  self.assertIsNone(self.live.seen)
+  self.assertNotIn(self.key,self.admin.album_index())
+  return job,version
+
+ def test_changed_answer_after_failure_queues_the_new_version(self):
+  with patch.object(people_input,'EXAM','older'):self.waiting()
+  with opened(self.admin.store.db) as db:
+   job,old=self.failed_comparison(db)
+   db.execute("UPDATE person_birthday SET born='1982' WHERE member='ben'");db.commit()
+   version=people_input.snapshot(self.admin,include_pending=True).version
+   self.assertNotEqual(version,old)
+   self.live.poll(db)
+   self.assertEqual(db.execute("SELECT version FROM processing_job WHERE module='faces' AND state='queued'").fetchall(),[(version,)])
+   self.assertNotIn(self.key,self.admin.album_index())
+
+ def test_restart_retries_the_same_failed_input_once(self):
+  with patch.object(people_input,'EXAM','older'):self.waiting()
+  with opened(self.admin.store.db) as db:
+   job,_=self.failed_comparison(db)
+   live=people_live.Live(self.admin,self.live.reader)
+   live.poll(db)
+   self.assertEqual(db.execute("SELECT state,attempts FROM processing_job WHERE id=?",(job,)).fetchone(),('queued',2))
+   db.execute("UPDATE processing_job SET state='failed',attempts=3 WHERE id=?",(job,));db.commit()
+   live.poll(db);live.poll(db)
+   self.assertEqual(db.execute("SELECT state FROM processing_job WHERE id=?",(job,)).fetchone()[0],'failed')
+   self.assertIsNone(live.seen)
+  self.assertNotIn(self.key,self.admin.album_index())
+
+ def test_new_photo_after_failure_gets_a_new_comparison_and_placement(self):
+  from hosting.people_worker import VERSION
+  from test_admin_base import new_event
+  from hosting import screening
+  with patch.object(people_input,'EXAM','older'):self.waiting()
+  with opened(self.admin.store.db) as db:
+   job,old=self.failed_comparison(db)
+   self.server.uploads.screening.values=dict.fromkeys(screening.FIELDS,0.)
+   _,new=new_event(self,4)
+   source=people_input.snapshot(self.admin,include_pending=True)
+   self.assertNotEqual(source.version,old)
+   self.assertIn(new,source.files)
+   self.assertTrue(db.execute("SELECT 1 FROM processing_job WHERE kind='index-new' AND module='faces' AND state='queued'").fetchone())
+   self.live.poll(db)
+   self.assertNotIn(self.key,self.admin.album_index())
+   # Complete the reading for the new arrival. The earlier failed version still exists.
+   self.live.reader.save([(new,source.files[new][1],VERSION,'[]',300,200)])
+   self.install()
+   self.live.poll(db)
+   self.assertEqual(db.execute("SELECT state FROM processing_job WHERE id=?",(job,)).fetchone()[0],'failed')
+  self.assertIn(self.key,self.admin.album_index())
 
 if __name__=='__main__':unittest.main()
