@@ -1,7 +1,7 @@
 """The check of the pictures of a video for private things and documents.
 
-A video is held when one of its frames would hold a photo. One exception: a frame that only looks like a page or a
-screen needs words on it (`readable`). The frames come from the copy for watching, because that is
+A video is held when one of its frames would hold a photo as a document or a screenshot. A frame that only looks like a
+page or a screen needs words on it (`readable`). For private things video_private.py counts the frames. The frames come from the copy for watching, because that is
 what people see. A frame that cannot be checked is never let through: the video waits, and the check goes on where it
 stopped.
 """
@@ -12,11 +12,12 @@ import tempfile
 from PIL import Image
 
 try:
-    from . import document_scores, screening, video_copies
+    from . import document_scores, screening, video_copies, video_private
 except ImportError:
     import document_scores
     import screening
     import video_copies
+    import video_private
 
 EVERY = 2                                   # seconds between two frames
 MOST = 300                                  # frames of one video
@@ -86,7 +87,8 @@ def picture(ffmpeg, path, at, out, stop):
 
 def reasons(uploads, path):
     """Why a photo that looks like this would be held: a list of `document`, `screenshot` and `private`, or nothing. The
-    same readers, thresholds and learned rules as in `UploadStore._inspect_claim`; test_video_frames.py compares them."""
+    same readers and learned rules as in `UploadStore._inspect_claim`; test_video_frames.py compares them. `scene` beside
+    `private`: no part of the body is the reason (video_private.py)."""
     try:
         from . import uploads as photos
     except ImportError:
@@ -105,7 +107,7 @@ def reasons(uploads, path):
         uploads.document_failed = True
         raise Unavailable('documents') from error
     uploads.document_failed = False
-    document, hold, scores = 'document' if text['suspected'] else '', False, None
+    document, private_signs, scores = 'document' if text['suspected'] else '', [], None
     if uploads.screening:
         try:
             verdict = uploads.screening.check(path)
@@ -116,8 +118,8 @@ def reasons(uploads, path):
         if isinstance(verdict, screening.Admission):
             scores, seen = verdict.scores, verdict[1]
             id_card = getattr(verdict, 'id_card', None)
-            if private:
-                verdict = private.admit(scores)
+            private_signs = video_private.signs(scores, private and private.admit)
+            verdict = 'unavailable' if private_signs is None else 'hold' if private_signs else 'clear'
             features.update({key: scores[key] for key in ('paper', 'screen')})
             if id_card is not None:
                 features['id_card'] = id_card
@@ -128,7 +130,7 @@ def reasons(uploads, path):
         uploads.privacy_ok = verdict in ('clear', 'hold')
         if verdict not in ('clear', 'hold'):
             raise Unavailable('private')
-        hold = verdict == 'hold'
+        private_signs = private_signs or (['private'] if verdict == 'hold' else [])
         if seen in ('document', 'screenshot'):
             document = document or seen
     if module and (not uploads.screening or scores is not None) and not (uploads.ocr_function and text['suspected']):
@@ -139,7 +141,7 @@ def reasons(uploads, path):
             document = ''
     if document and not (text['suspected'] or readable(features)):
         document = ''
-    return [*([document] if document else []), *(['private'] if hold else [])]
+    return [*([document] if document else []), *private_signs]
 
 
 def readable(features):

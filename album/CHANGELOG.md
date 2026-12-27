@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-27 — One private-looking picture no longer holds a whole video
+
+- **Why.** A video has up to 300 pictures. In a video of a beach, a pool or water skiing one of them nearly always looked private, so most of these videos waited for a person.
+- **Now** a video waits as private when a part of the body shows in two of its pictures, or when at least half of its pictures look private. Documents and screenshots hold a video as before.
+- **Videos that wait already** get one second look by themselves after the update, only at the pictures that held them.
+- **The price.** A private moment of a second or two can pass. The owner chose this rule with that in mind.
+- **Not checked.** The rule was chosen on the videos of one family.
+
 ## 2026-12-27 — Fewer ordinary photos wait as private, and more identity cards do
 
 - **Why.** On photos judged one by one, the private check held most beach and pool photos, and still let a few bare ones through.

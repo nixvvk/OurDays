@@ -20,7 +20,7 @@ import time
 import uuid
 
 try:
-    from . import error_log, ffmpeg_tools, processing, ranges, video_backup, video_copies, video_frames, video_places, video_review, video_twins
+    from . import error_log, ffmpeg_tools, processing, ranges, video_backup, video_copies, video_frames, video_places, video_private, video_review, video_twins
 except ImportError:
     import error_log
     import ffmpeg_tools
@@ -30,6 +30,7 @@ except ImportError:
     import video_copies
     import video_frames
     import video_places
+    import video_private
     import video_review
     import video_twins
 
@@ -165,6 +166,7 @@ class Videos:
         self.match_after = [0, 0]           # when the faces may be compared again: usually, and while videos wait to be read
         self.turns = {}                     # video id -> [lock, the request that may write now]
         self.wake = threading.Event()       # a file has arrived in full
+        self.looked_again = False           # at the videos that an older rule held
         self.gave_up = {}                   # video id -> how its program failed at once
         self.postponed = {}                 # video id -> [failed tries, when to try again]
         self.thread = None
@@ -738,7 +740,9 @@ class Videos:
                 AND json_extract(details,'$.made')=1 ORDER BY rowid""").fetchall()
         row = next((row for row in rows if self.postponed.get(row['id'], (0, 0))[1] <= time.monotonic()), None)
         if not row:
-            return False
+            again = None if rows or self.looked_again else video_private.look_again(self.uploads)
+            self.looked_again |= again is not None
+            return bool(again)
         ident = row['id']
         if self.tools()['state'] == 'missing':
             self.postponed[ident] = [self.postponed.get(ident, (0, 0))[0], time.monotonic() + 600]
@@ -833,17 +837,19 @@ class Videos:
             return None
 
     def decide(self, ident, found, prints=None):
-        """All pictures are checked. One that would hold a photo holds the video."""
-        why = {reason for item in found for reason in item['why']}
+        """All pictures are checked. One document holds the video; for private pictures video_private.py counts them."""
         with closing(self.uploads.connect()) as db, db:
             db.execute('BEGIN IMMEDIATE')
             row = db.execute("SELECT * FROM video_files WHERE id=? AND status='processing'", (ident,)).fetchone()
             if not row:
                 return
             details = json.loads(row['details'])
+            look = details.pop('look')
+            details.update(frames=look.get('of', len(look['times'])), rule=video_private.RULE)
+            found = video_private.settle(found, details['frames'])
+            why = {reason for item in found for reason in item['why']}
             if min(details.get('width', SMALL), details.get('height', SMALL)) < SMALL:
                 found, why = [*found, {'at': 0, 'why': ['small']}], why | {'small'}
-            details['frames'] = len(details.pop('look')['times'])
             if prints:
                 details['prints'] = prints
             status, more = self.known_copy(db, row)         # the same video may have been added or removed since

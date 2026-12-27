@@ -82,7 +82,8 @@ a second computer before importing a large library. Keep your originals.
   to videos, because the app cannot see who is in them. On Windows they
   apply only to videos with labels in a Google Takeout. Look through the
   videos yourself first. The album checks pictures from a video, never
-  its sound, so watch a held video before you allow it.
+  its sound, so watch a held video before you allow it. A private moment
+  of a second or two can pass the check.
   The apps send MOV, MP4 and M4V, as well as older formats (3GP, AVI, WMV,
   MPEG, MTS, DV, MKV and WebM) when the album's FFmpeg supports them, and
   can leave out WhatsApp videos by file name. Unsupported formats are

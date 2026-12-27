@@ -84,7 +84,7 @@ Largest memory used (one video at a time): 370 to 385 MB for FFmpeg (with 4K), 3
 
 Open **Admin → Overview** and choose **Sort imports** (or open `#admin-held`). **Videos to check** appears below the photos whenever videos are waiting.
 
-**Some videos need no click.** The album adds a video by itself when it is sure of somebody in your family in it, the picture check found nothing and the date is a real one. This works for people whom the album has learned well, and only after you pressed **Got it** once in the overview. **Photos and videos the album added by itself**, on the same page, lists them, and **Back to Sort imports** takes one out again. Strangers in the picture do not hold a video back.
+**Some videos need no click.** The album adds a video by itself when it is sure of somebody in your family in it, the picture check does not hold it and the date is a real one. This works for people whom the album has learned well, and only after you pressed **Got it** once in the overview. **Photos and videos the album added by itself**, on the same page, lists them, and **Back to Sort imports** takes one out again. Strangers in the picture do not hold a video back.
 
 **Is there anybody who must stay out?** The album asks this once for videos that came without a list from the import app: from an older app, from a folder without names, or before the update.
 
@@ -92,9 +92,10 @@ Open **Admin → Overview** and choose **Sort imports** (or open `#admin-held`).
 - The other answer leaves them waiting. They also wait until you answer.
 - When you keep somebody out in the import app, the album waits with every video in which it cannot rule this person out. It cannot compare a face that is very small, blurred or turned away. Watch the video yourself when it matters.
 
-The other videos wait here: the picture check flagged a moment (these come first), the video looks like a copy of a hidden video ("Looks the same as a hidden video"), it has no date or only a guessed one, it is very small, or the album is not sure of anybody in it. A line above the videos says how many the album still looks at and why the others wait.
+The other videos wait here: the picture check found a page or a screen, or private pictures (these come first), the video looks like a copy of a hidden video ("Looks the same as a hidden video"), it has no date or only a guessed one, it is very small, or the album is not sure of anybody in it. A line above the videos says how many the album still looks at and why the others wait.
 
 - Each held card says why it is waiting and lists the times to look at. Neighbouring times with the same reason are one line, for example "0:00–0:10". Click a time to see that picture and jump the player to two seconds before it. Watch the whole video, because the album checks pictures only, not the sound.
+- **A short private moment can pass.** Beach and pool videos look private in a picture now and then, so a video waits only when a part of the body shows in two of its pictures, or when half of them look private.
 - **Say who is in it:** press the names on the card, one or more. This works even when the album found no face, for example for somebody seen from behind. A name marked "suggested name" is a guess of the album: press it to take it out. Nothing is saved until you press **Add to album**. You can correct such a name later, see below.
 - The card also says what the album knows: "Looking for faces, not ready yet", "No face found", or how many faces wait for a name. That line opens the faces of this video.
 - Press **Add to album** to place it in the album. When the picture check holds a video, the button is **Allow this video**. A private video asks you to tick a confirmation; a video without a date asks for a day.

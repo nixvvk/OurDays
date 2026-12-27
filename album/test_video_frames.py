@@ -132,7 +132,7 @@ class SameRulesTests(Checking):
                         patch.object(documents, 'admit', return_value=decision), patch.object(private, 'admit', side_effect=learned):
                     photo = self.photo(number)
                     try:
-                        frame = {'document' if why == 'screenshot' else why for why in video_frames.reasons(self.store, self.picture(number))}
+                        frame = {'document' if why == 'screenshot' else why for why in video_frames.reasons(self.store, self.picture(number)) if why != 'scene'}
                     except video_frames.Unavailable:
                         frame = 'unavailable'
                 self.assertEqual(frame, photo, (reader, text, rule, strict, self.suspected))
@@ -158,7 +158,7 @@ class SameRulesTests(Checking):
         said = screening.admission({**CALM, 'screen': .99, 'context': .9})
         with patch('hosting.uploads.ocr', tesseract), patch.object(self.store, 'ocr_function', None), \
                 patch.object(self.store, 'screening', SimpleNamespace(check=lambda path: said, failed=False)):
-            self.assertEqual(video_frames.reasons(self.store, self.picture(1)), ['private'])
+            self.assertEqual(video_frames.reasons(self.store, self.picture(1)), ['private', 'scene'])
 
 
 class StateTests(Checking):
@@ -204,13 +204,15 @@ class StateTests(Checking):
             details = self.settled(video, status)
             self.assertEqual((details['privacy'], details.get('found')), ('unavailable', [{'at': 0, 'why': ['small']}]) if status == 'similar' else ('clear', None))
 
-    def test_one_frame_holds_the_video_and_all_are_looked_at(self):
+    def test_two_private_frames_or_one_document_hold_the_video_and_all_are_looked_at(self):
         self.answers = {2: ['private'], 6: ['document', 'private']}
         details = self.settled(self.ready_to_check(), 'document')
         self.assertEqual((details['privacy'], details['found']), ('hold', [{'at': 2, 'why': ['private']}, {'at': 6, 'why': ['document', 'private']}]))
         self.assertEqual(self.looked, [0, 2, 4, 6])
-        self.answers = {6: ['private']}
+        self.answers = {0: ['private'], 6: ['private']}
         self.assertEqual(self.settled(self.ready_to_check('v-2'), 'similar')['privacy'], 'hold')
+        self.answers = {6: ['private']}
+        self.assertEqual(self.settled(self.ready_to_check('v-5'), 'ready')['privacy'], 'clear')
         self.answers = {0: ['screenshot']}
         self.assertEqual(self.settled(self.ready_to_check('v-3'), 'document')['privacy'], 'clear')
         self.answers = {}
@@ -241,7 +243,7 @@ class StateTests(Checking):
         self.assertEqual(self.looked, [0, 2, 2, 2, 4, 6], 'after the first such frame the answer is known')
 
     def test_a_stop_costs_one_frame(self):
-        self.answers = {2: ['private'], 4: lambda: self.store.stop.wait(20) and self.broken()}
+        self.answers = {2: ['private'], 4: lambda: self.store.stop.wait(20) and self.broken(), 6: ['private']}
         video = self.ready_to_check()
         self.store.videos.wake.set()
         self.until(lambda: 4 in self.looked)
@@ -249,7 +251,7 @@ class StateTests(Checking):
         self.answers[4] = []
         self.open_album()
         details = self.settled(video, 'similar')
-        self.assertEqual((self.looked, details['found']), ([0, 2, 4, 4, 6], [{'at': 2, 'why': ['private']}]))
+        self.assertEqual((self.looked, details['found']), ([0, 2, 4, 4, 6], [{'at': 2, 'why': ['private']}, {'at': 6, 'why': ['private']}]))
 
     def test_new_photos_go_first(self):
         def photo():

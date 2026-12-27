@@ -49,6 +49,8 @@ One JSON line of at most 2,048 bytes must contain version 1, the matching reques
 
   These are the starting values. [Your answers](#what-it-learns-from-your-answers) can move breasts (up to 0.70) and `context` (between 0.35 and 0.55) within fixed bounds; exposed genitals, anus, buttocks and `bare_small` never rise. Albums without the optional tables keep the earlier rule (`context >= 0.40` or genitals/breasts `>= 0.25`, or the `outdoor` / `private_scene` rule when only those two tables exist).
 
+  **Videos** count their pictures. A video waits as private when a part of the body shows in two of its pictures, or when at least half of its pictures would hold a photo. One sign is not enough, because in a video of a beach or a pool some picture nearly always looks private. The price: a private moment of a second or two can pass, so watch a video before you share it widely.
+
   Pose and erotic scores alone never hold a photo. The scores cannot establish the extent of exposure or predict accuracy. No rule catches everything. Review before sharing.
 - **Why this rule.** It is the maintainer's choice. In local checks, direct detections alone at 0.60 missed most private photos. Adding the scene check finds far more, and separating indoor/outdoor, private-scene and bare-skin competitions keeps ordinary swimwear and clothed family photos from piling up in Sort imports while still holding private photos.
 - **Training.** See [What it learns from your answers](#what-it-learns-from-your-answers). Thresholds learned under the 0.60 start are not reused. Automatic hiding requires verification for the current rule. Administrators can [recheck earlier imports](#recheck-earlier-imports) without changing their decisions.
