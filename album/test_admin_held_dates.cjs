@@ -46,10 +46,10 @@ test('the selected photos are added together with the typed dates',async()=>{
 test('the text beside the button names what is missing',()=>{
  const {ctx,type}=page(),all=ctx.held.unsure;for(const p of all)ctx.heldSelected.add(p.id);
  const says=(people,archive=false,waiting=false)=>ctx.heldMissing(all,waiting,archive,people);
- assert.equal(says(3),'Still need a date · 2; Still need people · 3');
- assert.match(says(0,true),/^Still need a date · 2; Old photos can be shared/);
+ assert.equal(says(3),'Still need a date · 2. Still need people · 3.');
+ assert.match(says(0,true),/^“Add to Old photos” is ready: it needs no date and no names\. Still need a date · 2\.$/);
  type('2024-06-02');
- assert.equal(says(1),'Still need people · 1');assert.equal(says(0),'');assert.equal(says(0,true),'');
+ assert.equal(says(1),'Still need people · 1.');assert.equal(says(0),'');assert.equal(says(0,true),'');
  assert.match(says(0,false,true),/^Wait/);
 });
 for(const lang of ['en','uk'])test(lang+' the field for all appears only when a photo needs a date',()=>{

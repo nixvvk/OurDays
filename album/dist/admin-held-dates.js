@@ -89,9 +89,9 @@ function heldMissing(chosen,waiting,archive,people){
  const dates=chosen.filter(HeldDates.missing).length,needs=[];
  if(dates)needs.push(`Still need a date · ${dates}`);
  if(people)needs.push(`Still need people · ${people}`);
- if(archive&&(dates||people||chosen.every(p=>p.document)))needs.push('Old photos can be shared without a date or names.');
- else if(!archive&&chosen.some(archiveChoice))needs.push('For Old photos, select only pictures with the Add to Old photos button.');
- return needs.join('; ');
+ if(archive&&(dates||people||chosen.every(p=>p.document)))needs.unshift('“Add to Old photos” is ready: it needs no date and no names.');
+ else if(!archive&&chosen.some(archiveChoice))needs.push('Some of the selected pictures cannot go to Old photos yet. First check the private ones and the documents.');
+ return needs.map(text=>/[.]$/.test(text)?text:text+'.').join(' ');
 }
 async function acceptGuessedDates(){
  const ready=HeldDates.guessedReady();

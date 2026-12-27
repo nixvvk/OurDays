@@ -5,6 +5,7 @@ import os
 import sqlite3
 import subprocess
 import sys
+import threading
 import unittest
 from types import SimpleNamespace
 from pathlib import Path
@@ -353,7 +354,10 @@ class Adding(Sure):
         self.assertTrue(self.look())
 
     def on_its_way(self):
-        """A video that the album has decided to add, and that no event shows yet."""
+        """A video that the album has decided to add, and that no event shows yet. The album's own thread leaves it alone:
+        it would place the video before the test has changed something."""
+        place, here = video_places.place_next, threading.get_ident()
+        self.enterContext(patch.object(video_places, 'place_next', lambda store: threading.get_ident() == here and place(store)))
         video = self.waits()
         self.compare({self.ids(video)[0]: self.member})
         self.assertTrue(video_own.step(self.store, self.server.admin))

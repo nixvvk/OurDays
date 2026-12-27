@@ -3087,7 +3087,7 @@ class Admin:
   ordinary.intersection_update(i['id'] for i in waiting if kind(i)=='document')
   if ordinary:totals['ordinary']=len(ordinary)
   # Suggestions only. Use the existing colour samples and face index.
-  prints={};guessed={}
+  prints={}
   if gated:
    undated={i['id'] for i in waiting if not i['date'] and kind(i)=='unmatched'}
    if undated:
@@ -3095,7 +3095,8 @@ class Admin:
     except ImportError:import old_prints
     with opened(self.store.db) as db:prints=old_prints.suggest(self,db,undated)
     # The day of saving says nothing about the picture: it may be an old one. Such a card has the button, no list of its own.
-    guessed={i['id']:prints.pop(i['id'])[1] for i in waiting if i.get('guess') and i['id'] in prints}
+    for i in waiting:
+     if i.get('guess'):prints.pop(i['id'],None)
    if prints or category in ('prints','undated'):
     totals['prints']=sum(bool(result[0]) for result in prints.values())
     totals['undated']=len(prints)-totals['prints']
@@ -3123,12 +3124,14 @@ class Admin:
   limit=limit if limit in (24,48,96) else HELD_PAGE
   offset=offset//limit*limit
   page=unsure[offset:offset+limit]
-  document_prints={}
-  if gated and category in ('all','document','ordinary'):
+  document_prints={};by_hand={}
+  if gated and category in ('all','document','ordinary','unmatched'):
    try:from . import old_prints
    except ImportError:import old_prints
    with opened(self.store.db) as db:
     document_prints=old_prints.available(self,db,[i['id'] for i in page if kind(i)=='document'],documents=True)
+    # Any other cleared picture too: only a person knows that it shows an old print.
+    by_hand=old_prints.available(self,db,[i['id'] for i in page if kind(i)=='unmatched'],chosen=True)
   settings=self.store.site_settings();members=settings['members'];names={m['id'] for m in members}
   with contextlib.closing(self.store.uploads.connect()) as con:
    labels={b:self.store.uploads.import_sender(json.loads(raw).get('import',{}),members) for b in {i['batch'] for i in page} for raw, in con.execute('SELECT payload FROM upload_batches WHERE id=?',(b,))}
@@ -3148,12 +3151,11 @@ class Admin:
    for size in ('thumb','preview','full'):card[size]=f"/api/admin/held-media/{i['id']}/{size}"
    card['category']=kind(i)
    if i['id'] in document_prints:card['documentPrintProof']=document_prints[i['id']][2]
-   if i['id'] in guessed and category in ('all','unmatched'):card['archiveProof']=guessed[i['id']]
+   if i['id'] in by_hand:card['archiveProof']=by_hand[i['id']][2]
    if i['id'] in prints:
     reason,proof=prints[i['id']]
     card['printKind']=reason or 'undated'
     if category in ('prints','undated'):card['printProof']=proof
-    elif category in ('all','unmatched'):card['archiveProof']=proof
    raw=source[i['id']]
    if raw and raw[2]:card['awaitPeople']=True
    if i['id'] in suggested:card['names']=suggested[i['id']]
@@ -3238,7 +3240,8 @@ class Admin:
    if documents and item['status']=='document':
     if item.get('private') or (item['date'] and entry.get('ignoreCaptureDate') is not True):
      raise FileExistsError('Check the selected prints and their dates again.')
-   elif payload.get('oldPhotos') is True and (item.get('private') or item['status']!='similar' or item['date']):
+   elif payload.get('oldPhotos') is True and (item.get('private') or item['status']!='similar' or
+     item['date'] and entry.get('ignoreCaptureDate') is not True):
     raise FileExistsError('Refresh the undated photos before adding them.')
    if item.get('private'):
     expires,proof=self.previews.viewed.get((session_key,photo),(0,None))
@@ -3267,7 +3270,7 @@ class Admin:
    def check_prints(db):
     if paper and not old_prints.unchanged(self,db,paper,documents=True):
      raise FileExistsError('Check the selected prints and their dates again.')
-    if undated and not old_prints.unchanged(self,db,undated):
+    if undated and not old_prints.unchanged(self,db,undated,chosen=True):
      raise FileExistsError('Refresh the undated photos before adding them.')
   results=uploads.held_add_many(rows,batch,reviewed=reviewed,check_prints=check_prints,admin=self)
   if not results:return dict(ok=True,added=0,stayed=len(rows),events=0)

@@ -1905,6 +1905,8 @@ function heldLabels(){
  return labels;
 }
 function archiveChoice(p){return !p.private&&(p.document?p.documentPrintProof:p.archiveProof)}
+// A picture with a recorded date is seldom an old print. It needs no button of its own: tick it and use the one above.
+function archiveButton(p){return archiveChoice(p)&&(p.document||!p.date)}
 function heldEligible(p){return !p.private||heldChecked.has(p.id)}
 function privateTab(kind){return ['sensitive','recheck','flagged','unverified'].includes(kind)}
 function resumeTab(kind){return kind==='sensitive'||kind==='recheck'}
@@ -1960,7 +1962,7 @@ function renderHeld(){
    ${p.petFound?'<strong class="paper-alert">Програма знайшла тварину</strong>':''}
    ${p.needPeople?'<small>Відправник просив фото, де є щонайменше двоє членів родини</small>':''}
    ${p.screenshot?'<strong class="paper-alert">Схоже на знімок екрана</strong>':p.document?'<strong class="paper-alert">Схоже на документ</strong>':''}${p.private?`<strong class="paper-alert">${held.recheck&&heldKind==='recheck'?'Оголеності не виявлено':held.recheck&&heldKind==='unverified'?'Потрібна ручна перевірка':p.unavailable?'Перевірку приватності не завершено':'Можливо інтимне'}</strong><small data-private-note>${heldKind==='recheck'?'Перегляньте тут або відновіть імпорт перевірених фото вище.':'Перевірте окремо, перш ніж показати іншим.'}</small><button type="button" class="held-confirm" data-held-confirm hidden>Можна показати всім · вибрати</button>`:''}
-   ${archiveChoice(p)?'<button type="button" class="admin-restore" data-print-document disabled>Додати до старих фото</button><small>Це перезняте старе фото? Рік та імена можна не вказувати.</small>':''}
+   ${archiveButton(p)?'<button type="button" class="admin-restore" data-print-document disabled>Додати до старих фото</button><small>Це перезняте старе фото? Рік та імена можна не вказувати.</small>':''}
    ${HeldDates.field(p)}
    ${p.unmapped||suggested.length<(p.suggested||[]).length?'<strong class="paper-alert">Перевірте імена з фототеки</strong>':''}
    ${suggested.length?`<small>Імена з імпорту · ${suggested.map(id=>esc(labels.get(id))).join(', ')}</small>`:''}
@@ -2049,8 +2051,8 @@ function updateHeld(){
    // A selected print below the viewport must finish loading even if
    // the administrator stays at the bulk controls.
    if(check&&image.loading==='lazy')image.loading='eager';
-   if(archiveChoice(photo))card.querySelector('[data-print-document]').disabled=!image.naturalWidth;
-   else{
+   if(archiveButton(photo))card.querySelector('[data-print-document]').disabled=!image.naturalWidth;
+   if(!archiveChoice(photo)){
     card.querySelector('[data-held-add]').disabled=!image.naturalWidth;
     continue;
    }
@@ -2194,7 +2196,8 @@ async function addOldPhotos(chosen,fromQueue=false){
  const documents=chosen.some(p=>p.document);
  const dated=chosen.filter(p=>p.date).length;
  const photos=chosen.map(p=>({photo:p.id,members:[...(heldPeople.get(p.id)||[])],...HeldNames.sent(p.id),differentPhoto:true,
-  ...(p.document?{printProof:p.documentPrintProof,notDocument:true,ignoreCaptureDate:!!p.date}:{printProof:fromQueue?p.archiveProof:p.printProof})}));
+  ...(p.document?{printProof:p.documentPrintProof,notDocument:true}:{printProof:fromQueue?p.archiveProof:p.printProof}),
+  ...(p.document||p.date?{ignoreCaptureDate:!!p.date}:{})}));
  const note=documents?'Усі вибрані зображення перевірено. Це старі фото без документів чи знімків екрана. Додати їх до сімейного альбому лише з вибраними іменами.':
   'Я перевірив ці старі фото. Показати їх родині без дати. Додати лише вибрані імена.';
  const warning=dated?'\n\n'+'Знімки із записаною датою'+' · '+dated+'\n'+'В альбомі буде вказано «Рік невідомий». Дати в оригінальних файлах збережуться.':'';

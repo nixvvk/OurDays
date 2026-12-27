@@ -1773,7 +1773,7 @@ class UploadStore:
    # Only the revalidated administrator print path can discard a camera
    # date for album display. Preserve the source metadata for undo.
    supplied=item.get('date') or d.get('date')
-   if old_print==r['id'] and r['status']=='document' and item.get('date')=='':supplied=''
+   if old_print==r['id'] and item.get('date')=='':supplied=''
    if supplied and supplied==d.get('date','')[:10]:supplied=d['date']
    date=capture_date(supplied)
    partial=item.get('datePrecision') if 'import' in spec else None
@@ -2533,7 +2533,7 @@ class UploadStore:
   r=con.execute("SELECT batch,status,payload FROM upload_files WHERE id=? AND status IN ('similar','document')",(ident,)).fetchone()
   if not r:raise LookupError('This photo is no longer waiting. Refresh the page.')
   d=json.loads(r['payload'])
-  if old_print==ident and r['status']=='document':d['date']=''
+  if old_print==ident:d['date']=''
   date=capture_date(d.get('date')) or guessed_dates.confirm_date(d,entered)
   if (self.screening or 'privacy' in d) and d.get('privacy')!='clear' and privacy_checked is not True:
    raise ValueError('This photo needs a private review by an administrator')

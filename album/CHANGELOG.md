@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-27 — Any waiting picture can go to Old photos
+
+- **Why.** Old prints that somebody photographed again with a phone carry a wrong day: a guessed one, or the day of the second photograph. The button **Add to Old photos** was missing on many of them, so a whole group could not be moved at once, and the page asked for a capture date that nobody knows.
+- **Now** an administrator ticks the pictures and presses **Add to Old photos** once. It takes every picture that is not marked as private. Names stay, the day goes. The page says first that no date is needed.
+- **Undo** brings the pictures back with the day they had.
+- **Not checked.** A real phone.
+
 ## 2026-12-27 — One private-looking picture no longer holds a whole video
 
 - **Why.** A video has up to 300 pictures. In a video of a beach, a pool or water skiing one of them nearly always looked private, so most of these videos waited for a person.

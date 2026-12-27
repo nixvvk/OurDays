@@ -1905,6 +1905,8 @@ function heldLabels(){
  return labels;
 }
 function archiveChoice(p){return !p.private&&(p.document?p.documentPrintProof:p.archiveProof)}
+// A picture with a recorded date is seldom an old print. It needs no button of its own: tick it and use the one above.
+function archiveButton(p){return archiveChoice(p)&&(p.document||!p.date)}
 function heldEligible(p){return !p.private||heldChecked.has(p.id)}
 function privateTab(kind){return ['sensitive','recheck','flagged','unverified'].includes(kind)}
 function resumeTab(kind){return kind==='sensitive'||kind==='recheck'}
@@ -1960,7 +1962,7 @@ function renderHeld(){
    ${p.petFound?'<strong class="paper-alert">Pet found by the app</strong>':''}
    ${p.needPeople?'<small>The sender asked for photos with at least two family members</small>':''}
    ${p.screenshot?'<strong class="paper-alert">Looks like a screenshot</strong>':p.document?'<strong class="paper-alert">Looks like a document</strong>':''}${p.private?`<strong class="paper-alert">${held.recheck&&heldKind==='recheck'?'No exposure flagged':held.recheck&&heldKind==='unverified'?'Needs a manual check':p.unavailable?'Privacy check incomplete':'May be intimate'}</strong><small data-private-note>${heldKind==='recheck'?'Review here or resume cleared imports above.':'Review individually before sharing.'}</small><button type="button" class="held-confirm" data-held-confirm hidden>Safe to share · select</button>`:''}
-   ${archiveChoice(p)?'<button type="button" class="admin-restore" data-print-document disabled>Add to Old photos</button><small>Rephotographed print? You can leave the year and names unknown.</small>':''}
+   ${archiveButton(p)?'<button type="button" class="admin-restore" data-print-document disabled>Add to Old photos</button><small>Rephotographed print? You can leave the year and names unknown.</small>':''}
    ${HeldDates.field(p)}
    ${p.unmapped||suggested.length<(p.suggested||[]).length?'<strong class="paper-alert">Check the library names</strong>':''}
    ${suggested.length?`<small>Names from import · ${suggested.map(id=>esc(labels.get(id))).join(', ')}</small>`:''}
@@ -2049,8 +2051,8 @@ function updateHeld(){
    // A selected print below the viewport must finish loading even if
    // the administrator stays at the bulk controls.
    if(check&&image.loading==='lazy')image.loading='eager';
-   if(archiveChoice(photo))card.querySelector('[data-print-document]').disabled=!image.naturalWidth;
-   else{
+   if(archiveButton(photo))card.querySelector('[data-print-document]').disabled=!image.naturalWidth;
+   if(!archiveChoice(photo)){
     card.querySelector('[data-held-add]').disabled=!image.naturalWidth;
     continue;
    }
@@ -2194,7 +2196,8 @@ async function addOldPhotos(chosen,fromQueue=false){
  const documents=chosen.some(p=>p.document);
  const dated=chosen.filter(p=>p.date).length;
  const photos=chosen.map(p=>({photo:p.id,members:[...(heldPeople.get(p.id)||[])],...HeldNames.sent(p.id),differentPhoto:true,
-  ...(p.document?{printProof:p.documentPrintProof,notDocument:true,ignoreCaptureDate:!!p.date}:{printProof:fromQueue?p.archiveProof:p.printProof})}));
+  ...(p.document?{printProof:p.documentPrintProof,notDocument:true}:{printProof:fromQueue?p.archiveProof:p.printProof}),
+  ...(p.document||p.date?{ignoreCaptureDate:!!p.date}:{})}));
  const note=documents?'I checked every selected picture. These are old photos and contain no documents or screenshots. Share them with the family. Only the names I selected will be added.':
   'I checked these old photos. Share them with the family without a date. Only the names I selected will be added.';
  const warning=dated?'\n\n'+'Pictures with a recorded date'+' · '+dated+'\n'+'The album will show Year unknown. Original dates are preserved in the files.':'';
