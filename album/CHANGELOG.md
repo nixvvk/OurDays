@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-27 — Automatic hiding stays on while its verification still holds
+
+- When the check for intimate photos learns from an answer, automatic hiding no longer switches off each time. It stays on while the 60 photos that an administrator verified still prove the same.
+- Stricter limits keep the verified list. Looser limits shorten it, and the verification ends as soon as one of the 60 is no longer found.
+- The verification also ends when somebody calls a photo of the list safe, is not sure about it or brings it back.
+- The card "Private content" says in one sentence why automatic hiding is still on, or why it went off.
+
 ## 2026-12-27 — The check for intimate photos learns from Sort imports
 
 - **Safe to share** followed by adding the photo, and the two buttons of the review list, now teach the check like an answer in a private round. Several answers are needed, one click on many photos counts as three, and newer answers can correct an old one.
