@@ -1,4 +1,6 @@
-"""One fixed verification per filter rule. Only that population can earn permission."""
+"""One fixed verification per filter rule. Only that population can earn permission.
+
+A verification of the private filter stays valid under new limits when its 60 answers still prove the same: see keep()."""
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -101,6 +103,52 @@ def verified(db, module, admin):
 def approved(db, module, admin):
     row = verified(db, module, admin)
     return json.loads(row[1]) if row and row[3] else {}
+
+
+def evidence(worker, db):
+    """The saved scores of the verified list, read before the writer: (audit, {photo: scores}), or None."""
+    row = verified(db, worker.module, worker.admin)
+    return (row[0], worker.cached(list(json.loads(row[1])), worker.index)) if row else None
+
+
+def doubted(db, module, pool):
+    """Somebody has called a photo of the list safe, was not sure about one, or has brought one back."""
+    return db.execute("""SELECT 1 FROM json_each(:pool) p JOIN photo_hold h ON h.photo=p.key
+            WHERE h.reason=:module AND h.released IS NOT NULL
+        UNION ALL SELECT 1 FROM training_answer a LEFT JOIN training_question q ON q.id=a.question
+            WHERE a.module=:module AND a.undone IS NULL AND a.answer!='hide'
+            AND coalesce(a.signal,json_extract(q.subject,'$.photos[0]')) IN (SELECT key FROM json_each(:pool))
+        LIMIT 1""", dict(pool=pool, module=module)).fetchone()
+
+
+def keep(db, module, admin, passed, before, after, scores=None):
+    """Carry a passed verification over to limits that the answers have just changed. Call it with verified() of the
+    old rule, after the new one is saved.
+
+    The permission never covered the limits in general, only the photos of one fixed list, of which 60 drawn by chance
+    were all right. Stricter limits still find the whole list. Under any others the list shrinks to the photos that
+    are still found, and the 60 speak for it only when all of them are among these. The list never grows. The limits
+    do not depend on the 60, because the answers of a verification teach nothing."""
+    audit, raw, sample, switched = passed
+    pool, sample = json.loads(raw), json.loads(sample)
+    if doubted(db, module, raw):
+        return
+    old, new = screening.limits(before), screening.limits(after)
+    if any(new[k] > old[k] for k in new):
+        known = scores[1] if scores and scores[0] == audit else {}
+        pool = {p: kind for p, kind in pool.items()
+                if p in known and screening.classify(known[p], new) == 'hold'}
+        if not set(sample) <= pool.keys():
+            return
+    upper = bound(len(pool), len(sample), 0)
+    key = policy(db, module, reader(admin, module))
+    # Another verification of the same limits, passed or not, has the last word about them.
+    if upper > .05 or not key or db.execute("SELECT 1 FROM training_audit WHERE module=? AND policy=? AND id!=?",
+                                            (module, key, audit)).fetchone():
+        return
+    db.execute("""UPDATE training_audit SET version=(SELECT version FROM training_module WHERE module=?),
+        policy=?,candidates=?,bound=?,state='passed',enabled=? WHERE id=?""",
+               (module, key, json.dumps(pool), upper, switched, audit))
 
 
 def toggle(db, module, admin, actor, enabled):

@@ -175,6 +175,7 @@ def undo(admin, db, module, run, actor, *, view=None):
 
 def recalculate(admin, db, module, restore=None, *, view=None, empty=False):
     version, previous = rule(db, module)
+    passed = None
     if restore is not None:
         if type(restore) is not int or not 1 <= restore < version:
             raise ValueError('Invalid request')
@@ -200,10 +201,19 @@ def recalculate(admin, db, module, restore=None, *, view=None, empty=False):
         if not learn:
             return None
         encoded = json.dumps(learn(db, json.loads(previous)), allow_nan=False)
+        if module == 'nudity':
+            try:
+                from . import filter_audit
+            except ImportError:
+                import filter_audit
+            passed = filter_audit.verified(db, module, admin)
     db.execute('INSERT INTO training_rule VALUES(?,?,?,?,?,?)',
                (module, version+1, encoded, time.time(), 'restore' if restore else 'answers', count))
     db.execute("UPDATE training_audit SET state='paused',enabled=0 WHERE module=? AND state IN ('passed','running')", (module,))
     db.execute('UPDATE training_module SET version=version+1 WHERE module=?', (module,))
+    if passed:
+        filter_audit.keep(db, module, admin, passed, json.loads(previous), json.loads(encoded),
+                          getattr(view, 'verified_scores', None))
     targets = view.targets if view else getattr(admin, 'training_targets', {}).get(module)
     return start(db, module, list(targets(db)) if targets else [])
 

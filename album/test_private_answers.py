@@ -14,8 +14,8 @@ from test_uploads import photo_at
 FEMALE, MALE, BREAST = s.ZONES
 
 
-@unittest.skipUnless(HAVE_IMAGES, 'needs Pillow and pillow-heif (.venv-upload)')
-class PrivateAnswers(AdminBase):
+class PrivateBase(AdminBase):
+    """An album whose privacy check answers with the scores in `self.values`. test_kept_verification.py uses it too."""
     uploads = True
 
     def setUp(self):
@@ -90,6 +90,39 @@ class PrivateAnswers(AdminBase):
                 if not processing.work(db, dict(nudity=self.worker)):
                     time.sleep(.02)
 
+    def review(self, photos):
+        with closing(self.store.connect()) as db, db:
+            db.executemany("INSERT INTO review_items(kind,photo,score,source,created_at) VALUES('sensitive',?,.5,'reader','2020')",
+                           ((p,) for p in photos))
+
+    def published(self, count, **values):
+        """Photos of the album with these scores in the check's own store."""
+        self.values = {}
+        ids = []
+        for n in range(count):
+            self.seed += 1
+            data = photo_at(self.seed, '2020-05-04T11:00:00')
+            batch = self.store.create({'title': 'Day', 'place': '', 'target': '', 'kind': 'day'})['id']
+            ident = self.store.receive(batch, 'f', 'f.jpg', io.BytesIO(data), len(data))['id']
+            checked(self.store, batch)
+            self.store.publish(batch, {'photos': [{'id': ident, 'members': ['ben'], 'differentPhoto': True}]})
+            ids.append('upload-'+ident)
+        self.store.close()
+        self.values = {dict(female=FEMALE, male=MALE, breast=BREAST).get(k, k): v for k, v in values.items()}
+        index = self.server.admin.review_index()
+        for p in ids:
+            self.worker.cache.erase(p)
+            self.worker.score(p, index[p][1])
+        return ids
+
+    def decide(self, photos, action):
+        self.review(photos)
+        status, result = self.request('/api/admin/review/decide', dict(kind='sensitive', photos=photos, action=action))
+        self.assertEqual((status, result.get('decided')), (200, len(photos)), result)
+
+
+@unittest.skipUnless(HAVE_IMAGES, 'needs Pillow and pillow-heif (.venv-upload)')
+class PrivateAnswers(PrivateBase):
     def test_adding_private_photos_teaches_and_clears_the_mark_of_others_without_adding_them(self):
         self.login()
         ids = self.waiting(7, breast=.42)
@@ -179,36 +212,6 @@ class PrivateAnswers(AdminBase):
         self.assertEqual(len(self.answers()), count)  # nobody was asked about these
         self.assertEqual(self.request('/api/admin/held/undo', dict(batch=result['batch']))[1]['taken'], 6)
         self.assertEqual(set(self.privacy(ids)), {'clear'})
-
-    def review(self, photos):
-        with closing(self.store.connect()) as db, db:
-            db.executemany("INSERT INTO review_items(kind,photo,score,source,created_at) VALUES('sensitive',?,.5,'reader','2020')",
-                           ((p,) for p in photos))
-
-    def published(self, count, **values):
-        """Photos of the album with these scores in the check's own store."""
-        self.values = {}
-        ids = []
-        for n in range(count):
-            self.seed += 1
-            data = photo_at(self.seed, '2020-05-04T11:00:00')
-            batch = self.store.create({'title': 'Day', 'place': '', 'target': '', 'kind': 'day'})['id']
-            ident = self.store.receive(batch, 'f', 'f.jpg', io.BytesIO(data), len(data))['id']
-            checked(self.store, batch)
-            self.store.publish(batch, {'photos': [{'id': ident, 'members': ['ben'], 'differentPhoto': True}]})
-            ids.append('upload-'+ident)
-        self.store.close()
-        self.values = {dict(female=FEMALE, male=MALE, breast=BREAST).get(k, k): v for k, v in values.items()}
-        index = self.server.admin.review_index()
-        for p in ids:
-            self.worker.cache.erase(p)
-            self.worker.score(p, index[p][1])
-        return ids
-
-    def decide(self, photos, action):
-        self.review(photos)
-        status, result = self.request('/api/admin/review/decide', dict(kind='sensitive', photos=photos, action=action))
-        self.assertEqual((status, result.get('decided')), (200, len(photos)), result)
 
     def test_the_review_list_teaches_a_hide_at_once_and_one_click_is_worth_little(self):
         photos = self.published(9, breast=.23)
