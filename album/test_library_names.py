@@ -372,7 +372,7 @@ class WaitingPhotoTests(AdminBase):
    live.poll(db);live.poll(db)
    self.assertEqual(snapshot.call_count,1)
    db.execute("INSERT INTO settings VALUES('people.announced','[]','')")
-   db.execute("INSERT INTO processing_job(kind,module,retry,version,digest,total) VALUES('rescore-all','faces','x','v','x',1)")
+   db.execute("INSERT INTO processing_job(kind,module,retry,version,digest,total) VALUES('rescore-all','faces','x',?,'x',1)",(live.verified_version,))
    for state in ('queued','working','failed'):
     db.execute("UPDATE processing_job SET state=? WHERE retry='x'",(state,));db.commit()
     live.poll(db)
@@ -380,7 +380,72 @@ class WaitingPhotoTests(AdminBase):
     self.assertNotIn(self.key,self.admin.album_index())
    db.execute("UPDATE processing_job SET state='done' WHERE retry='x'");db.commit()
    live.poll(db)
-   self.assertEqual(snapshot.call_count,2)
+   self.assertEqual(snapshot.call_count,3)
    self.assertIn(self.key,self.admin.album_index())
+
+ def test_failed_comparison_before_the_update_does_not_block_a_current_index(self):
+  self.waiting()
+  with opened(self.admin.store.db) as db:
+   db.execute("""INSERT INTO processing_job(kind,module,retry,version,digest,total,state,attempts)
+                 VALUES('rescore-all','faces','replan:old','old','x',1,'failed',3)""")
+   db.commit()
+   people_live.Live(self.admin,self.live.reader).poll(db)
+   self.assertEqual(db.execute("SELECT state FROM processing_job WHERE retry='replan:old'").fetchone()[0],'failed')
+  self.assertIn(self.key,self.admin.album_index())
+
+ def failed_comparison(self,db):
+  self.live.poll(db)
+  job,version=db.execute("SELECT id,version FROM processing_job WHERE retry LIKE 'replan:%'").fetchone()
+  db.execute("UPDATE processing_job SET state='failed',attempts=3 WHERE id=?",(job,));db.commit()
+  self.live.poll(db)
+  self.assertIsNone(self.live.seen)
+  self.assertNotIn(self.key,self.admin.album_index())
+  return job,version
+
+ def test_changed_answer_after_failure_queues_the_new_version(self):
+  with patch.object(people_input,'EXAM','older'):self.waiting()
+  with opened(self.admin.store.db) as db:
+   job,old=self.failed_comparison(db)
+   db.execute("UPDATE person_birthday SET born='1982' WHERE member='ben'");db.commit()
+   version=people_input.snapshot(self.admin,include_pending=True).version
+   self.assertNotEqual(version,old)
+   self.live.poll(db)
+   self.assertEqual(db.execute("SELECT version FROM processing_job WHERE module='faces' AND state='queued'").fetchall(),[(version,)])
+   self.assertNotIn(self.key,self.admin.album_index())
+
+ def test_restart_retries_the_same_failed_input_once(self):
+  with patch.object(people_input,'EXAM','older'):self.waiting()
+  with opened(self.admin.store.db) as db:
+   job,_=self.failed_comparison(db)
+   live=people_live.Live(self.admin,self.live.reader)
+   live.poll(db)
+   self.assertEqual(db.execute("SELECT state,attempts FROM processing_job WHERE id=?",(job,)).fetchone(),('queued',2))
+   db.execute("UPDATE processing_job SET state='failed',attempts=3 WHERE id=?",(job,));db.commit()
+   live.poll(db);live.poll(db)
+   self.assertEqual(db.execute("SELECT state FROM processing_job WHERE id=?",(job,)).fetchone()[0],'failed')
+   self.assertIsNone(live.seen)
+  self.assertNotIn(self.key,self.admin.album_index())
+
+ def test_new_photo_after_failure_gets_a_new_comparison_and_placement(self):
+  from hosting.people_worker import VERSION
+  from test_admin_base import new_event
+  from hosting import screening
+  with patch.object(people_input,'EXAM','older'):self.waiting()
+  with opened(self.admin.store.db) as db:
+   job,old=self.failed_comparison(db)
+   self.server.uploads.screening.values=dict.fromkeys(screening.FIELDS,0.)
+   _,new=new_event(self,4)
+   source=people_input.snapshot(self.admin,include_pending=True)
+   self.assertNotEqual(source.version,old)
+   self.assertIn(new,source.files)
+   self.assertTrue(db.execute("SELECT 1 FROM processing_job WHERE kind='index-new' AND module='faces' AND state='queued'").fetchone())
+   self.live.poll(db)
+   self.assertNotIn(self.key,self.admin.album_index())
+   # Complete the reading for the new arrival. The earlier failed version still exists.
+   self.live.reader.save([(new,source.files[new][1],VERSION,'[]',300,200)])
+   self.install()
+   self.live.poll(db)
+   self.assertEqual(db.execute("SELECT state FROM processing_job WHERE id=?",(job,)).fetchone()[0],'failed')
+  self.assertIn(self.key,self.admin.album_index())
 
 if __name__=='__main__':unittest.main()

@@ -22,7 +22,7 @@ class Sure(Comparing):
         self.allow(self.member)
         self.read_news()
         self.change('UPDATE people_generation SET active=?', 'b'*32)
-        self.live = SimpleNamespace(seen=None, admin=self.server.admin, reader=self.reader,
+        self.live = SimpleNamespace(seen=None, verified_version='v', admin=self.server.admin, reader=self.reader,
                                     people=SimpleNamespace(path=self.root / 'checked'))
         self.live.people.path.touch()
         self.store.processing_handlers['faces'] = self.live
