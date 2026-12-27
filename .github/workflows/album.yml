@@ -6,7 +6,7 @@ name: Album tests
 
 on:
   pull_request:
-    paths: ['album/**', 'scripts/*support-report.py', 'scripts/*album-service.py', 'scripts/test-service-*.py', 'scripts/home_service/**', 'scripts/*run-tests.py', 'scripts/test_run_tests.py', 'scripts/check-tv-browser.py', 'scripts/check-admin-browser.py', 'scripts/stage-tv.py', 'tv/**', 'scripts/check-docs.py', 'scripts/test_check_docs.py', '.github/workflows/album.yml', '!**/*.md']
+    paths: ['album/**', 'scripts/*support-report.py', 'scripts/*album-service.py', 'scripts/test-service-*.py', 'scripts/home_service/**', 'scripts/*run-tests.py', 'scripts/test_run_tests.py', 'scripts/check-tv-browser.py', 'scripts/check-admin-browser.py', 'scripts/stage-tv.py', 'scripts/measure-names.py', 'tv/**', 'scripts/check-docs.py', 'scripts/test_check_docs.py', '.github/workflows/album.yml', '!**/*.md']
   push:
     branches: [main]
   workflow_dispatch:
