@@ -138,8 +138,9 @@ def stale(admin, db, rows):
     invalid = set(asked)
     if admin is None:
         return invalid
-    revision, ready, active = db.execute('SELECT revision,ready,active FROM people_generation').fetchone()
-    if revision != ready or not active or getattr(admin.store, 'recognition_block', None):
+    # A previous manual addition can advance the revision while the next card still offers this name.
+    active, = db.execute('SELECT active FROM people_generation').fetchone()
+    if not active or getattr(admin.store, 'recognition_block', None):
         return invalid
     path = people_generation.filename(admin.store.db, active)
     if path.is_symlink() or not path.is_file():
