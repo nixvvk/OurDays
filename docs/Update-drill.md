@@ -20,7 +20,7 @@ sudo python3 -B scripts/rehearse-update.py --service --from v0.1.0-preview.5
 
 | | Local, without `--service` | Real service, `--service` |
 | --- | --- | --- |
-| Computer | macOS, Linux or Windows | A Linux computer that you can throw away, with systemd, `sudo` and `git`. The workflow uses a fresh one from GitHub |
+| Computer | macOS, Linux or Windows | A Debian or Ubuntu computer that you can throw away, with systemd, `sudo`, `apt-get` and `git`. The workflow uses a fresh one from GitHub |
 | Source | A full clone with the tag of `--from` (`git fetch --tags`) | The same, checked out at the commit to test |
 | Python | `album/.venv` with the album's requirements. Both versions run in it | Python 3.12, 3.13 or 3.14 with `venv`, and the internet for the packages |
 | FFmpeg | not needed | not installed at the start. The script installs it halfway |
