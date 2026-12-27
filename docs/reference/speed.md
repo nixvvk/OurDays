@@ -1,10 +1,10 @@
 ---
 title: Speed measurements
-summary: Measured timings for a home album at 1,000, 10,000 and 50,000 made-up photos, compared against the 10,000-photo target limits, the time and memory that a video needs, updating an album with 20,000 photos, looking for the family in photos without names (`POST /api/import/look`) on 1 and 2 cores, and running with approved recognition models on 1 GB and 2 GB small-computer limits (1 and 0.25 CPU).
+summary: Measured timings for a home album at 1,000, 10,000 and 50,000 made-up photos, compared against the 10,000-photo target limits, the time and memory that a video needs, updating an album with 20,000 photos, looking for the family in photos without names (`POST /api/import/look`) on 1 and 2 cores, and running Preview 5 and Preview 6 with approved recognition models on 1 GB and 2 GB small-computer limits (first import, upgrade second reading, quiet evening, and mid-run restarts).
 type: reference
 audience: [developer, agent]
-sources: [scripts/measure-speed.py, scripts/check-videos.py, album/home_album.py, album/hosting/uploads.py, album/hosting/processing.py, album/hosting/people_worker.py, album/hosting/import_look.py, album/hosting/people_look.py, album/recognition/look.py, album/hosting/videos.py, album/hosting/video_people.py, album/hosting/video_copies.py, album/hosting/video_frames.py, album/hosting/shared_edits.py]
-verified: df731ecd
+sources: [scripts/measure-speed.py, scripts/measure-weak-host.py, scripts/weak_host_parts.py, scripts/check-videos.py, album/home_album.py, album/hosting/uploads.py, album/hosting/processing.py, album/hosting/people_worker.py, album/hosting/import_look.py, album/hosting/people_look.py, album/recognition/look.py, album/hosting/videos.py, album/hosting/video_people.py, album/hosting/video_copies.py, album/hosting/video_frames.py, album/hosting/shared_edits.py]
+verified: a1749a86
 ---
 
 # Speed measurements
@@ -247,6 +247,44 @@ All four cells stayed alive with zero failed jobs, zero retries, zero browse err
 
 Because the readers alone peak around **808–824 MB** even with serialized helpers (leaving under 200 MB at 1 GB for the OS, container overhead, and larger albums), **2 GB of RAM or more** is recommended when recognition is on.
 
+### Preview 6 on a constrained Linux host (1 CPU, 2 GB and 1 GB, no swap)
+
+Measured on 27 December 2026 with `scripts/measure-weak-host.py` on GitHub Actions `ubuntu-latest` (`x86_64` Docker container, `--cpus=1`, `--memory` equal to `--memory-swap`, no swap) against Preview 6 code (`1cbc5ef`–`43a18da`) with all approved local readers enabled (YuNet, SFace, CLIP ViT-B/32, NudeNet 3.4.2, Tesseract, and FFmpeg), using invented drawn-face photos (`1600x1200`) and synthetic 8-second `1280x720` H.264 videos only.
+
+**First import (300 named photos + 10 short videos, while browsing `/`, `/api/library`, `/api/library/year/2026`, `/api/on-this-day?date=2026-05-02`):**
+
+| Limit | First photo visible | Photos settled | Videos + faces settled | All done | Peak memory (cgroup) | OOM kills | Browse max (median / p95, errors) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 2 GB, 1 CPU | 150.5s | 1,005.2s | 1,166.6s | 1,181.4s | 1,216.9 MB | 0 | 194.3 ms (3.9 / 27.4 ms, 0 errors, n=1,460) |
+| 1 GB, 1 CPU | 151.0s | 1,008.1s | 1,163.4s | 1,178.1s | 1,024.0 MB | 0 | 947.7 ms (4.0 / 28.2 ms, 0 errors, n=1,455) |
+
+Compare with the Preview 5 runs directly above (100 photos in 73.2s, 808–824 MB peak at 1 GB after the low-memory fix, browse max 79–104 ms, 0 errors, on faster Apple Silicon arm64 cores).
+
+**Second reading after an update (313 waiting photos — 156 document-held and 157 privacy-held — plus 10 waiting videos downgraded to Preview 5 state):**
+
+| Limit | Photos rescored | Videos re-read | All done | Peak memory (cgroup) | OOM kills | Browse max (median / p95, errors) |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 2 GB, 1 CPU | 413.8s | 430.6s | 432.8s | 741.6 MB | 0 | 182.9 ms (4.1 / 19.8 ms, 0 errors, n=536) |
+| 1 GB, 1 CPU | 415.8s | 432.6s | 434.8s | 736.7 MB | 0 | 182.5 ms (4.0 / 24.6 ms, 0 errors, n=539) |
+
+**Quiet evening (30 minutes idle after settling, measured directly from host cgroup files with zero probe overhead inside the container):**
+
+| Limit | Duration | CPU time (% of 1 core) | Memory start → end (max) | Growth | OOM kills | Quiet? |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 2 GB, 1 CPU | 30m (1,800.0s) | 21.81s (1.21%) | 136.5 → 137.6 MB (max 138.8 MB) | +1.1 MB | 0 | Yes |
+| 1 GB, 1 CPU | 30m (1,800.0s) | 22.16s (1.23%) | 136.9 → 137.8 MB (max 138.1 MB) | +0.9 MB | 0 | Yes |
+
+**Restarts in the middle of work (`docker restart -t 10` mid-first-import and mid-second-reading):**
+
+| Scenario & limit | All done | Peak memory (cgroup) | OOM kills | Nothing lost? | Nothing done twice? | Browse max (errors during restart) |
+| --- | ---: | ---: | ---: | --- | --- | --- |
+| Mid-first-import (2 GB, 1 CPU) | 914.0s | 1,183.2 MB | 0 | Yes | Yes | 111.2 ms (5 errors) |
+| Mid-second-reading (2 GB, 1 CPU) | 594.4s | 737.4 MB | 0 | Yes | Yes | 404.2 ms (7 errors) |
+| Mid-first-import (1 GB, 1 CPU) | 944.6s | 1,024.0 MB | 0 | Yes | Yes | 568.8 ms (6 errors) |
+| Mid-second-reading (1 GB, 1 CPU) | 590.1s | 739.0 MB | 0 | Yes | Yes | 374.5 ms (6 errors) |
+
+**What these runs show.** At **1 GB** with no swap, Preview 6 finished all four parts with zero OOM kills, flat idle memory, and nothing lost or done twice, but peak memory during initial import reached the full **1,024 MB** container limit (leaving no headroom and producing a 947.7 ms browse spike under page-cache pressure). **The recommendation therefore stays 2 GB of RAM or more** when local recognition is on. During a container restart, the album does not answer for a few seconds (~4 seconds here, which accounts for the 5–7 browse errors above) before resuming pending uploads, rescore rounds, and video face scans automatically.
+
 ## Comparison with 10,000-photo target limits
 
 | Operation | Proposed 10,000-photo limit | Measured at 10,000, without the text check | Result |
@@ -283,4 +321,10 @@ For the videos, on a Mac with the readers from `album/setup_readers.py`:
 ```sh
 album/.venv/bin/python -B scripts/check-videos.py --measure
 album/.venv/bin/python -B scripts/check-videos.py --slow
+```
+
+For the constrained Docker weak-host suite (Parts 1–4 at `2g` and `1g`, `1 CPU`, no swap):
+
+```sh
+python3 -B scripts/measure-weak-host.py --part all --memory 2g,1g --cpus 1
 ```
