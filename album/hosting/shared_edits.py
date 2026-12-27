@@ -2854,17 +2854,20 @@ class Admin:
    return {'imports':[]} if limit is None else {'imports':[],'total':0,'hasMore':False,'nextOffset':0}
   members=self.store.site_settings()['members']
   where="published=1 AND json_type(payload,'$.import')='object' AND NOT coalesce(json_extract(payload,'$.discarded'),0)"
+  try:from .import_history import results
+  except ImportError:from import_history import results
   with opened(self.store.db,timeout=10) as db:
    runs=uploads.dispatch.recent(db)
    if limit is None:
     undo=dict(db.execute("SELECT DISTINCT batch,token FROM import_hidden"))
     counts=dict(db.execute("SELECT batch,count(*) FROM upload_files WHERE status='published' GROUP BY batch"))
     rows=db.execute("SELECT id,created,json_extract(payload,'$.import') FROM upload_batches WHERE "+where+" ORDER BY created DESC,id").fetchall()
+    rest=results(db,[b for b,_,_ in rows])
     return {**({'background':runs} if runs else {}),'imports':[{'batch':b,'created':at,'sender':uploads.import_sender(json.loads(spec),members),
-                        'photos':counts.get(b,0),'undo':undo.get(b),**self.import_videos(db,b)} for b,at,spec in rows]}
+                        'photos':counts.get(b,0),'undo':undo.get(b),**self.import_videos(db,b),**rest.get(b,{})} for b,at,spec in rows]}
    total=db.execute("SELECT count(*) FROM upload_batches WHERE "+where).fetchone()[0]
    rows=db.execute("SELECT id,created,json_extract(payload,'$.import') FROM upload_batches WHERE "+where+" ORDER BY created DESC,id LIMIT ? OFFSET ?",(limit,offset)).fetchall()
-   batch_ids=[b for b,_,_ in rows]
+   batch_ids=[b for b,_,_ in rows];rest=results(db,batch_ids)
    if batch_ids:
     placeholders=','.join('?' for _ in batch_ids)
     undo=dict(db.execute(f"SELECT DISTINCT batch,token FROM import_hidden WHERE batch IN ({placeholders})",batch_ids))
@@ -2873,7 +2876,7 @@ class Admin:
    else:
     undo={};counts={}
    page=[{'batch':b,'created':at,'sender':uploads.import_sender(json.loads(spec),members),
-          'photos':counts.get(b,0),'undo':undo.get(b),**self.import_videos(db,b)} for b,at,spec in rows]
+          'photos':counts.get(b,0),'undo':undo.get(b),**self.import_videos(db,b),**rest.get(b,{})} for b,at,spec in rows]
    end=offset+len(page)
    return {**({'background':runs} if runs else {}),'imports':page,'total':total,'hasMore':end<total,'nextOffset':end}
  @staticmethod

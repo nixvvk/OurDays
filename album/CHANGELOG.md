@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-27 — The list of imports says what became of every photo
+
+- **What was wrong.** "Last imports" in Overview and the list in the activity log counted only photos that are in the album already. An import whose photos all wait in Sort imports said "0 photos", as if nothing had arrived.
+- **Now** each import also says how many photos wait in Sort imports, with a link there, how many the album had already, how many were set aside or removed, and how many could not be read. The same holds for videos.
+- The numbers follow what happens later: a photo that is added from Sort imports moves from "waiting" to the photos of its import. Imports from before this version show them too.
+
 ## 2026-12-27 — "Perhaps your family" shows far fewer strangers
 
 - **What was wrong.** The limit for "a face like one in your family" was measured with a small family of 5 people and 12 examples each. With as many examples as a real album has, 1 to 2 of 100 strangers' faces passed it, and 12 to 14 of 100 photos with a crowd of eight strangers.

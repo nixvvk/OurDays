@@ -493,7 +493,7 @@ function renderImports(){
   const when=imp.created?new Date(imp.created).toLocaleString(Locale.locale):'';
   const who=senderLabel(imp.sender);
   const videos=Number(imp.videos)||0,count=(Number(imp.photos)||0)+videos;   // an import has photos or videos, never both
-  return `<div class="held-group import-row" data-import-batch="${esc(imp.batch)}"><p><strong>${esc(who)}</strong><small>${when?esc(when)+' · ':''}${videos?Locale.count(videos,'video'):photoWord(count)}</small></p><div class="import-actions">${imp.undo?`<button type="button" class="text-button" data-import-undo="${esc(imp.undo)}">Скасувати приховування цього імпорту</button>`:(count?`<button type="button" class="admin-delete" data-import-hide="${esc(imp.batch)}">Приховати все з цього імпорту</button>`:'')}</div></div>`;
+  return `<div class="held-group import-row" data-import-batch="${esc(imp.batch)}"><p><strong>${esc(who)}</strong><small>${when?esc(when)+' · ':''}${AdminOverview.importResult(imp)}</small></p><div class="import-actions">${imp.undo?`<button type="button" class="text-button" data-import-undo="${esc(imp.undo)}">Скасувати приховування цього імпорту</button>`:(count?`<button type="button" class="admin-delete" data-import-hide="${esc(imp.batch)}">Приховати все з цього імпорту</button>`:'')}</div></div>`;
  });
  const more=hasMoreImports()?`<button type="button" id="admin-imports-more" class="text-button" data-imports-more${importsMoreBusy?' disabled':''}>Показати старіші імпорти</button>`:'';
  list.innerHTML=runs.map(importStatus).join('')+cards.join('')+more;

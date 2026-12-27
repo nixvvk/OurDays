@@ -72,6 +72,17 @@ const AdminOverview=(()=>{
   return 'Not named';
  }
 
+ // What became of an import: what is in the album, what waits for a person, and why the rest is not there.
+ function importResult(imp){
+  const n=key=>Number(imp[key])||0,amount=key=>n(key).toLocaleString(Locale.locale),parts=[];
+  if(n('waiting'))parts.push(`<a href="#admin-held">${'Waiting in Sort imports: '}${amount('waiting')}</a>`);
+  if(n('repeated'))parts.push('Already in the album: '+amount('repeated'));
+  if(n('aside'))parts.push('Set aside or removed: '+amount('aside'));
+  if(n('failed'))parts.push('Could not be read: '+amount('failed'));
+  if(n('photos')||n('videos')||!parts.length)parts.unshift(esc(AdminCounts.words(n('photos'),n('videos'))));
+  return parts.join(' · ');
+ }
+
  function decisions(inbox,library){
   if(!inbox||library?.totalPhotos===0)return [];
   const uploads=waitingUploads(inbox);
@@ -193,10 +204,8 @@ const AdminOverview=(()=>{
   list.innerHTML=rows.map(imp=>{
    const day=formatDay(imp.created);
    const who=importWho(imp.sender);
-   const photos=Number(imp.photos)||0,videos=Number(imp.videos)||0;
-   const count=typeof AdminCounts!=='undefined'&&typeof AdminCounts.words==='function'?AdminCounts.words(photos,videos):String(photos+videos);
    const left=[day,who].filter(Boolean).join(' · ');
-   return `<div class="ov-row ov-import-row"><div class="ov-row-text"><strong>${esc(left)}</strong></div><span class="ov-import-count">${esc(count)}</span></div>`;
+   return `<div class="ov-row ov-import-row"><div class="ov-row-text"><strong>${esc(left)}</strong></div><span class="ov-import-count">${importResult(imp)}</span></div>`;
   }).join('');
   box.hidden=false;
   syncCalm();
@@ -430,6 +439,6 @@ const AdminOverview=(()=>{
   if(hooks.current())hooks.onDone(library,inbox,null,copy);
  }
 
- return {clear,reset,bind,syncCalm,update,load,decisions,backupProblem,secureProblem,drawBackupOtherCopy,drawNumbers,drawImports,drawBackupLine,formatDay,formatDayTime,importWho,peopleGroups,yearsSummary,setNewBadge,refreshNewBadge};
+ return {clear,reset,bind,syncCalm,update,load,decisions,backupProblem,secureProblem,drawBackupOtherCopy,drawNumbers,drawImports,drawBackupLine,formatDay,formatDayTime,importWho,importResult,peopleGroups,yearsSummary,setNewBadge,refreshNewBadge};
 })();
 window.AdminOverview=AdminOverview;

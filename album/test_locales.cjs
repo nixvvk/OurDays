@@ -76,6 +76,7 @@ function adminPage(lang,search=''){
  };
  const L=load(lang).L,ctx={document,Locale:L,AdminCounts:vm.runInNewContext(fs.readFileSync('dist/admin-counts.js','utf8')+'AdminCounts',{Locale:L}),window:{addEventListener(){}},location:{hash:'',search},URLSearchParams,
   fetch:async()=>({ok:true,json:async()=>({configured:false})})};
+ ctx.AdminOverview=vm.runInNewContext(script('admin-overview',lang)+'AdminOverview',{Locale:L,AdminCounts:ctx.AdminCounts,esc:String,window:{}});
  vm.runInNewContext(script('admin-family',lang)+script('admin-held-names',lang)+script('admin-own-adds',lang)+script('admin-tell-us',lang)+script('admin-short-home',lang)+script('admin-held-dates',lang)+script('admin',lang),ctx);
  return {ctx,html,links,docListeners};
 }
@@ -926,7 +927,8 @@ for(const lang of ['en','uk']){
   // Activity log imports list: preview count first, then hide, then undo, plus shared-only zero-count and 404 fallback.
   const importRows=[
    {batch:'b1',created:'2026-06-01T10:00:00Z',sender:{id:'anna',name:{en:'Anna',uk:'Анна'}},photos:4,undo:null},
-   {batch:'b2',created:'2026-06-02T10:00:00Z',sender:null,photos:2,undo:null}
+   {batch:'b2',created:'2026-06-02T10:00:00Z',sender:null,photos:2,undo:null},
+   {batch:'b3',created:'2026-06-03T10:00:00Z',sender:null,photos:0,waiting:7,undo:null}
   ];
   const calls=[];
   let status404=false;
@@ -960,6 +962,9 @@ for(const lang of ['en','uk']){
   assert.match(listHtml,lang==='uk'?/Надіслано: Анна/:/Sent by Anna/);
   assert.match(listHtml,lang==='uk'?/Відправника не вказано/:/Sender not recorded/);
   assert.match(listHtml,/data-import-hide="b1"/);
+  // Nothing of the third import is in the album yet: the list says what waits, and there is nothing to hide.
+  assert.match(listHtml,lang==='uk'?/<a href="#admin-held">Чекають на розбір: 7<\/a>/:/<a href="#admin-held">Waiting in Sort imports: 7<\/a>/);
+  assert.doesNotMatch(listHtml,/data-import-hide="b3"/);
   // Zero-count (all shared) preview stops before /hide.
   assert.equal(await ctx.hideImport('b2'),false);
   assert.ok(!calls.some(c=>c.url==='/api/admin/imports/hide'));

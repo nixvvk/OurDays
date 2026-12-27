@@ -42,7 +42,7 @@
 .ov-pill strong{font-weight:650;font-variant-numeric:tabular-nums;color:var(--ink)}
 .ov-import-row{padding:12px 18px}
 .ov-import-row .ov-row-text strong{font-size:14px;font-weight:500}
-.ov-import-count{flex-shrink:0;font-size:13.5px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.ov-import-count{font-size:13.5px;color:var(--muted);font-variant-numeric:tabular-nums;text-align:right}
 .ov-backup-line{margin:18px 0 6px;font-size:13.5px;color:var(--muted);line-height:1.45}
 .ov-backup-line a{color:var(--muted);text-decoration:underline;text-underline-offset:3px}
 .ov-backup-line a:hover{color:var(--green)}

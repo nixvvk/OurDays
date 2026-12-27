@@ -392,6 +392,21 @@ class HeldInboxTests(AdminBase):
   self.assertNotIn(key,people_input.awaiting(admin))
   self.assertIn(key,admin.album_index())
 
+ def test_the_history_says_what_became_of_every_photo(self):
+  ids=self.pending_import();store=self.server.uploads
+  one=lambda:self.server.admin.import_history()['imports'][0]
+  # Three photos arrived and none is in the album. "0 photos" alone looked as if nothing had arrived.
+  self.assertEqual((one()['photos'],one().get('waiting')),(0,3))
+  self.assertEqual(self.server.admin.import_history(3)['imports'][0],one())
+  with opened(store.db) as db,db:
+   db.execute("INSERT INTO upload_files SELECT 'e'||substr(id,2),batch,'again',name,sha,'duplicate',payload FROM upload_files WHERE id=?",(ids[0],))
+   db.execute("UPDATE upload_files SET status='error' WHERE id=?",(ids[1],))
+   db.execute("UPDATE upload_files SET status='dismissed' WHERE id=?",(ids[2],))
+  self.assertEqual({k:one().get(k) for k in ('photos','waiting','repeated','aside','failed')},dict(photos=0,waiting=1,repeated=1,aside=1,failed=1))
+  self.login()
+  self.assertEqual(self.request('/api/admin/held/add',dict(photo=ids[0],members=['ben']))[0],200)
+  self.assertEqual((one()['photos'],one().get('waiting')),(1,None))
+
  def recognition_fixture(self,automatic=False,undated=False,**rule):
   import struct
   from hosting import people_input,people_live,people_generation as gen

@@ -37,6 +37,25 @@ def there(db):
     return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='import_days'").fetchone()
 
 
+# Of an import: what is not in the album, and why. Without it a photo that waits looks like one that never arrived.
+RESULTS = dict(similar='waiting', document='waiting', duplicate='repeated', dismissed='aside', removed='aside', deleted='aside',
+               error='failed')
+
+
+def results(db, batches):
+    """{batch: {'waiting': 3, 'repeated': 1}} for photos and videos, only the numbers above 0."""
+    counts = {}
+    for table in ('upload_files', 'video_files') if batches else ():
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+            continue
+        for batch, status, amount in db.execute(f"""SELECT batch,status,count(*) FROM {table}
+                WHERE batch IN (SELECT value FROM json_each(?)) GROUP BY batch,status""", (json.dumps(batches),)):
+            if status in RESULTS:
+                found = counts.setdefault(batch, {})
+                found[RESULTS[status]] = found.get(RESULTS[status], 0) + amount
+    return counts
+
+
 # --- The rules. A range is {'from': day or None for the beginning, 'to': day}. Days compare as text. ---------------------
 
 def moved(kept, start, reach):

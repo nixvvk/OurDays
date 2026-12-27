@@ -322,6 +322,11 @@ for(const lang of ['en','uk']){
   assert.equal(node('#care-imports').hidden,false);
   assert.match(node('#ov-imports-list').innerHTML,uk?/Анна/:/Anna/);
   assert.match(node('#ov-imports-list').innerHTML,uk?/Не вказано/:/Not named/);
+  // An import whose photos all wait says so, with the way to them, and never only "0 photos".
+  const result=imp=>vm.runInContext('AdminOverview.importResult('+JSON.stringify(imp)+')',ctx);
+  assert.equal(result({photos:0,waiting:1283}).replace(/\s/g,' '),uk?'<a href="#admin-held">Чекають на розбір: 1 283</a>':'<a href="#admin-held">Waiting in Sort imports: 1,283</a>');
+  assert.equal(result({photos:4,repeated:2,aside:1,failed:3}),uk?'4 photos · Уже в альбомі: 2 · Відкладено або вилучено: 1 · Не вдалося прочитати: 3':'4 photos · Already in the album: 2 · Set aside or removed: 1 · Could not be read: 3');
+  assert.equal(result({photos:0,videos:2}),'2 videos');
   assert.equal(node('#care-unreadable').hidden,false);
   assert.match(node('#unreadable-list').innerHTML,/IMG_1\.HEIC/);
   // Date is localized (not raw YYYY-MM-DD).
