@@ -116,7 +116,7 @@ class Step0FixesTests(unittest.TestCase):
             saved = json.loads(state.read_text(encoding='utf-8'))
             members_seen = sorted(m for j in saved['jobs'] for f in j['files'] for m in f['members'])
             self.assertEqual(members_seen, ['alex2', 'mum'])
-            self.assertEqual(sorted(saved['unlabelled']), ['Alex/a.jpg', 'Sasha/b.jpg', 'alex1/c.jpg'])
+            self.assertEqual(sorted(name.replace('\\','/') for name in saved['unlabelled']), ['Alex/a.jpg', 'Sasha/b.jpg', 'alex1/c.jpg'])
 
     def test_setup_readers_prints_ocr_ready_and_next_command(self):
         with tempfile.TemporaryDirectory() as td:
