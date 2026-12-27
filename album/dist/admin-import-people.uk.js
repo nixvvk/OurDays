@@ -31,9 +31,11 @@ const ImportPeople=(()=>{
   const who=name(shown.member);
   const cls=inline?'fam-code-box':'import-code';
   if(shown.used)return `<div class="${cls}"><p><strong>${'Комп’ютер підключено'} · ${who}</strong></p></div>`;
+  const addr=typeof location!=='undefined'&&location.origin&&location.origin!=='null'?location.origin:'';
   return `<div class="${cls}"><p><strong>${'Код для одного комп’ютера'} · ${who}</strong></p><p class="import-digits">${shown.code.match(/.{4}/g).join(' ')}</p>
+   ${addr?`<p class="muted">${'Адреса альбому'}: <code class="import-address">${esc(addr)}</code></p>`:''}
    <p>Введіть його в застосунку для імпорту на тому комп’ютері. Код діє один раз. Запишіть його зараз: альбом показує код лише раз.</p>${shown.port?`<p class="muted">${'Якщо брандмауер блокує з’єднання, дозвольте порт {port} із домашньої мережі.'.replace('{port}',esc(String(shown.port)))}</p>`:''}<p class="muted">${'Діє до'} ${day(shown.until)}</p>
-   <div class="training-card-actions"><button type="button" class="text-button" data-code-end>Скасувати код</button></div></div>`;
+   <div class="training-card-actions"><button type="button" class="text-button" data-code-copy>Скопіювати код</button>${addr?'<button type="button" class="text-button" data-address-copy>Скопіювати адресу</button>':''}<button type="button" class="text-button" data-code-end>Скасувати код</button></div></div>`;
  }
  function drawInline(slotList){
   const b=box(),people=answer?.people||[],offered=!!answer?.offered;
@@ -121,6 +123,8 @@ const ImportPeople=(()=>{
   let focusAfter=null;
   try{
    if(button.matches('[data-code-new]')){await make(member);focusAfter='[data-code-end], [data-code-new]'}
+   else if(button.matches('[data-code-copy]')){const text=shown?.code?shown.code.match(/.{4}/g).join(' '):'';if(text&&typeof navigator!=='undefined'&&navigator.clipboard?.writeText){await navigator.clipboard.writeText(text);toast('Код скопійовано.')}else toast('Виділіть і скопіюйте код вище.')}
+   else if(button.matches('[data-address-copy]')){const addr=typeof location!=='undefined'&&location.origin&&location.origin!=='null'?location.origin:'';if(addr&&typeof navigator!=='undefined'&&navigator.clipboard?.writeText){await navigator.clipboard.writeText(addr);toast('Адресу скопійовано.')}else toast('Виділіть і скопіюйте адресу вище.')}
    else if(button.matches('[data-code-end]')){if(shown?.member===member)shown=null;await change('code/cancel',{member});focusAfter='[data-code-new]'}
    else if(button.matches('[data-computer-confirm]')){await change('confirm',{connections:[ident]});focusAfter='[data-code-new]'}
    else if(button.closest('[data-renew]')||await askAdmin('members','Відключити цей комп’ютер?','Відключити','Він більше не зможе надсилати фото від імені цієї людини. Фото, які вже надійшли, залишаться в альбомі. Щоб підключити його знову, створіть новий код.',{danger:true})){await change('disconnect',{connection:ident});focusAfter='[data-code-new]'}

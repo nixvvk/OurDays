@@ -2753,6 +2753,8 @@ class Admin:
     with opened(self.people.path.resolve().as_uri()+'?mode=ro',uri=True) as db:
      people='indexed' if db.execute('SELECT 1 FROM face LIMIT 1').fetchone() else 'empty'
    except (sqlite3.Error,OSError):people='unavailable'
+  elif getattr(getattr(getattr(self.store,'uploads',None),'processing_handlers',{}).get('faces'),'reader',None) is not None:
+   people='ready'
   gate=getattr(getattr(self.store,'uploads',None),'screening',None)
   screening='off'
   if gate:

@@ -31,9 +31,11 @@ const ImportPeople=(()=>{
   const who=name(shown.member);
   const cls=inline?'fam-code-box':'import-code';
   if(shown.used)return `<div class="${cls}"><p><strong>${'A computer is connected'} · ${who}</strong></p></div>`;
+  const addr=typeof location!=='undefined'&&location.origin&&location.origin!=='null'?location.origin:'';
   return `<div class="${cls}"><p><strong>${'Code for one computer'} · ${who}</strong></p><p class="import-digits">${shown.code.match(/.{4}/g).join(' ')}</p>
+   ${addr?`<p class="muted">${'Album address'}: <code class="import-address">${esc(addr)}</code></p>`:''}
    <p>Type it into the import app on that computer. It works once. Write it down now: the album shows it only this once.</p>${shown.port?`<p class="muted">${'If a firewall blocks the connection, allow port {port} from your home network.'.replace('{port}',esc(String(shown.port)))}</p>`:''}<p class="muted">${'Valid until'} ${day(shown.until)}</p>
-   <div class="training-card-actions"><button type="button" class="text-button" data-code-end>Cancel the code</button></div></div>`;
+   <div class="training-card-actions"><button type="button" class="text-button" data-code-copy>Copy code</button>${addr?'<button type="button" class="text-button" data-address-copy>Copy address</button>':''}<button type="button" class="text-button" data-code-end>Cancel the code</button></div></div>`;
  }
  function drawInline(slotList){
   const b=box(),people=answer?.people||[],offered=!!answer?.offered;
@@ -121,6 +123,8 @@ const ImportPeople=(()=>{
   let focusAfter=null;
   try{
    if(button.matches('[data-code-new]')){await make(member);focusAfter='[data-code-end], [data-code-new]'}
+   else if(button.matches('[data-code-copy]')){const text=shown?.code?shown.code.match(/.{4}/g).join(' '):'';if(text&&typeof navigator!=='undefined'&&navigator.clipboard?.writeText){await navigator.clipboard.writeText(text);toast('Code copied.')}else toast('Select and copy the code above.')}
+   else if(button.matches('[data-address-copy]')){const addr=typeof location!=='undefined'&&location.origin&&location.origin!=='null'?location.origin:'';if(addr&&typeof navigator!=='undefined'&&navigator.clipboard?.writeText){await navigator.clipboard.writeText(addr);toast('Address copied.')}else toast('Select and copy the address above.')}
    else if(button.matches('[data-code-end]')){if(shown?.member===member)shown=null;await change('code/cancel',{member});focusAfter='[data-code-new]'}
    else if(button.matches('[data-computer-confirm]')){await change('confirm',{connections:[ident]});focusAfter='[data-code-new]'}
    else if(button.closest('[data-renew]')||await askAdmin('members','Disconnect this computer?','Disconnect','It can no longer send photos for this person. Photos that arrived stay in the album. To connect it again, make a new code.',{danger:true})){await change('disconnect',{connection:ident});focusAfter='[data-code-new]'}
