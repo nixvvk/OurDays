@@ -84,7 +84,15 @@ public sealed partial class AlbumClient
         if (!Directory.Exists(library.Root)) throw FolderGone();
         var chosen = review.Reviewed();
         progress?.Report(new(VideoStep.Checking, 0, chosen.Length));
-        await Task.Run(() => { library.CheckNothingLost(stop); library.Recheck(chosen, stop); }, stop).ConfigureAwait(false);
+        var skipped = await Task.Run(() =>
+        {
+            library.CheckNothingLost(stop);
+            return library.ChangedFiles(chosen, stop);
+        }, stop).ConfigureAwait(false);
+        if (!Directory.Exists(library.Root)) throw FolderGone();
+        // Keep only original approvals. A rescan cannot add a file or replace its labels.
+        var excluded = skipped.Select(file => file.Relative).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        chosen = chosen.Where(c => !excluded.Contains(c.Photo.Relative)).ToArray();
 
         var album = await Connect(review.Album.Address.AbsoluteUri, stop).ConfigureAwait(false);
         var offer = await AskVideos(album, stop).ConfigureAwait(false);
@@ -97,7 +105,7 @@ public sealed partial class AlbumClient
         if (review.BatchMinimum != null && !album.Info.MinimumMembers && chosen.Any(c => c.Recognize)) throw Selection.NeedsMinimum();
 
         var sender = new VideoSender(this, album, limits, review, library.LibraryId(localKey), store, progress, pollInterval ?? TimeSpan.FromSeconds(2), stop);
-        return await sender.Run(chosen, runProgress).ConfigureAwait(false);
+        return await sender.Run(chosen, skipped, runProgress).ConfigureAwait(false);
     }
 
     // Asks only for what the album had before. Nothing is sent.
@@ -136,10 +144,9 @@ public sealed partial class AlbumClient
         private void Forget(SavedVideo item, SavedDelivery? delivery = null) =>
             Save(saved with { Transfers = [.. saved.Transfers.Where(t => t.Id != item.Id)], Delivery = delivery ?? saved.Delivery });
 
-        public async Task<VideoOutcome> Run(Choice[] chosen, IProgress<BackgroundRunProgress>? runProgress)
+        public async Task<VideoOutcome> Run(Choice[] chosen, List<SkippedFile> skipped, IProgress<BackgroundRunProgress>? runProgress)
         {
             var total = new Summary(0, 0, 0, 0);
-            var skipped = new List<SkippedFile>();
             string? stopped = null, warning = null;
             at = at with { Total = chosen.Length };
             await ReadRun().ConfigureAwait(false);

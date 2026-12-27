@@ -177,6 +177,16 @@ internal static partial class UiSelfCheck
             steps.Add("step-2-connected");
             Check(window.MediaUnfinished.IsVisible == (window.MediaPanel.IsVisible && !window.MediaPicker.IsEnabled),
                 $"'{window.MediaUnfinished.Text}' is {(window.MediaUnfinished.IsVisible ? "shown" : "hidden")}, but the choice is {(window.MediaPicker.IsEnabled ? "open" : "locked")}");
+            void CheckHint(TextBlock hint, bool supported, string option)
+            {
+                Check(hint.Visibility == (supported ? Visibility.Collapsed : Visibility.Visible), $"Unexpected {option} update hint");
+                if (supported) return;
+                Check(hint.Text.StartsWith(Strings.Uk ? "Оновіть альбом" : "Update the album", StringComparison.Ordinal),
+                    $"Expected a localized action for {option}");
+                steps.Add($"step-2-{option}-update");
+            }
+            CheckHint(window.ScansUpdateHint, activeSelection.Album.Info.Scans, "scans");
+            CheckHint(window.UnlabelledUpdateHint, activeSelection.Album.Info.UnlabelledImport, "unlabelled");
             if (activeSelection.Album.Info.Scans)
             {
                 Check(window.ScansPanel.Visibility == Visibility.Visible, "Expected ScansPanel visible when album advertises scans:true");

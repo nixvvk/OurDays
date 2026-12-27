@@ -145,6 +145,14 @@ static class VideoChoiceChecks
         Check(album.Batches == 2 && album.Cancelled == 1 && album.Opened[1].GetProperty("keepOut").GetArrayLength() == 0
             && album.Opened[1].GetProperty("keepOutOthers").GetBoolean(), "somebody the album does not know, only on a photo");
         Check(sent.Summary.Failed == 0 && album.Files.Length == 1, "the video arrives once");
+
+        // A newly labelled clip loses approval even though its bytes have not changed.
+        Video(export, "new.mov");
+        var approved = VideoChoice.Make(photos, Library.Scan(export, takeout: true, videos: true), limits, longOnes: false).Review;
+        File.WriteAllText(Path.Combine(export, "new.mov.json"), """{"people":[{"name":"Oak"}]}""");
+        var after = await client.SendVideos(approved, "key", store, pollInterval: TimeSpan.Zero);
+        Check(after.Skipped is [{ Relative: "new.mov", Reason: SkipReason.Changed }] && album.Files.Length == 1,
+            "a new Keep out label leaves that clip out before upload");
     }
 
     private static async Task CheckRules(string folder)

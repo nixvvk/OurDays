@@ -353,6 +353,24 @@ static class VideoChecks
 
     private static async Task CheckResume(string root)
     {
+        foreach (bool resume in new[] { false, true })
+        {
+            var setup = resume ? await Interrupted(Path.Combine(root, "retry-edit"), 3)
+                               : Start(Path.Combine(root, "start-edit"), 3);
+            using var client = setup.Client();
+            var review = await setup.Choose(client);
+            Put(setup.Folder, "v0.mov", Clip(170, 60_000), 30);
+            File.Delete(Path.Combine(setup.Folder, "v1.mov"));
+            Put(setup.Folder, "new.mov", Clip(180, 60_000), 40);
+            var outcome = await client.SendVideos(review, "key", setup.Store, pollInterval: TimeSpan.Zero);
+            Check(outcome.Summary.Added == 1 && outcome.Stopped == null && setup.Server.Files.Length == 1,
+                "only unchanged approved videos go through");
+            setup.Server.Arrived(setup.Folder, "v2.mov");
+            Check(outcome.Skipped.Length == 2 && outcome.Skipped.Contains(new SkippedFile("v0.mov", SkipReason.Changed))
+                && outcome.Skipped.Contains(new SkippedFile("v1.mov", SkipReason.Missing)), "identify each skipped video");
+            if (resume) Check(setup.Server.Cancelled == 1, "discard the partial edited video");
+        }
+
         // Closed in the middle of a video.
         var closed = Start(Path.Combine(root, "closed"));
         using (var stop = new CancellationTokenSource())
