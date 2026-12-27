@@ -5,20 +5,23 @@ import sqlite3
 import threading
 
 if __package__:
-    from . import photo_turns, screening, stills
+    from . import photo_turns, screening, stills, training_journal as journal
 else:
-    import photo_turns, screening, stills
+    import photo_turns, screening, stills, training_journal as journal
 
 
 SOURCE = 'album-exposure-v1'
 ACTIVE = ('running', 'stopping')
 
 
-def classify(scores, threshold):
+def classify(scores, threshold, context=None):
     if (type(scores) is not dict or set(scores) != set(screening.FIELDS)
             or not all(type(v) in (float, int) and 0 <= v <= 1 for v in scores.values())):
         raise ValueError('Invalid reply')
-    return screening.classify(scores, dict.fromkeys(screening.ZONES, threshold)) == 'hold'
+    levels = dict.fromkeys(screening.ZONES, threshold)
+    if context is not None:
+        levels['context'] = context
+    return screening.classify(scores, levels) == 'hold'
 
 
 class Visible:
@@ -89,6 +92,13 @@ class Scan:
         reader = getattr(getattr(self.admin.store, 'uploads', None), 'screening', None)
         return reader if callable(getattr(reader, 'exchange', None)) else None
 
+    def scene(self, db):
+        """The administrator chooses the limit of the zones. The one of the scene is what the family has taught."""
+        worker = self.admin.store.uploads.processing_handlers.get('nudity')
+        saved = journal.rule(db, 'nudity') if worker else None
+        rule = worker.read_rule(saved[1]) if saved else None
+        return screening.limits(rule)['context'] if rule else None
+
     def state(self):
         with self.lock:
             return dict(self.progress, available=self.reader() is not None)
@@ -115,6 +125,7 @@ class Scan:
         try:
             with closing(self.admin.store.connect()) as db:
                 visible = Visible(self.admin, db)
+                scene = self.scene(db)
                 work = list(visible.photos.values())
                 turns = photo_turns.choices(db)
                 with self.lock:
@@ -127,10 +138,10 @@ class Scan:
                             return
                     try:
                         path = self.admin.file_of(photo, 'full')
-                        flag = classify(reader.exchange(path), limit)
+                        flag = classify(reader.exchange(path), limit, scene)
                         turn = turns.get(photo['id'])
                         if turn and not flag:
-                            flag = classify(reader.exchange(photo_turns.rotate_jpeg(path, turn)), limit)
+                            flag = classify(reader.exchange(photo_turns.rotate_jpeg(path, turn)), limit, scene)
                         counter = 'checked'
                         if flag:
                             counter = 'hidden' if visible.hold(photo) else 'skipped'

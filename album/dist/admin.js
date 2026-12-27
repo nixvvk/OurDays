@@ -1972,8 +1972,10 @@ function renderHeld(){
  }
 }
 function heldRecheckPanel(){
- if(!held.totals?.sensitive)return '';
+ const cleared=held.totals?.cleared;
+ if(!held.totals?.sensitive&&!cleared)return '';
  const counts=held.recheck;
+ if(!counts&&cleared)return `<div class="held-group"><p><strong>No longer marked as private · ${cleared}</strong><small>The album learned from your answers. These photos still wait here. Nothing was shared.</small></p><button class="admin-restore" type="button" data-import="recheck">Look at them</button></div>`;
  if(!counts)return `<div class="held-group"><p><strong>Private review</strong><small>Check earlier holds for visible exposure using saved results. Nothing will be shared.</small></p><button class="admin-restore" type="button" data-import="recheck">Recheck private photos</button></div>`;
  const count=resumeTab(heldKind)?(held.resumeParts||[]).reduce((n,p)=>n+p.photos.length,0):0;
  const tabs={recheck:'No exposure flagged',flagged:'Exposure flagged',unverified:'Needs a manual check'};

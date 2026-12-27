@@ -612,7 +612,7 @@ class TrainingTests(AdminBase):
    self.assertEqual(self.request(self.root_url)[1]['modules'][0]['audit']['state'],'paused')
 
  def test_privacy_return_without_worker_preserves_newer_check(self):
-  from hosting import privacy_rounds,processing,screening,training_journal as journal
+  from hosting import privacy_rounds,private_answers,processing,screening,training_journal as journal
   from types import SimpleNamespace
   admin=self.server.admin
   self.login()
@@ -625,7 +625,8 @@ class TrainingTests(AdminBase):
    with db:
     self.checked_filter(db,worker,['photo-a'])
     journal.start(db,'nudity',['photo-a'])
-   while processing.work(db,{'nudity':worker}):pass
+   with patch.object(private_answers,'judge_again',return_value=lambda db:None):  # this album has no uploads
+    while processing.work(db,{'nudity':worker}):pass
    page=self.request(self.root_url+'/hidden?module=nudity')[1]
    self.assertEqual(page['total'],1)
    with db:

@@ -2487,8 +2487,8 @@ class UploadStore:
   return result
  def held_return_in(self,con,batch,keep=frozenset()):
   """The same inside a transaction of the caller, who holds the lock and passes the second value to `rehash` after it."""
-  try:from . import video_review
-  except ImportError:import video_review
+  try:from . import private_answers,video_review
+  except ImportError:import private_answers,video_review
   restored_hashes=[]
   films,placed=video_review.give_back(con,batch,keep)
   reopened=[r[0] for r in con.execute(
@@ -2500,6 +2500,7 @@ class UploadStore:
   back=con.execute("UPDATE upload_files SET status=json_extract(payload,'$.held.as'),payload=json_remove(payload,'$.held','$.reason') WHERE status IN ('dismissed','removed') AND json_extract(payload,'$.held.batch')=?",(batch,)).rowcount
   ids={'upload-'+r[0] for r in con.execute("SELECT id FROM upload_files WHERE status='published' AND json_extract(payload,'$.held.batch')=?",(batch,))}-set(keep)|placed
   if ids:
+   private_answers.withdraw(con,ids,'held')
    if con.execute("SELECT 1 FROM sqlite_master WHERE name='processing_job'").fetchone():
     try:from . import processing
     except ImportError:import processing
@@ -2545,8 +2546,8 @@ class UploadStore:
   return self.held_add_many([(ident,members,prefer,date,suggested)],'',privacy_checked=privacy_checked,date=date)[0]
  def held_add_many(self,rows,batch,*,privacy_checked=False,date='',reviewed=frozenset(),check_prints=None):
   """Publish all explicitly reviewed items or none, even across different upload batches."""
-  try:from . import held_names
-  except ImportError:import held_names
+  try:from . import held_names,private_answers
+  except ImportError:import held_names,private_answers
   if not self.index_ready:raise ValueError('The existing album index is still being prepared')
   with self.lock,closing(self.connect()) as con,con:
    con.execute('BEGIN IMMEDIATE')
@@ -2555,11 +2556,12 @@ class UploadStore:
    results=[]
    # After the event: the date an administrator gave this undated photo, and the names the album had suggested.
    for ident,members,prefer,*day in rows:
-    existing=con.execute("SELECT status FROM upload_files WHERE id=? AND status IN ('similar','document')",(ident,)).fetchone()
+    existing=con.execute("SELECT status,json_extract(payload,'$.privacy') AS privacy FROM upload_files WHERE id=? AND status IN ('similar','document')",(ident,)).fetchone()
     if not existing:raise LookupError('This photo is no longer waiting. Refresh the page.')
     if (privacy_checked or date) and (len(rows)!=1 or batch):raise ValueError('Review this upload individually')
     result=self._place_held(con,current,ident,members,prefer,privacy_checked is True or ident in reviewed,day[0] if day else date,old_print=ident if check_prints is not None else None)
     if day[1:] and day[1]:held_names.mark(con,ident,day[1])
+    if existing['privacy']=='hold':private_answers.added(self,con,ident)
     if batch:
      mark=json.dumps({'batch':batch,'as':existing['status'],'manual':True})
      con.execute("UPDATE upload_files SET payload=json_set(payload,'$.held',json(?)) WHERE id=?",(mark,ident))

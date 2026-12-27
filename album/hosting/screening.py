@@ -17,6 +17,19 @@ DEFAULT_CONTEXT = .40
 RULE_VERSION = 2
 ZONES = ('FEMALE_GENITALIA_EXPOSED', 'MALE_GENITALIA_EXPOSED', 'FEMALE_BREAST_EXPOSED')
 FIELDS = (*ZONES, 'BUTTOCKS_EXPOSED', 'ANUS_EXPOSED', 'context', 'erotic', 'paper', 'screen')
+GENITALS = ZONES[:2]
+
+# Every number that decides how strict the check starts and how far a family's answers can move it.
+# privacy_limits.py says how the answers are read. A limit is one of the steps .20, .25, .30 and so on.
+START = {**dict.fromkeys(GENITALS, DEFAULT_EXPOSURE), ZONES[2]: DEFAULT_EXPOSURE, 'context': DEFAULT_CONTEXT}
+GENITAL_TOP = .50          # From here on a photo is always held, whatever anybody answered.
+TOP = {**dict.fromkeys(GENITALS, GENITAL_TOP), ZONES[2]: .70}
+SCENE_RANGE = (.35, .55)   # The scene limit stays between these two.
+SAFE_ANSWERS = 5           # Safe answers that a limit of a body zone needs before it rises.
+SCENE_SAFE = 10            # The scene limit needs so many Safe answers
+SCENE_HIDE = 5             # and so many Hide answers before it moves at all.
+OUTWEIGH = 10              # Newer Safe answers that correct one Hide.
+ONE_CLICK = 3              # Safe answers that one click on many photos is worth at most.
 
 
 def legacy(path):
@@ -60,7 +73,7 @@ def decode(raw, request, *, include_pet=False):
 
 
 # Retain the old hint fields for reading and round-tripping saved rules.
-# Hint offsets never change a hold. The scene check uses DEFAULT_CONTEXT.
+# Hint offsets never change a hold. The scene check uses the limit in limits().
 QUESTIONS = {'context': 44, 'BUTTOCKS_EXPOSED': 45, 'ANUS_EXPOSED': 30}
 
 
@@ -70,18 +83,20 @@ def questions(scores, offsets=None):
 
 
 def limits(rule):
-    """Zone thresholds learned under this rule. Keep every learned Hide ceiling."""
-    old = rule.get('thresholds', {}) if rule.get('ruleVersion') == RULE_VERSION else {}
+    """The limits that hold under this rule: one for each zone, and 'context' for the scene."""
+    current = rule.get('ruleVersion') == RULE_VERSION
+    old = rule.get('thresholds', {}) if current else {}
     ceilings = rule.get('ceilings', {})
-    return {k: min(ceilings.get(k, .70), max(DEFAULT_EXPOSURE, old.get(k, 0))) for k in ZONES}
+    result = {k: min(ceilings.get(k, TOP[k]), TOP[k], max(START[k], old.get(k, 0))) for k in ZONES}
+    scene = rule.get('context') if current else None
+    result['context'] = START['context'] if scene is None else max(SCENE_RANGE[0], min(scene, SCENE_RANGE[1]))
+    return result
 
 
-def classify(scores, thresholds=None, context=DEFAULT_CONTEXT):
+def classify(scores, thresholds=None):
     # Independent reasons to hold. Neither can cancel the other.
-    levels = thresholds or {}
-    if any(scores[k] >= levels.get(k, DEFAULT_EXPOSURE) for k in ZONES):
-        return 'hold'
-    return 'hold' if scores['context'] >= context else 'clear'
+    levels = {**START, **(thresholds or {})}
+    return 'hold' if any(scores[k] >= levels[k] for k in (*ZONES, 'context')) else 'clear'
 
 
 class Admission(tuple):

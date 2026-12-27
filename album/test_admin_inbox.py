@@ -1189,20 +1189,23 @@ class HeldInboxTests(AdminBase):
   self.server.uploads.close()
   private=privacy_rounds.Privacy(admin)
   private.scope=set()
-  zone,other,_=s.ZONES
+  other,_,zone=s.ZONES
   def values(value):
    return {**dict.fromkeys(s.FIELDS,0.),zone:value}
   with opened(admin.store.db) as db:
-   def learn(photo,score,vote):
+   def learn(photo,score,vote,count=1):
     version=j.rule(db,'nudity')[0]
-    training.open_round(db,'nudity',version,'Sky',[training.Card((photo,),'border',1,'day')])
-    q=training.pending(db,'nudity')[0][0]
-    training.answer(db,'nudity',0,version,'Sky',dict(answer=vote,reason='female',question=q,retry=str(q)))
-    private.evidence={photo:values(score)}
+    private.evidence={}
+    for n in range(count):
+     key=f'{photo}-{n}'
+     training.open_round(db,'nudity',version,'Sky',[training.Card((key,),'border',1,'day')])
+     q=training.pending(db,'nudity')[0][0]
+     training.answer(db,'nudity',0,version,'Sky',dict(answer=vote,reason='breast',question=q,retry=str(q)))
+     private.evidence[key]=values(score)
     j.recalculate(admin,db,'nudity',view=private)
    def active():
     return json.loads(j.rule(db,'nudity')[1])
-   learn('photo-a',.62,'keep')
+   learn('photo-a',.62,'keep',5)
    self.assertEqual(active()['thresholds'][zone],.65)
    learn('photo-b',.52,'hide')
    self.assertEqual(active()['ceilings'][zone],.50)
@@ -1211,7 +1214,7 @@ class HeldInboxTests(AdminBase):
    self.assertEqual(active()['thresholds'][zone],.50)
    j.recalculate(admin,db,'nudity',1,view=private)
    self.assertEqual(active()['ceilings'][zone],.50)
-   learn('photo-c',.60,'keep')
+   learn('photo-c',.60,'keep',9)
    self.assertEqual(active()['thresholds'][zone],.50)
    self.assertEqual(active()['thresholds'][other],.25)
    with patch.object(privacy_rounds.Privacy,'model','other-reader'):
@@ -1222,16 +1225,17 @@ class HeldInboxTests(AdminBase):
   from hosting import screening as s,privacy_rounds,training
   self.server.uploads.close()
   private=privacy_rounds.Privacy(self.server.admin)
-  a,b,_=s.ZONES
+  a,_,b=s.ZONES
   old=dict.fromkeys(s.FIELDS,0.)
   old[a]=.47
   prior=dict(privacy_rounds.fit([(old,'hide','female')]),model=private.model)
   with opened(self.server.admin.store.db) as db:
-   for photo,ans,reason in [('photo-a','hide','female'),('photo-b','keep','male')]:
+   kept=[f'photo-b{n}' for n in range(5)]
+   for photo,ans,reason in [('photo-a','hide','female'),*((p,'keep','breast') for p in kept)]:
     rid=training.open_round(db,'nudity',1,'Sky',[training.Card((photo,),'border',1,'day')])
     q=training.pending(db,'nudity')[0][0]
     training.answer(db,'nudity',0,1,'Sky',dict(answer=ans,reason=reason,question=q,retry=str(q)))
-   private.evidence={'photo-b':{**old,b:.52}}
+   private.evidence=dict.fromkeys(kept,{**old,a:0.,b:.52})
    changed=private.learn(db,prior)
    self.assertEqual(changed['thresholds'][b],.55)
    self.assertEqual(changed['ceilings'][a],.45)
@@ -1507,6 +1511,11 @@ class HeldInboxTests(AdminBase):
    with patch.object(private.cache,'all',read),db:
     post=dict(retry='first',revision=0,answer='keep',question=q,reason='female')
     self.assertTrue(training.request(admin,db,'nudity/answer',True,post)[1]['closed'])
+   # One answer is saved but opens nothing. The answers of the last version did, and stay.
+   self.assertEqual(private.admit(values)[0],'hold')
+   old=dict(thresholds={**dict.fromkeys(s.ZONES,.25),s.ZONES[0]:.45},ceilings=dict.fromkeys(s.ZONES,.70),
+            ruleVersion=s.RULE_VERSION,misses=0,model=private.model)
+   with db:db.execute("UPDATE training_rule SET rule=? WHERE module='nudity' AND version=2",(json.dumps(old),))
    self.assertEqual(private.admit(values)[0],'clear')
    cards={c.photos[0]:c for c in private.candidates(db)[1]}
    self.assertEqual(cards['photo-b'].kind,'sure-no')
@@ -1553,7 +1562,7 @@ class HeldInboxTests(AdminBase):
    modules=self.request('/api/admin/training')[1]['modules']
    row=next(i for i in modules if i['module']=='nudity')
    self.assertTrue(row['enabled'])
-   self.assertEqual(row['sensitivity'],dict(female='high',male='high',breast='low'))
+   self.assertEqual(row['sensitivity'],dict(female='high',male='high',breast='high'))
    self.assertNotIn('thresholds',row)
  def test_viewer_sender_and_admin_have_distinct_media_access(self):
   from test_uploads import photo_at

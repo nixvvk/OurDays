@@ -173,7 +173,7 @@ def undo(admin, db, module, run, actor, *, view=None):
     return dict(restored=restored, skipped=skipped)
 
 
-def recalculate(admin, db, module, restore=None, *, view=None):
+def recalculate(admin, db, module, restore=None, *, view=None, empty=False):
     version, previous = rule(db, module)
     if restore is not None:
         if type(restore) is not int or not 1 <= restore < version:
@@ -194,7 +194,7 @@ def recalculate(admin, db, module, restore=None, *, view=None):
     else:
         count = db.execute("""SELECT count(*) FROM training_answer WHERE module=?
             AND undone IS NULL AND answer!='unsure' AND sample_role!='audit'""", (module,)).fetchone()[0]
-        if not count:
+        if not count and not empty:  # `empty`: the last answer was taken back
             return None
         learn = view.learn if view else getattr(admin, 'training_learners', {}).get(module)
         if not learn:

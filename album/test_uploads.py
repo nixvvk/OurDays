@@ -62,11 +62,11 @@ class ScoreProtocolTests(unittest.TestCase):
    scores.update(zip(s.ZONES,values))
    return scores
   a,b,c=s.ZONES
-  first=r.fit([(example(.459),'hide',None),(example(.60),'keep',None)])
-  self.assertEqual(first['thresholds'][a],.45)
-  self.assertEqual(s.classify(example(.46),first['thresholds']),'hold')
-  more=r.fit([(example(.68),'keep','female'),(example(.48,.53),'keep','male')],first)
-  self.assertEqual(more['thresholds'],{a:.45,b:.55,c:.25})
+  first=r.fit([(example(0,.459),'hide',None)]+[(example(0,.60),'keep',None)]*9)
+  self.assertEqual(first['thresholds'][b],.45)
+  self.assertEqual(s.classify(example(0,.46),first['thresholds']),'hold')
+  more=r.fit([(example(0,.68),'keep','male'),(example(.43,.48),'keep','female')]*5,first,lost=0)
+  self.assertEqual(more['thresholds'],{a:.45,b:.45,c:.25})
   self.assertEqual(r.fit([(example(.20),'hide',None)])['thresholds'][a],.20)
   self.assertEqual(r.fit([(example(.20,.30),'hide',None)])['thresholds'][a],.25)
   self.assertEqual(r.fit([(example(.53,.20),'keep',None)])['thresholds'][a],.25)
@@ -89,7 +89,9 @@ class ScoreProtocolTests(unittest.TestCase):
   result=r.fit(keep+[(example(.30),'hide','female'),(example(.01),'hide','female')])
   self.assertEqual(result['thresholds'],{a:.30,b:.25,c:.25})
   self.assertEqual(result['misses'],1)
-  self.assertEqual(r.fit([(example(.89),'keep','female')])['thresholds'][a],.7)
+  self.assertEqual(r.fit([(example(.89),'keep','female')])['thresholds'][a],.25)
+  self.assertEqual(r.fit([(example(.89),'keep','female')]*60)['thresholds'][a],.5)
+  self.assertEqual(r.fit([(example(0,0,.89),'keep','breast')]*60)['thresholds'][c],.7)
   self.assertEqual(r.fit([(example(.21),'hide','female')])['thresholds'][a],.20)
   self.assertEqual(s.classify(example(.29),result['thresholds']),'clear')
   self.assertEqual(s.classify(example(.30),result['thresholds']),'hold')
@@ -183,7 +185,7 @@ class ScoreProtocolTests(unittest.TestCase):
   self.assertEqual(s.admission(dict(values,context=.40)),('hold','clear'))
   # Thresholds learned under the .60 start are dropped. Hide ceilings stay.
   old=dict(thresholds=dict.fromkeys(s.ZONES,.60),ceilings=dict.fromkeys(s.ZONES,.70))
-  self.assertEqual(s.limits(old),dict.fromkeys(s.ZONES,.25))
+  self.assertEqual(s.limits(old),dict(dict.fromkeys(s.ZONES,.25),context=.40))
   old['ceilings'][s.ZONES[2]]=.20
   self.assertEqual(s.limits(old)[s.ZONES[2]],.20)
   weak=dict(values,**{s.ZONES[2]:.22})

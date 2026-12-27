@@ -7,13 +7,13 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs,quote,urlsplit,unquote
 if __package__:
- from . import admin_cookies,document_scan,downloads,error_log,held_names,home_rules,photo_shoots,photo_turns,privacy_scan,space,stills,unreadable_files
+ from . import admin_cookies,document_scan,downloads,error_log,held_names,home_rules,photo_shoots,photo_turns,privacy_scan,private_answers,space,stills,unreadable_files
  from .database import _readonly_db,_writable_db,now,opened
  from .backup import (
   Backup,BACKUP_DATABASES,BACKUP_EVERY,BACKUP_FOLDER,BACKUP_MARK,BACKUP_README,BACKUP_RETRY,BACKUP_SILENCE,BAD_CATALOG,CHANGED_CATALOG,MISSING_SOURCE,OUTSIDE_ASSETS,PENDING_UPLOADS,
   archive_digests,backup_directory,backup_opener,backup_write,catalog_file,check_archive_copy,file_sha256,media_entry,media_list,missing_originals,same_file,selected_catalog,tree)
 else:
- import admin_cookies,document_scan,downloads,error_log,held_names,home_rules,photo_shoots,photo_turns,privacy_scan,space,stills,unreadable_files
+ import admin_cookies,document_scan,downloads,error_log,held_names,home_rules,photo_shoots,photo_turns,privacy_scan,private_answers,space,stills,unreadable_files
  from database import _readonly_db,_writable_db,now,opened
  from backup import (
   Backup,BACKUP_DATABASES,BACKUP_EVERY,BACKUP_FOLDER,BACKUP_MARK,BACKUP_README,BACKUP_RETRY,BACKUP_SILENCE,BAD_CATALOG,CHANGED_CATALOG,MISSING_SOURCE,OUTSIDE_ASSETS,PENDING_UPLOADS,
@@ -2450,6 +2450,7 @@ class Admin:
     db.executemany('DELETE FROM import_hidden WHERE photo=?',((i,) for i in photos))
    actor=getattr(self.actor,'name','') or ''
    if not cleanup:
+    private_answers.withdraw(db,photos,'review')
     try:from . import filter_holds
     except ImportError:import filter_holds
     for module,photo in filter_holds.active(db):
@@ -2457,6 +2458,7 @@ class Admin:
     db.executemany("UPDATE review_items SET state='kept',admin=?,decided_at=? WHERE source=? AND photo=? AND state='open'",
                    ((actor,now(),privacy_scan.SOURCE,i) for i in photos))
    self.decide_holds(db,events,None,set(),photos,actor)
+  private_answers.settle(self)
  def restore(self,photo):
   e,p=self.find(photo);self.unhide({photo});self.log('restore',photo,e['id'],'upload' if photo.startswith('upload-') else 'album')
   return {'ok':True,'photo':photo,'event':e['id']}
@@ -2494,6 +2496,7 @@ class Admin:
      processing.invalidate(db,wanted)
      rows=[(i,) for i in ids]
      db.executemany("UPDATE review_items SET state='gone' WHERE photo=? AND state='open'",rows)
+     private_answers.purged(db,ids)
      db.executemany('DELETE FROM event_cover_vote WHERE photo=?',rows)
      db.executemany('DELETE FROM automatic_cover WHERE photo=?',rows)
      db.executemany('DELETE FROM cover_tone WHERE photo=?',rows)
@@ -2662,6 +2665,7 @@ class Admin:
    reason={'document':'documents','sensitive':'nudity'}[kind]
    hide=chosen if action=='hide' else set()
    added,back,still=self.decide_holds(db,events,reason,hide,chosen-hide,who)
+   if kind=='sensitive':private_answers.record(db,chosen,action,who,'review')
    if hide and getattr(self.store,'uploads',None):
     # A specific hide replaces the batch receipt for just this photo.
     db.executemany('DELETE FROM import_hidden WHERE photo=?',((i,) for i in hide))
@@ -2671,6 +2675,7 @@ class Admin:
                   [('hidden' if hide else 'kept',stamp,who,kind,i) for i in chosen])
    db.executemany('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',
                   [(stamp,'review-'+action,i,index[i][0]['id'],kind,who) for i in photos if i in chosen])
+  if kind=='sensitive':private_answers.settle(self)
   return {'ok':True,'decided':len(chosen),'changed':len(added|back),'stillHidden':still,'skipped':len(photos)-len(chosen)}
  # --- the inbox: what waits for an administrator ----------------------------------------------------------------
  def album_index(self):
@@ -2970,7 +2975,7 @@ class Admin:
     SELECT f.id,f.batch,f.status,f.payload,b.published,json_type(b.payload,'$.import')='object'
     FROM upload_files f JOIN upload_batches b ON b.id=f.batch
     WHERE f.id IN (SELECT value FROM json_each(?)) AND f.status IN ('document','similar')
-    AND json_extract(f.payload,'$.privacy')='hold' AND json_extract(f.payload,'$.privacyReview') IS NULL
+    AND json_extract(f.payload,'$.privacy')||coalesce(json_extract(f.payload,'$.privacyReview'),'') IN ('hold','clearlimit')
     AND NOT coalesce(json_extract(b.payload,'$.discarded'),0)
     AND NOT EXISTS(SELECT 1 FROM photo_hold WHERE photo='upload-'||f.id AND released IS NULL)
     AND NOT EXISTS(SELECT 1 FROM admin_purged WHERE photo='upload-'||f.id)
@@ -3043,7 +3048,7 @@ class Admin:
      _,status,raw,_=prior[i]
      d=json.loads(raw)
      # Clear only the old machine hold. This is not a training answer.
-     db.execute("UPDATE upload_files SET payload=json_set(payload,'$.privacy','clear') WHERE id=?",(i,))
+     db.execute("UPDATE upload_files SET payload=json_remove(json_set(payload,'$.privacy','clear'),'$.privacyReview') WHERE id=?",(i,))
      tags=d.get('members');pet=d.get('pet') is True
      if (status!='similar' or d.get('document',{}).get('suspected') is not False
          or d.get('documentReview') or d.get('petFound') or d.get('awaitPeople') or d.get('similar')
@@ -3075,6 +3080,8 @@ class Admin:
   waiting=[{**i,'twin':found[i['id']]} if i['id'] in found else i for i in waiting]
   categories=('sensitive','document','unmatched') if gated else ('match','document','unmatched')
   totals={k:sum(kind(i)==k for i in waiting) for k in categories}
+  cleared=private_answers.unmarked(self.store.uploads) if gated else ()
+  if cleared:totals['cleared']=len(cleared)
   ordinary=set()
   docs=self.store.uploads.processing_handlers.get('documents')
   if docs and any(i['status']=='document' for i in waiting):
@@ -3097,7 +3104,7 @@ class Admin:
   checks=None
   parts=[]
   if gated and category in ('sensitive','recheck','flagged','unverified'):
-   private={i['id'] for i in waiting if i.get('private')}
+   private={i['id'] for i in waiting if i.get('private') or i['id'] in cleared}
    batch='held-'+datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S%f')
    try:results=self.held_recheck(private,parts if category in ('sensitive','recheck') else None,batch)
    except (sqlite3.Error,OSError,ValueError,RecursionError):results={};parts=[]
@@ -3107,7 +3114,7 @@ class Admin:
     if item['id'] not in private:continue
     verdict=results.get(item['id'],'unverified')
     checks[verdict]+=1
-    if category=='sensitive' or verdict==category:unsure.append(item)
+    if category=='sensitive' and item['private'] or verdict==category:unsure.append(item)
   elif gated and category in ('prints','undated'):
    unsure=[i for i in waiting if i['id'] in prints and bool(prints[i['id']][0])==(category=='prints')]
   else:
@@ -3285,7 +3292,7 @@ class Admin:
      raise FileExistsError('Refresh the undated photos before adding them.')
   results=uploads.held_add_many(rows,batch,reviewed=reviewed,check_prints=check_prints)
   self.held_forget(seen)
-  self.held_cache=None;self.log('held-many',str(len(results)),'','unsure')
+  self.held_cache=None;self.log('held-many',str(len(results)),'','unsure');private_answers.settle(self)
   return {'ok':True,'batch':batch,'added':len(results),'events':len({r['eventId'] for r in results})}
  def name_old_photos(self,payload):
   ids=payload.get('photos')
@@ -3314,7 +3321,7 @@ class Admin:
   done=uploads.held_add(photo,members,prefer,privacy_checked=privacy_checked is True,date=date,suggested=suggested);self.held_cache=None
   event=next((e for e in self.store.events() if e['id']==done['eventId']),{})
   self.held_forget({photo})
-  self.log('held-add','upload-'+photo,done['eventId'],'unsure')
+  self.log('held-add','upload-'+photo,done['eventId'],'unsure');private_answers.settle(self)
   return {'ok':True,'event':done['eventId'],'year':done['year'],'eventTitle':self.store.all().get(done['eventId'],{}).get('title') or event.get('title','')}
  def held_undo(self,batch):
   """Take back one step on the held list. Frames that an administrator has hidden since stay where they are."""
@@ -3323,7 +3330,7 @@ class Admin:
   if not isinstance(batch,str) or not re.fullmatch(r'held-[0-9]{8}T[0-9]{12}',batch):raise ValueError('Invalid batch')
   done=uploads.held_return(batch,self.hidden_ids())
   if not done['returned'] and not done['taken']:raise LookupError('This step can no longer be undone. Refresh the page.')
-  self.held_cache=None;self.log('held-undo',str(done['returned']+done['taken']),'','');return {'ok':True,**done}
+  self.held_cache=None;self.log('held-undo',str(done['returned']+done['taken']),'','');private_answers.settle(self);return {'ok':True,**done}
  def import_settle(self,ids):
   """Right after an import, settle the uploads that were held back only because they repeat a picture, the way an
   administrator does with the two group buttons of the held list: a copy of a picture the album has is set aside, and

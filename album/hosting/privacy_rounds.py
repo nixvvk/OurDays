@@ -5,12 +5,12 @@ from math import floor
 import sqlite3
 
 try:
-    from . import document_rounds, screening, training_journal as journal
+    from . import document_rounds, privacy_limits, private_answers, screening, training_journal as journal
 except ImportError:
-    import document_rounds, screening, training_journal as journal
+    import document_rounds, privacy_limits, private_answers, screening, training_journal as journal
 
 
-LABELS = dict(zip(('female', 'male', 'breast'), screening.ZONES))
+LABELS = privacy_limits.LABELS
 
 
 def review_limits(examples, prior):
@@ -36,33 +36,10 @@ def review_limits(examples, prior):
     return dict(reviewOffsets=offsets, reviewBlocks=sorted(blocked))
 
 
-def fit(examples, prior=None):
-    # Store only grid points. A confirmed boundary rounds toward caution,
-    # and later Keep answers can never cross it, even after cache loss.
-    prior = prior or {}
+def fit(examples, prior=None, *, lost=None, gone=False):
     examples = list(examples)
-    ceiling = {k: floor(prior.get('ceilings', {}).get(k, .70)*20) for k in screening.ZONES}
-    threshold = {k: floor(v*20) for k, v in screening.limits(prior).items()}
-    misses = 0
-    for scores, answer, reason in examples:
-        zone = LABELS.get(reason)
-        if not zone:
-            signals = [k for k in screening.ZONES if scores[k] >= .20]
-            if len(signals) != 1:
-                continue
-            zone = signals[0]
-        step = floor(scores[zone]*20)
-        if answer == 'hide':
-            if step < 4:
-                misses += 1
-            else:
-                ceiling[zone] = min(ceiling[zone], step)
-        elif answer == 'keep' and step >= 4:
-            threshold[zone] = max(threshold[zone], step+1)
-    return dict(thresholds={k: min(v, ceiling[k])/20 for k, v in threshold.items()},
-                ceilings={k: v/20 for k, v in ceiling.items()}, ruleVersion=screening.RULE_VERSION,
-                misses=max(misses, prior.get('misses', 0)),
-                **review_limits(examples, prior))
+    return dict(privacy_limits.fit(examples, prior, lost=lost, gone=gone),
+                **review_limits([e[:3] for e in examples], prior or {}))
 
 
 def summary(rule):
@@ -72,6 +49,11 @@ def summary(rule):
     return dict(modelMisses=rule.get('misses', 0),
                 sensitivity={label: level(limits[zone])
                              for label, zone in LABELS.items()})
+
+
+def retry_click(retry):
+    """Buttons outside a round save `where:decision:photo`. The first two parts are one click."""
+    return retry.rsplit(':', 1)[0] if retry else None
 
 
 class Privacy(document_rounds.Documents):
@@ -86,7 +68,15 @@ class Privacy(document_rounds.Documents):
     def __call__(self, part):
         if not self.uploads.screening and part.kind != 'run':
             return lambda db: None
-        return super().__call__(part)
+        change = super().__call__(part)
+        if part.kind != 'run' or not part.last:
+            return change
+        again = private_answers.judge_again(self, part.version)
+
+        def apply(db):
+            change(db)
+            again(db)
+        return apply
 
     def waiting(self, db):
         if not self.uploads:
@@ -131,6 +121,11 @@ class Privacy(document_rounds.Documents):
                         or any(type(n) is not int or not 0 <= n <= 5 for n in offsets.values())
                         or any(not isinstance(k, str) or offsets.get(k) != 0 for k in blocked)):
                     return None
+            def scene(v):
+                return type(v) in (float, int) and .20 <= v <= .70 and v*20 == int(v*20)
+            if (not valid(rule.get('inherited', levels)) or not scene(rule.get('contextCeiling', .70))
+                    or rule.get('context') is not None and not scene(rule['context'])):
+                return None
             if valid(levels) and valid(caps) and all(levels[k] <= caps[k] for k in screening.ZONES):
                 return rule
         except (ValueError, TypeError, RecursionError):
@@ -144,16 +139,21 @@ class Privacy(document_rounds.Documents):
         if rule is None:
             return None
         limits = dict(rule.get('ceilings', dict.fromkeys(screening.ZONES, .70)))
+        top = scene = rule.get('contextCeiling', screening.SCENE_RANGE[1])
         blocked = set(rule.get('reviewBlocks', []))
         for saved, in db.execute("SELECT rule FROM training_rule WHERE module='nudity'"):
-            known = cls.read_rule(saved)
-            if known:
-                blocked.update(known.get('reviewBlocks', []))
-                for zone in limits:
-                    limits[zone] = min(limits[zone], known['ceilings'][zone])
-        if not rule and min(limits.values()) == .70 and not blocked:
+            blocked.update((cls.read_rule(saved) or {}).get('reviewBlocks', []))
+        # The rule in use holds every Hide that still stands. Newer answers may have outweighed older ones.
+        now = cls.read_rule(journal.rule(db, cls.module)[1])
+        if now:
+            scene = min(scene, now.get('contextCeiling', scene))
+            for zone in limits:
+                limits[zone] = min(limits[zone], now['ceilings'][zone])
+        if not rule and min(limits.values()) == .70 and scene == top and not blocked:
             return {}
-        restored = fit((), dict(rule, ceilings=limits, reviewBlocks=sorted(blocked)))
+        restored = fit((), dict(rule, ceilings=limits, reviewBlocks=sorted(blocked)), lost=0, gone=True)
+        level = rule.get('context')
+        restored.update(contextCeiling=scene, context=None if level is None else min(level, scene))
         for k, step in rule.get('reviewOffsets', {}).items():
             if k not in blocked:
                 restored['reviewOffsets'][k] = step
@@ -172,21 +172,27 @@ class Privacy(document_rounds.Documents):
 
     def learn(self, db, prior):
         rows = list(db.execute("""SELECT coalesce(a.signal,json_extract(q.subject,'$.photos[0]')),
-            a.answer,json_extract(q.subject,'$.reason') FROM training_answer a
+            a.answer,json_extract(q.subject,'$.reason'),a.id,a.question IS NOT NULL,a.retry FROM training_answer a
             LEFT JOIN training_question q ON a.question=q.id
             WHERE a.module=? AND a.undone IS NULL AND a.sample_role!='audit' AND a.answer IN ('keep','hide') ORDER BY a.id""",
                                (self.module,)))
-        saved = self.evidence if hasattr(self, 'evidence') else self.cached([p for p, _, _ in rows])
-        protected = self.protected(db, json.dumps(prior))
-        if protected is None:
+        saved = self.evidence if hasattr(self, 'evidence') else self.cached([r[0] for r in rows])
+        if self.read_rule(json.dumps(prior)) is None or rows and not saved:
             return prior
-        if not saved:
-            return protected
-        # Repeated replies for a single photo cannot train a new boundary.
-        # Always keep a Hide as a guard, even if a later review changed.
-        examples = {(p, answer): (saved[p], answer, reason)
-                    for p, answer, reason in rows if p in saved}.values()
-        return dict(fit(examples, protected), model=self.model)
+        # The latest Safe and the latest Hide of a photo count once each. A later Hide also ends its Safe answer.
+        # A later Safe answer does not end the Hide: like any other, it needs enough newer ones.
+        latest = {}
+        for photo, answer, reason, key, asked, retry in rows:
+            latest.pop((photo, 'keep'), None)
+            latest[photo, answer] = (reason, key, retry_click(retry) if not asked else None, bool(asked))
+        examples = [privacy_limits.Example(saved[p], answer, *more)
+                    for (p, answer), more in latest.items() if p in saved]
+        lost = [more[1] for (p, answer), more in latest.items() if answer == 'hide' and p not in saved]
+        # After an Undo nobody can tell what a missing Safe answer had raised, so nothing is kept for it.
+        undone = db.execute("""SELECT 1 FROM training_answer WHERE module=? AND answer='keep' AND undone>=
+            (SELECT max(created) FROM training_rule WHERE module=?)""", (self.module, self.module)).fetchone()
+        gone = not undone and any(answer == 'keep' and p not in saved for p, answer in latest)
+        return dict(fit(examples, prior, lost=max(lost, default=None), gone=gone), model=self.model)
 
     def auto_kind(self, values, rule):
         if self.uploads.screening and screening.classify(values, screening.limits(rule)) == 'hold':
@@ -196,7 +202,7 @@ class Privacy(document_rounds.Documents):
     def rating(self, values, rule):
         thresholds = screening.limits(rule)
         decision = screening.classify(values, thresholds)
-        distances = [values[k]-thresholds[k] for k in screening.ZONES] + [values['context']-screening.DEFAULT_CONTEXT]
+        distances = [values[k]-thresholds[k] for k in screening.ZONES] + [values['context']-thresholds['context']]
         if -.05 <= max(distances) < .10:
             kind = 'border'
         elif decision == 'hold':

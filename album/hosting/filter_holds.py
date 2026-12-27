@@ -76,10 +76,11 @@ def release(admin, db, module, photos, actor, view, undo=False):
     view.scope.difference_update(set(photos) - back)
     if not undo:
         mark_return(db, module, photos, actor)
+        click = time.time_ns()  # Photos returned together are one decision (privacy_limits.py).
         for p in photos:
             journal.record(db, module, 'hold', p, 'return', True, p not in back, admin=actor)
             journal.signal(admin, db, module, p, 'ordinary' if module == 'documents' else 'keep',
-                           actor, 'return:'+str(items[module, p][0])+':'+p, view=view)
+                           actor, f'return:{items[module, p][0]}.{click}:{p}', view=view)
     return dict(returned=len(photos), stillHidden=still, revision=revision(active(db)))
 
 
