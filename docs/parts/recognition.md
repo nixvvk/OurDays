@@ -222,6 +222,7 @@ Nothing here proves the service is accurate. Counts measure workload. The tools 
   - The library itself can be wrong. One wrong name in it looks like a mistake of the album, here and in the exam.
   - The permission of the exam comes from all names. What the album knows about a hidden face comes from the rest alone.
   - Real strangers are not measured, because nobody has named them.
+  - "Twice on one photo" counts for each person the events where two faces of one photo both surely are this person. A brother or sister whom nobody named shows up here, but so do mirrors, collages and pictures on a wall. It uses all photos, also those without a name. One face that the reader found twice does not count. The last two lines say what a rule that stops such a person would cost and prevent. The album has no such rule.
   - A sure name is not always a name by itself. The table of reasons counts the photos that stay, by the first rule that holds them. The planner's rules come first: a clear face, the fixed limit, and three examples from the right time. Then those of `library_names.choose`.
   - One reason in its table is about the 64 examples of a person that the album compares with. They are spread over all years, so a long library can leave fewer than three for one of them although it has more.
   - The script also shows the first exam, for one person at a time, and three variants of the shared one. The album uses C. In A and B one wrong name stops a pair. A does not count photos of several people. D needs 20 occasions of each person.

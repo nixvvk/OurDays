@@ -41,7 +41,7 @@ def make(folder,photos,born=None,soft=()):
   db.execute('CREATE TABLE readings(photo TEXT PRIMARY KEY,stamp TEXT,model TEXT,faces TEXT,width INTEGER,height INTEGER)')
   for n,p in enumerate(photos):
    if p['faces'] is None:continue
-   faces=[dict(x=(i+1)/(len(p['faces'])+1),y=.4,size=.12,width=.1,height=.12,usable=v is not None,strong=v is not None and p['id'] not in soft,
+   faces=[dict(x=p['x'][i] if 'x' in p else (i+1)/(len(p['faces'])+1),y=.4,size=.12,width=.1,height=.12,usable=v is not None,strong=v is not None and p['id'] not in soft,
     vector=(UNIT[127] if v is None else v).astype('<f4').tobytes().hex()) for i,v in enumerate(p['faces'])]
    db.execute('INSERT INTO readings VALUES(?,?,?,?,?,?)',(p['id'],f'{1000+n}-1577880000000000000',VERSION,json.dumps(faces),2000,1500))
 
@@ -189,6 +189,23 @@ class MeasureNamesTests(unittest.TestCase):
   for n in range(3):self.add(None,['Anna'],faces=[weak(n)],day=f'2021-0{1+n}-10',event=f'late{n}')
   self.add(0,['Anna'],faces=[UNIT[0]],day='2021-04-10',event='z')
   self.assertEqual(self.held(self.measure())[tool.LOW],1)
+
+ def twice(self):
+  self.measure();lines=self.text.split('Surely the same person twice on one photo')[1].splitlines()
+  rows={l.split()[1]:[int(v) for v in l.split()[2:]] for l in lines if l.startswith('  Person ')}
+  return [rows[n] for n in sorted(rows,key=int)],[l for l in lines if 'would stop' in l]
+ def test_the_same_person_twice_on_one_photo(self):
+  for n in range(3):self.add(2,['Leo'],2,event='x',day='2018-05-01')            # three photos of one event count once
+  self.add(2,[],2,event='y',day='2018-05-05')                                   # without a name
+  self.add(2,['Leo','Anna'],0,event='z',day='2018-05-09')                        # an ordinary photo of two
+  self.add(2,[],2,event='w',day='2018-05-13');self.photos[-1]['x']=[.5,.51]      # one face that the reader found twice
+  rows,rules=self.twice()
+  self.assertEqual(sorted(rows),[[0,0,0,0,0,0],[0,0,0,0,40,0],[0,0,0,0,40,0],[1,0,0,0,41,0],[4,2,0,2,41,0]])
+  self.assertIn('twice in 2 events" would stop 1 people, 1 of them passed: 41 names',rules[0]);self.assertIn('in 3 events" would stop 0 people',rules[1])
+ def test_a_child_twice_beside_a_face_that_has_the_name(self):
+  shot=self.add(2,['Leo'],2,event='x');self.photos[-1]['x']=[.5,.8];self.answer(shot,1,'leo')
+  with patch.object(tool.Album,'child',lambda *_:True):rows,_=self.twice()
+  self.assertEqual(sorted(r[1:4] for r in rows)[-1],[1,1,0])
 
  def test_an_open_question_about_a_photo(self):
   p=self.photos[0]['id'];self.sql.append(("INSERT INTO review_items(kind,photo,score,source,state,created_at) VALUES('sensitive',?,.5,'','open','')",(p,)))
