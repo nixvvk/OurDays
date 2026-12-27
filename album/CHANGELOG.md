@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-27 — A new album says everything once
+
+- An album that is not set up yet shows no **Add photos** in the header. **Set up album** is the one thing to do there.
+- The overview of an empty album names the missing backup once, not twice.
+- In the settings, **Experimental tools** is closed at first, because **Is everything ready?** below says the same. The line about the backup leads to the backup page.
+- **Checked.** The page tests in both languages, and pictures of the three pages with an invented family.
+
 ## 2026-12-27 — A video with somebody surely recognised goes into the album by itself
 
 - **Why.** Every video from the import apps waited for an administrator. After a large import hundreds of them waited, although the album knew the people in them.

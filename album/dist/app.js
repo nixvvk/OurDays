@@ -489,6 +489,8 @@ const sessionReady=fetch('/api/admin/session',{cache:'no-store',credentials:'sam
  if(!state.years.length){
   document.documentElement.classList.add('album-empty');
   const s=await sessionReady,setup=s?.configured===false;
+  const uploadLink=document.querySelector('header .upload-link');
+  if(uploadLink)uploadLink.hidden=setup;
   const link=setup?(document.querySelector('header a.private')?.getAttribute('href')||'/admin.html'):(document.querySelector('header a[href*="upload"]')?.getAttribute('href')||'/upload.html');
   $('#year-stats').textContent=setup?'Not set up yet':'No photos yet';
   $('#timeline').innerHTML=setup

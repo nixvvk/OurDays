@@ -4330,6 +4330,7 @@ function drawOverview(library,inbox,groups,copy){
  list.replaceChildren();
  for(const task of rows){
   if(task===next)continue;
+  if(empty&&task.key==='backup'&&window.AdminOverview)continue;
   const row=document.createElement('a');
   row.className='care-task';
   row.href=careLink(task.key);
@@ -4388,7 +4389,7 @@ function readyInfo(point){
   secure:{title:'Захищене з’єднання',href:'/https-guide.txt',external:true,action:'Відкрити інструкцію HTTPS',done:'Використовується зашифроване з’єднання HTTPS.',needs:point.expires?`Оновіть сертифікат HTTPS до ${fmtDate(point.expires)}. Після оновлення перезапустіть альбом.`:'Відкрийте альбом через HTTPS, щоб паролі залишалися приватними.',off:'На цьому з’єднанні HTTPS не використовується.',unknown:'Зараз не вдалося перевірити.'},
   callers:{title:'Лише пристрої з дому',done:'Зараз не вдалося перевірити.',needs:'Зараз не вдалося перевірити.',off:'Вимкнено',unknown:'У Docker альбом не може бути певен, що пристрій справді вдома. Ніколи не відкривайте його порт на роутері.'},
   space:{title:'Вільне місце на диску',href:'#admin-backup',action:'Відкрити «Резервна копія»',done:'Достатньо вільного місця для фото й резервних копій.',needs:'На диску закінчується вільне місце.',off:'Вимкнено',unknown:'Зараз не вдалося перевірити.',...(point.id==='space'&&window.AdminSpace?.words(point))},
-  backupDisk:{title:'Резервна копія на іншому диску',href:'#admin-backup',action:'Відкрити «Резервна копія»',done:'Резервні копії зберігаються на окремому диску.',needs:point.missingVideos?`Відео, які не вміщаються на диск для копії: ${n(point.missingVideos)}. Бракує місця: ${size(point.missingSpace)}. Виберіть більший диск.`:'Виберіть теку резервних копій на іншому диску.',off:'Резервне копіювання вимкнено.',unknown:point.container?CONTAINER_DISK:'Зараз не вдалося перевірити.'},
+  backupDisk:{title:'Резервна копія на іншому диску',href:'#admin-backup',action:'Відкрити «Резервна копія»',offHref:'#admin-backup',offAction:'Відкрити «Резервна копія»',done:'Резервні копії зберігаються на окремому диску.',needs:point.missingVideos?`Відео, які не вміщаються на диск для копії: ${n(point.missingVideos)}. Бракує місця: ${size(point.missingSpace)}. Виберіть більший диск.`:'Виберіть теку резервних копій на іншому диску.',off:'Резервне копіювання вимкнено.',unknown:point.container?CONTAINER_DISK:'Зараз не вдалося перевірити.'},
   restoreCheck:{title:'Остання перевірка відновлення',href:'#admin-backup',action:'Відкрити «Резервна копія»',done:point.at?`Остання перевірка: ${fmtDate(point.at)}`:'Остання резервна копія пройшла перевірку відновлення.',needs:point.at?`Потрібна перевірка. Остання перевірка: ${fmtDate(point.at)}`:'Запустіть перевірку відновлення останньої резервної копії.',off:'Ще немає резервної копії для перевірки.',unknown:'Зараз не вдалося перевірити.'},
   waiting:{title:'Файли ще очікують',href:'#admin-held',action:'Відкрити «Розібрати імпорт»',done:'Немає завантажених файлів, що очікують завершення.',needs:typeof point.count==='number'?`Файлів ще не збережено в альбомі: ${n(point.count)}`:'Деякі завантажені файли ще не завершили обробку.',off:'Вимкнено',unknown:'Зараз не вдалося перевірити.'},
   originals:{title:'Відсутні оригінали',href:'#admin-backup',action:'Відкрити «Резервна копія»',done:'Кожне додане фото має збережений оригінал.',needs:typeof point.count==='number'?`Доданих фото без збереженого оригіналу: ${n(point.count)}`:'У деяких доданих фото відсутній файл оригіналу.',off:'Вимкнено',unknown:'Зараз не вдалося перевірити.'},
@@ -4431,7 +4432,7 @@ function drawReady(payload){
    link.className='ready-link';
    link.href=off||info.href;
    link.textContent=off?info.offAction:info.action;
-   if(off||info.external){link.target='_blank';link.rel='noopener noreferrer'}
+   if((off&&!off.startsWith('#'))||info.external){link.target='_blank';link.rel='noopener noreferrer'}
    meta.append(link);
   }
   li.append(text,meta);
