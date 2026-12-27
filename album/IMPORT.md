@@ -434,3 +434,10 @@ A second check proposes only changes still missing. Successful pages remain inde
 Post this request to `undo`. Return the actual changes, for example `{"names":1,"links":1,"undone":true}`. Remove only names and source links created together by this operation. Preserve pre-existing links, later independent confirmations, profiles, and original library tags. Repeated Undo removes nothing further. Retrying an already undone apply must never recreate its effects. The [offline archive check](ARCHIVE-LINKS.md) has its own approval and Undo.
 
 Send the current `albumId` and `generation` to `history`. It returns `operations`, up to 50 receipts in this generation, newest first, with an `undone` flag. Earlier names and links in a recovered backup still apply. A restored generation requires a new comparison. A new-file send always needs its own explicit choice.
+
+
+## Member suggestions on a home network
+
+When plain HTTP info advertises `suggestMembers`, an explicit action can POST `/api/import/suggestions` with `albumId`, `generation` and `entries`. Each entry contains only `name`, `kind` and `group`. People use family or relatives, pets use pets. Normal family name and alias validation applies, up to 40 characters and 40 members in total. Success returns only `{"ok":true}`. No login, member, identifier or photo rights are issued.
+
+One list lives in memory until a newer valid list, administrator decision, restart or seven days, whichever comes first. Backups never contain the queue. Only a signed-in administrator gets the list on the Family page. Approval sends the displayed list ID, family revision and edited entries to `/api/admin/import/suggestions`. An empty list dismisses it. A stale decision requires reloading. Existing HTTPS creation is unchanged.

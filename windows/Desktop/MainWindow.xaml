@@ -206,6 +206,9 @@
                                 <TextBlock x:Name="UnlabelledFaceWarning" FontSize="13" Margin="0,4,0,0" Foreground="{DynamicResource NoticeFg}" Visibility="Collapsed"/>
                             </StackPanel>
                         </Border>
+                        <Expander x:Name="SuggestionPanel" Expanded="SuggestionPanelExpanded" Visibility="Collapsed">
+                            <StackPanel x:Name="SuggestionList"/>
+                        </Expander>
                         <Border x:Name="CreateMemberPanel" Background="{DynamicResource CardPanelBg}" CornerRadius="8" Padding="12,8" Margin="0,0,0,10" Visibility="Collapsed">
                             <Expander x:Name="CreateMemberExpander" Header="Add a family member or pet to this album" FontWeight="SemiBold">
                                 <StackPanel Margin="0,8,0,0" TextElement.FontWeight="Normal">

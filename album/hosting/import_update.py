@@ -9,8 +9,10 @@ import threading
 import time
 
 try:
+    from .import_suggestions import Suggestions
     from .uploads import clean_hints, person_key
 except ImportError:
+    from import_suggestions import Suggestions
     from uploads import clean_hints, person_key
 
 LIMIT = 2000
@@ -168,13 +170,47 @@ class Checks:
         self.admin = admin
         self.lock = threading.Lock()
         self.pages = OrderedDict()
+        self.suggestions = Suggestions(admin)
         self.people = dict      # apps_port.py says here whether the apps can use a code
 
     def info(self, secure=True):
         with closing(self.admin.store.connect()) as db:
             if not secure:
-                return dict(scope(db), **self.people())
+                return dict(scope(db), suggestMembers=True, **self.people())
             return dict(scope(db), **self.people(), createMembers=True, update=1, updateModes=['names','exact'], pageSize=LIMIT, catalogRevision=revision(db))
+
+    def app_info(self, uploads, secure, primary_name):
+        store = self.admin.store
+        live = store.site_settings()
+        source = live['site']['sourceLanguage']
+        extra = self.info(secure=secure)
+        members = [dict(id=m['id'], name=primary_name(m['name'], source),
+                        aliases=m['aliases'], kind=m.get('kind', 'person'), group=m['group'])
+                   for m in live['members']]
+        reader = getattr(uploads.processing_handlers.get('faces'), 'reader', None)
+        return {
+            **extra, **uploads.videos.info(), **store.import_dates(),
+            'contract': 2, 'knownDetails': True, 'recordsSenders': True,
+            'backgroundImport': bool(uploads.finish_in_background),
+            'processingProgress': bool(uploads.finish_in_background),
+            'scans': True, 'petScanReview': True, 'unlabelledImport': True,
+            'minimumMembers': True, 'fileTime': True,
+            'faceReader': bool(reader and uploads.screening and not getattr(store, 'recognition_block', None)),
+            'album': live['site']['title'][source], 'members': members,
+        }
+
+    def offer(self, body):
+        require(isinstance(body, dict) and set(body) == {'albumId', 'generation', 'entries'})
+        with closing(self.admin.store.connect()) as db:
+            check_scope(db, body)
+            return self.suggestions.offer(body['entries'], scope(db))
+
+    def pending(self, body=None):
+        with closing(self.admin.store.connect()) as db:
+            current = scope(db)
+        if body is None:
+            return self.suggestions.current(current)
+        return self.suggestions.accept(body, current)
 
     def add_members(self, body):
         """Append once per library card, even if the importer missed the reply."""

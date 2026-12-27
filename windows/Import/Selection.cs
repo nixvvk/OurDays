@@ -47,7 +47,8 @@ public sealed record AlbumInfo(
     bool MinimumMembers = false,
     int? People = null,
     SecurePort? Secure = null,
-    bool FileTime = false)
+    bool FileTime = false,
+    bool SuggestMembers = false)
 {
     public bool SupportsExactComparison =>
         Update == 1

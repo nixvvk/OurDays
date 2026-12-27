@@ -81,6 +81,10 @@ extension Wizard {
         if history.unfinished {
             return previewText("Finish or set aside the previous import before adding ", "Завершіть або відкладіть попередній імпорт, перш ніж додати ") + names
         }
+        if canSuggest {
+            return previewText("Send names for approval in Rules. After the administrator adds them, click Refresh.",
+                               "Надішліть імена на схвалення в правилах. Коли адміністратор їх додасть, натисніть «Оновити».")
+        }
         if !undecided.isEmpty {
             return previewText("Choose what to do with these cards — ", "Виберіть дію для цих карток — ") +
                 undecided.map(cardLabel).joined(separator: ", ")
@@ -182,7 +186,7 @@ struct MemberChoice: View {
             }
             if !skip && alias == nil && !card.unnamed {
                 HStack {
-                    Toggle(previewText("Create new member", "Створити нового учасника"), isOn: Binding(
+                    Toggle(model.canSuggest ? previewText("Suggest to administrator", "Запропонувати адміністратору") : previewText("Create new member", "Створити нового учасника"), isOn: Binding(
                         get: { model.policy.requestedGroup(for: card) != nil },
                         set: { enabled in
                             if enabled { model.policy.requestMember(card) }
@@ -196,7 +200,7 @@ struct MemberChoice: View {
                             Picker(previewText("Group", "Група"), selection: Binding(
                                 get: { model.group(for: card) },
                                 set: { model.policy.requestMember(card, group: $0) })) {
-                                ForEach(["family","relatives","friends"], id: \.self) { Text(groupName($0)).tag($0) }
+                                ForEach(model.canSuggest ? ["family","relatives"] : ["family","relatives","friends"], id: \.self) { Text(groupName($0)).tag($0) }
                             }.frame(maxWidth: 215)
                         }
                     }
@@ -217,7 +221,7 @@ struct MemberSummary: View {
     var body: some View {
         if let problem = model.memberProblem {
             Text(problem).foregroundStyle(.orange)
-            if !model.undecided.isEmpty && !model.history.unfinished &&
+            if !model.canSuggest && !model.undecided.isEmpty && !model.history.unfinished &&
                 !model.unlinked.contains(where: \.unnamed) {
                 Button(previewText("Create all as new members", "Створити всіх як нових учасників")) {
                     model.requestAllMembers()
