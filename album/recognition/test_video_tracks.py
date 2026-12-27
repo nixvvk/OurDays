@@ -54,9 +54,15 @@ class VideoTracks(unittest.TestCase):
         self.assertEqual([(t.start, t.end, t.best) for t in found],
                          [(0, 1000, 500), (0, 1000, 0), (3000, 3000, 3000)])
         self.assertEqual([int(t.vector.argmax()) for t in found], [0, 1, 0])
+        self.assertEqual([t.strong for t in found], [False] * 3, 'a face of 50 pixels is too small for an automatic name')
         crop = cv2.imdecode(np.frombuffer(found[0].crop, np.uint8), cv2.IMREAD_COLOR)
         self.assertLess(crop.shape[0], 120)
         self.assertAlmostEqual(float(crop.mean()), 90, delta=3)
+
+    def test_a_kept_face_that_is_large_and_sharp_is_strong(self):
+        image = np.zeros((120, 200, 3), np.uint8)
+        large = Face((10, 20, 60, 60), .95, 20, 40, face(0).vector)
+        self.assertEqual([t.strong for t in tracks([(0, image), (500, image)], Reader([[face(0)], [large]]))], [True])
 
     def test_simultaneous_and_distant_faces_do_not_join(self):
         image = np.zeros((100, 400, 3), np.uint8)

@@ -9,13 +9,14 @@ import time
 from pathlib import Path
 
 try:
-    from . import processing, uploads as photos, video_checks as checks, video_matching as matching, video_names
+    from . import processing, uploads as photos, video_checks as checks, video_matching as matching, video_names, video_own
 except ImportError:
     import processing
     import uploads as photos
     import video_checks as checks
     import video_matching as matching
     import video_names
+    import video_own
 
 
 WAITING = """FROM video_files f JOIN upload_batches b ON b.id=f.batch
@@ -96,6 +97,7 @@ def create(db):
     db.execute('INSERT OR IGNORE INTO video_epoch VALUES(1,0)')
     checks.create(db)
     matching.create(db)
+    video_own.create(db)
     db.execute('DROP TRIGGER IF EXISTS video_erase_DELETE')
     db.execute('DROP TRIGGER IF EXISTS video_erase_UPDATE')
     for event, condition in [('DELETE', ''), ('UPDATE OF status', "WHEN NEW.status NOT IN ('similar','ready','published')")]:
@@ -124,15 +126,42 @@ def clear(db, member=None):
 
 
 def save(db, video, rows):
+    """Keep the faces of one video: (track, best moment, vector, crop, question, how long, and since when and how clear).
+
+    A second reading only adds what the first one did not know. Where a person has already said something about a face, and
+    the reader now sees other faces than then, the old ones stay and are never sure. Faces that were deleted because
+    somebody was forgotten do not come back."""
     db.execute('DELETE FROM video_read_failure WHERE video=?', (video,))
-    rows = list(rows)
-    db.execute('INSERT INTO video_read(video,faces) VALUES(?,?)', (video, len(rows)))
-    for track, ms, vector, crop, question, *seen in rows:
+    rows = [(*row, *(0, None, 0)[len(row) - 5:]) for row in rows]
+    for _, ms, vector, crop, *_ in rows:
         checks.unit(vector)
         if not crop or len(crop) > 200000 or ms < 0:
             raise ValueError('Invalid request')
-        db.execute('INSERT INTO video_face(video,track,play,vector,crop,question,seen) VALUES(?,?,?,?,?,?,?)',
-                   (video, track, ms, vector, crop, question, *(seen or [0])))
+    again = db.execute('SELECT faces FROM video_read WHERE video=?', (video,)).fetchone()
+    db.execute('INSERT OR REPLACE INTO video_read(video,faces,version) VALUES(?,?,?)', (video, len(rows), video_own.READING))
+    if again:
+        db.execute('UPDATE video_match SET revision=revision+1')
+        old = {(track, play): bytes(vector) for track, play, vector in db.execute('SELECT track,play,vector FROM video_face WHERE video=?', (video,))}
+        if old and old == {(row[0], row[1]): bytes(row[2]) for row in rows}:
+            db.executemany('UPDATE video_face SET start=?,strong=? WHERE video=? AND track=?', ((row[6], row[7], video, row[0]) for row in rows))
+            return
+        if again[0] and not old or db.execute("""SELECT 1 FROM video_face WHERE video=?1 AND (member IS NOT NULL OR aside)
+                UNION SELECT 1 FROM video_draw WHERE video=?1""", (video,)).fetchone():
+            db.execute('UPDATE video_read SET faces=? WHERE video=?', (*again, video))
+            return
+        db.execute('DELETE FROM video_face WHERE video=?', (video,))
+    db.executemany('INSERT INTO video_face(video,track,play,vector,crop,question,seen,start,strong) VALUES(?,?,?,?,?,?,?,?,?)',
+                   ((video, *row) for row in rows))
+
+
+def again(db, deferred):
+    """A waiting video whose faces were read before the album kept how clear they are. One at a time, after everything else, and
+    never while an import is being checked. The version in `video_read` is the mark where to go on after a restart."""
+    if db.execute("SELECT 1 FROM video_files WHERE status IN ('received','queued','processing') LIMIT 1").fetchone():
+        return None
+    rows = db.execute('SELECT f.id ' + WAITING + """ AND f.id IN (SELECT video FROM video_read WHERE version<?
+        AND (faces=0 OR video IN (SELECT video FROM video_face))) ORDER BY f.rowid""", (video_own.READING,))
+    return next((video for video, in rows if video not in deferred), None)
 
 
 def family(admin, db):
@@ -156,13 +185,15 @@ def read_next(store, reader, admin=None):
                                                 (time.time(),))}
             pending = eligible(store, db, unread=True, background=True, deferred=deferred)
             video = next((v for v, _ in pending if v not in deferred), None)
-            match = admin and matching.due(store, db, bool(video))
+            old = None if video else again(db, deferred)
+            match = admin and matching.due(store, db, bool(video or old))
         if match:
             try:
                 matching.refresh(store, reader, admin, review_scope, family)
             except (InterruptedError, FileExistsError):
                 return False
             return True
+        video = video or old
         if not video:
             return False
         try:
@@ -200,9 +231,10 @@ def scan(store, reader, video, epoch):
             db.execute('BEGIN IMMEDIATE')
             if epoch != db.execute('SELECT revision FROM video_epoch').fetchone()[0]:
                 raise FileExistsError
-            if not any(v == video for v, _ in eligible(store, db, unread=True)):
+            if not (any(v == video for v, _ in eligible(store, db, unread=True)) or db.execute(
+                    'SELECT 1 ' + WAITING + ' AND f.id=? AND f.id IN (SELECT video FROM video_read WHERE version<?)', (video, video_own.READING)).fetchone()):
                 raise FileExistsError
-            save(db, video, source.execute("""SELECT track,play_ms,vector,crop,question,end_ms-start_ms+500
+            save(db, video, source.execute("""SELECT track,play_ms,vector,crop,question,end_ms-start_ms+500,start_ms,strong
                 FROM video_tracks WHERE video=?""", (video,)))
 
 

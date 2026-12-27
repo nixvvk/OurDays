@@ -1,7 +1,8 @@
-"""Who could a face in a video be? Suggestions for an administrator, and the candidates for the check of one person.
+"""Who could a face in a video be? Suggestions for an administrator, the candidates for the check of one person, and the
+faces that the album is sure about.
 
-Neither is a name: a suggestion waits for an answer, and a candidate for the check of that person. Reads a private input
-database and the saved readings of photos, and writes a new private result. Never opens the album."""
+None of them is a name yet: a suggestion waits for an answer, a candidate for the check of that person, and what happens to
+a sure face is decided by the album (hosting/video_own.py). Reads a private input database and the saved readings of photos, and writes a new private result. Never opens the album."""
 from collections import defaultdict
 from contextlib import closing
 from dataclasses import dataclass, field
@@ -13,6 +14,7 @@ import sqlite3
 
 import numpy as np
 
+from .library_exam import near, sure
 from .matcher import Gallery, Rule, decide
 from .pins import VERSION
 
@@ -21,6 +23,9 @@ SURE, ALONE = Rule(.68, .10, .40), Rule(.52, .20, .40)
 SCORE, MARGIN = .6, .1                                  # of the check, as in `hosting/video_checks.py`
 EXAMPLES = 64                                           # of one person, from photos and again from videos
 BLOCK = 512
+# From so many different events on, the album knows a person well enough to say that a face is somebody else.
+# A starting value. On a public set with 10 examples of each person, no stranger got a name (measurement in #638).
+OCCASIONS = 10
 
 
 @dataclass(frozen=True)
@@ -31,18 +36,25 @@ class Faces:
     sources: list
     names: list                                         # the confirmed name, or None
     years: list                                         # 1 where nobody knows it
+    months: list = ()                                   # since year 0, and 0 where nobody knows it
+    strong: list = ()                                   # clear and large enough for an automatic name
 
 
-def spread(faces, prefix):
+def chosen(faces, strong=False):
     """At most one example of a person for each event or video, and from all years when there are too many."""
     found = defaultdict(dict)
     for i, name in enumerate(faces.names):
-        if name is not None:
+        if name is not None and (not strong or faces.strong[i]):
             found[name].setdefault(faces.sources[i], i)
     for name, first in sorted(found.items()):
         rows = sorted(first.values(), key=lambda i: (faces.years[i], faces.sources[i], i))
         for k in np.linspace(0, len(rows) - 1, min(len(rows), EXAMPLES)).round().astype(int) if len(rows) > EXAMPLES else range(len(rows)):
-            yield name, (prefix, faces.sources[rows[k]]), faces.years[rows[k]], faces.vectors[rows[k]]
+            yield name, rows[k]
+
+
+def spread(faces, prefix):
+    for name, i in chosen(faces):
+        yield name, (prefix, faces.sources[i]), faces.years[i], faces.vectors[i]
 
 
 def suggest(tracks, photos):
@@ -66,6 +78,43 @@ def suggest(tracks, photos):
         if member:
             found[tracks.ids[i]] = names[member - 1], ranking[0].score
     return found
+
+
+def own(tracks, photos, born, away):
+    """({track id: name}, {(track id, name)}): the faces that the album is sure about, and for the others who of `away`
+    cannot be ruled out. `away` are the people whom somebody keeps out of an import, `born` {name: month of birth}.
+
+    The rule is the one for photos that library_exam.py tests, with the same clear examples from photos. A face that
+    somebody named in a video only speaks against a name."""
+    asked = [i for i, name in enumerate(tracks.names) if name is None]
+    if not asked:
+        return {}, set()
+    known, rows = {}, list(chosen(photos, strong=True))
+    names = sorted({name for name, _ in rows})
+    vectors = tracks.vectors[asked]
+    if rows:
+        events = {event: n for n, event in enumerate(sorted({photos.sources[i] for _, i in rows}), 1)}
+        gallery = Gallery(photos.vectors[[i for _, i in rows]], members=[names.index(name) + 1 for name, _ in rows], cases=list(range(1, len(rows) + 1)),
+                          blocks=[events[photos.sources[i]] for _, i in rows], years=[photos.years[i] for _, i in rows])
+        named = [i for i, name in enumerate(tracks.names) if name is not None]
+        others = vectors @ tracks.vectors[named].T if named else None
+        ranks = gallery.rank(vectors, blocks=[len(events) + 1] * len(asked), years=[tracks.years[i] for i in asked])
+        for n, (i, ranking) in enumerate(zip(asked, ranks)):
+            member = tracks.strong[i] and sure(ranking, SURE, lambda member, used: near(
+                born.get(names[member - 1]), tracks.months[i], [photos.months[rows[k - 1][1]] for k in used]))
+            if not member:
+                continue
+            rival = max((float(others[n, k]) for k, j in enumerate(named) if tracks.names[j] != names[member - 1]), default=0)
+            if ranking[0].score - rival > SURE.margin:
+                known[tracks.ids[i]] = names[member - 1]
+    doubt = set()
+    for name in away:
+        clear = [i for i, who in enumerate(photos.names) if who == name and photos.strong[i]]
+        enough = len({photos.sources[i] for i in clear}) >= OCCASIONS
+        alike = (vectors @ photos.vectors[clear].T).max(axis=1) if enough else None
+        doubt.update((tracks.ids[i], name) for n, i in enumerate(asked) if tracks.ids[i] not in known
+                     and (not enough or not tracks.strong[i] or alike[n] >= SURE.review))
+    return known, doubt
 
 
 def candidates(tracks, asks):
@@ -115,33 +164,40 @@ def matrix(blobs):
 def photo_faces(db, readings):
     """The confirmed faces of photos. Their place in the picture leads to the saved vector."""
     wanted = defaultdict(list)
-    for photo, *row in db.execute('SELECT photo,x,y,name,event,year FROM photo ORDER BY photo,x,y'):
+    for photo, *row in db.execute('SELECT photo,x,y,name,event,year,month,strong FROM photo ORDER BY photo,x,y'):
         wanted[photo].append(row)
     blobs, rows = [], []
     if wanted and readings.is_file():
         with closing(sqlite3.connect(readings.resolve().as_uri() + '?mode=ro', uri=True)) as source:
             for photo, raw in source.execute('SELECT photo,faces FROM readings WHERE model=? ORDER BY photo', (VERSION,)):
                 items = json.loads(raw) if photo in wanted else []
-                for x, y, name, event, year in wanted.get(photo, ()) if items else ():
+                for x, y, name, event, *when in wanted.get(photo, ()) if items else ():
                     near = min(items, key=lambda item: (item['x'] - x) ** 2 + (item['y'] - y) ** 2)
                     if abs(near['x'] - x) < .001 and abs(near['y'] - y) < .001:
                         blobs.append(bytes.fromhex(near['vector']))
-                        rows.append((photo, event, name, year))
-    return Faces(matrix(blobs), *map(list, zip(*rows) if rows else ([],) * 4))
+                        rows.append((photo, event, name, *when))
+    return Faces(matrix(blobs), *map(list, zip(*rows) if rows else ([],) * 6))
 
 
 def execute(source, readings, output):
     with closing(sqlite3.connect(source.resolve().as_uri() + '?mode=ro', uri=True)) as db:
-        rows = db.execute('SELECT id,video,name,year,vector FROM track ORDER BY id').fetchall()
-        tracks = Faces(matrix([row[4] for row in rows]), *([row[n] for row in rows] for n in range(4)))
+        rows = db.execute('SELECT id,video,name,year,month,strong,vector FROM track ORDER BY id').fetchall()
+        tracks = Faces(matrix([row[6] for row in rows]), *([row[n] for row in rows] for n in range(6)))
         asks = {key: (person, None if whole else {face for face, in db.execute('SELECT face FROM example WHERE ask=?', (key,))})
                 for key, person, whole in db.execute('SELECT id,person,whole FROM ask').fetchall()}
+        born = dict(db.execute('SELECT name,month FROM born'))
+        away = [name for name, in db.execute('SELECT name FROM away ORDER BY name')]
         photos = photo_faces(db, readings)
+    known, doubt = own(tracks, photos, born, away)
     os.close(os.open(output, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
     try:
         with closing(sqlite3.connect(output)) as db, db:
             db.execute('CREATE TABLE suggestion(face INTEGER PRIMARY KEY,name TEXT NOT NULL,score REAL NOT NULL)')
             db.execute('CREATE TABLE candidate(ask INTEGER NOT NULL,video TEXT NOT NULL,face INTEGER NOT NULL,score REAL NOT NULL,PRIMARY KEY(ask,video))')
+            db.execute('CREATE TABLE sure(face INTEGER PRIMARY KEY,name TEXT NOT NULL)')
+            db.execute('CREATE TABLE doubt(face INTEGER NOT NULL,name TEXT NOT NULL,PRIMARY KEY(face,name))')
+            db.executemany('INSERT INTO sure VALUES(?,?)', known.items())
+            db.executemany('INSERT INTO doubt VALUES(?,?)', sorted(doubt))
             db.executemany('INSERT INTO suggestion VALUES(?,?,?)', ((face, *found) for face, found in suggest(tracks, photos).items()))
             db.executemany('INSERT INTO candidate VALUES(?,?,?,?)', ((key, video, face, score) for key, found in candidates(tracks, asks).items()
                                                                      for video, (score, face) in found.items()))

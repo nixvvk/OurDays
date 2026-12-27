@@ -120,6 +120,7 @@ A newer push to `main` replaces a pending or running check of the same workflow 
 | `album/test_private_answers.py` | Sort imports and the review list teach the privacy check. Undo, purge, and waiting photos judged again without being added. | `python3 -m unittest test_private_answers` in `album/` | Pillow packages |
 | `album/test_people_look.py` | Photos without names, the album's side: which faces are examples, who is known well enough, and a worker that fails or is stopped. The worker is invented. | `python3 -m unittest test_people_look` in `album/` | Pillow packages |
 | `album/test_video_matching.py` | Suggestions for faces in videos: when the matching runs, what it gets, and what the list shows. | `python3 -m unittest test_video_matching` | Pillow packages |
+| `album/test_video_own.py` | Videos the album may add by itself: every reason to wait, the second reading of the faces, and the dry run. | `python3 -m unittest test_video_own` | Pillow packages |
 | `album/test_video_face_list.py` | The list "Faces in videos": order, names, faces put aside, videos to add. | `python3 -m unittest test_video_face_list` | Pillow packages |
 | `album/test_video_places.py` | Videos in events: which event, a trip that a person named, repeats, videos allowed later, undo, hiding a whole import. | `python3 -m unittest test_video_places` | Pillow packages |
 | `album/test_video_names.py` | A video is found by the people in it: the counts of a year, the year, "On this day", a highlight and the page of a person. | `python3 -m unittest test_video_names` from `album/` |

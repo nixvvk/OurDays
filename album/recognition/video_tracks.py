@@ -68,6 +68,7 @@ class Track:
     box: tuple = field(default=(), repr=False)
     vector: np.ndarray = field(default=None, repr=False)
     crop: bytes = field(default=b'', repr=False)
+    strong: bool = False                # the kept face is good enough for an automatic name
 
     def update(self, ms, image, face):
         self.end = ms
@@ -78,6 +79,7 @@ class Track:
             self.quality = score
             self.vector = face.vector.copy()
             self.crop = crop(image, face.box)
+            self.strong = face.usable(reference=True)
 
     def match(self, face):
         x, y, w, h = self.box
@@ -148,6 +150,7 @@ def index_video(db, video, path, reader: Extractor, *, stopped=lambda: False):
         vector BLOB NOT NULL, crop BLOB NOT NULL, PRIMARY KEY(video,track))""")
     if 'question' not in {row[1] for row in db.execute('PRAGMA table_info(video_tracks)')}:
         db.execute('ALTER TABLE video_tracks ADD COLUMN question INTEGER')
+        db.execute('ALTER TABLE video_tracks ADD COLUMN strong INTEGER NOT NULL DEFAULT 0')
     questions = Questions()
     db.execute('SAVEPOINT read_video')
     try:
@@ -155,9 +158,9 @@ def index_video(db, video, path, reader: Extractor, *, stopped=lambda: False):
         count = 0
         for count, item in enumerate(tracks(samples(path, stopped), reader), 1):
             question = questions.add(count, item.start, item.end, item.vector)
-            db.execute('INSERT INTO video_tracks VALUES(?,?,?,?,?,?,?,?)',
+            db.execute('INSERT INTO video_tracks VALUES(?,?,?,?,?,?,?,?,?)',
                        (video, count, item.start, item.end, item.best,
-                        item.vector.astype('<f4').tobytes(), item.crop, question))
+                        item.vector.astype('<f4').tobytes(), item.crop, question, int(item.strong)))
         if stopped():
             raise InterruptedError
     except BaseException:
