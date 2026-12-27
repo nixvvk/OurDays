@@ -33,6 +33,7 @@ from hosting.uploads import UploadStore
 from recognition import evaluation, incremental, library_exam, shared_exam
 from recognition.calibration import number
 from recognition.library_exam import WRONG, needed
+from recognition.matcher import Rule
 from recognition.plan import execute
 from recognition.read import VERSION
 
@@ -265,6 +266,54 @@ class Album:
             raise Stop('The planner asked about other faces than it returned')
         return output, why
 
+    def twice(self):
+        """{person: {event: a child under 16, or not known to be one}} where one photo shows this person twice, with a sure name.
+
+        Somebody cannot stand there twice, so the second face is somebody else who looks the same, or a mirror, a collage or a
+        picture on the wall. With all photos and all names, as the album sees them, also the photos without any name.
+        Returns (that, the same where the library names neither face, {person: events with another clear face beside them})."""
+        given, rank = {}, incremental.Links.rank
+
+        def keep(links, queries, selected, examples, faces, photos, events, code):
+            ranks = rank(links, queries, selected, examples, faces, photos, events, code)
+            given.update(ranks=ranks, selected=selected, examples=examples, faces=faces, photos=photos, events=events, who={n: m for m, n in code.items()})
+            return ranks
+        with patch.object(incremental.Links, 'rank', keep):
+            output = self.learn(self.source, 'whole')
+        double, unnamed, beside = defaultdict(dict), defaultdict(dict), defaultdict(set)
+        if not given:
+            return double, unnamed, beside
+        faces, photos, limits = given['faces'], given['photos'], Rule(*(self.rule[k] for k in ('score', 'margin', 'line')))
+
+        def example(key):
+            photo = photos[key[0]]
+            return dict(vector=faces[key]['vector'], year=photo['year'], month=photo.get('month', 0), block=given['events'][photo['event']])
+        compared, found, clear = defaultdict(list), defaultdict(dict), Counter(p for (p, _), face in faces.items() if face['strong'])
+        for key in given['selected']:
+            compared[given['examples'][key]].append(example(key))
+        for row in output['faces']:
+            if row['person'] in self.born and row['source'] != 'inside':
+                found[row['photo'], row['person']][row['index']] = True
+        for key, ranking in given['ranks'].items():
+            m = given['who'][ranking[0].member] if ranking and faces[key]['strong'] else None
+            if m in self.born and shared_exam.sure_in_time(ranking, limits, lambda: shared_exam.timely(
+                    ranking, self.born[m], photos[key[0]].get('month', 0), example(key), compared[m])):
+                found[key[0], m].setdefault(key[1], False)
+
+        def apart(p, a, b):
+            """Not one face that the reader found twice."""
+            a, b = faces[p, a], faces[p, b]
+            return any(abs(a[at]-b[at]) > (a[size]+b[size])/4 for at, size in (('x', 'width'), ('y', 'height')))
+        for (p, m), at in found.items():
+            event, sure = photos[p]['event'], [i for i, library in at.items() if not library]
+            if clear[p] > 1:
+                beside[m].add(event)
+            if any(apart(p, a, b) for a in sure for b in at if a != b):
+                double[m][event] = double[m].get(event, False) or self.child(p, m)
+                if any(apart(p, a, b) for a in sure for b in sure if a != b):
+                    unnamed[m][event] = True
+        return double, unnamed, beside
+
     def goes_in(self, source, output, hidden, results):
         """{exam: {photo: members}} that the album would add by itself, for each exam with its results."""
         waiting = {}
@@ -331,7 +380,7 @@ class Counts:
     def __init__(self):
         self.one, self.age, self.gap = Counter(), defaultdict(Counter), defaultdict(Counter)
         self.group, self.added, self.held = Counter(), defaultdict(Counter), defaultdict(Counter)
-        self.sure, self.inside = defaultdict(Counter), defaultdict(Counter)
+        self.sure, self.inside, self.by = defaultdict(Counter), defaultdict(Counter), defaultdict(Counter)
         self.photos = self.faceless = self.groups = self.unclear = 0
 
     def named(self, album, output, hidden):
@@ -373,6 +422,9 @@ class Counts:
             row = {'photos': 1, 'one': single, 'wrongOne': single and not names <= album.truth[p],
                    'otherGroup': not single and not names <= album.truth[p]}
             self.added[kind].update(row)
+            if kind == CHOSEN:
+                for m in names:
+                    self.by[m].update({'photos': 1, 'wrong': m not in album.truth[p]})
             for who in album.who(p, names | album.truth[p]):
                 self.inside[kind, who].update(row)
 
@@ -447,6 +499,16 @@ def report(album, counts):
     rows = [[who, c.sure[who]['faces'], *(share(c.sure[who][k], c.sure[who]['faces']) for k in ('right', 'wrong')), c.sure[who]['children'],
              *(c.inside[CHOSEN, who][k] for k in ('photos', 'wrongOne', 'otherGroup'))] for who in (ALL, CHILD, BORN) if c.sure[who]['faces']]
     table(['', 'single faces', 'sure and right', 'sure and wrong', 'both of them children', 'photos go in', 'one face wrong', 'group not in library'], rows)
+    print('\n   Surely the same person twice on one photo: events. Somebody else looks like this person, or it is a mirror, a collage or a picture')
+    double, unnamed, beside = album.twice()
+    rows = [[f'Person {n}', len(beside[m] | double[m].keys()), len(double[m]), sum(double[m].values()), len(unnamed[m]), c.by[m]['photos'], c.by[m]['wrong']]
+            for n, m in numbered(now)]
+    table(['', 'events with others', 'twice', 'under 16 there', 'no library name on either', 'photos go in with this name', 'name not in the library'], rows)
+    for least in (2, 3):
+        stop = {m for m in now if len(double[m]) >= least}
+        print(f'  A rule "twice in {least} events" would stop {len(stop)} people, '
+              f"{sum(bool(now[m]['passed']) for m in stop)} of them passed: {sum(c.by[m]['photos'] for m in stop)} names on photos that go in, "
+              f"{sum(c.by[m]['wrong'] for m in stop)} of these names not in the library")
 
 
 def limits(album):
