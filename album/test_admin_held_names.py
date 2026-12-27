@@ -97,9 +97,7 @@ class HeldNames(Base):
         self.assertNotIn('names', waiting)
         self.assertTrue(waiting['unread'])
 
-    def test_a_held_photo_gets_a_name_on_its_card_and_nothing_else(self):
-        photo, document, private = self.ready(automatic=True)
-        admin = self.server.admin
+    def suggest_ben(self, photo, document, private):
         with opened(self.path) as db:
             for n, ident in enumerate((document, private), 1):
                 columns = [d[0] for d in db.execute('SELECT * FROM face').description]
@@ -109,6 +107,47 @@ class HeldNames(Base):
                 db.execute("INSERT INTO proposal VALUES(?,'ben','sure')", (row['id'],))
                 db.execute("INSERT INTO sure VALUES(?,'ben')", (row['id'],))
             db.commit()
+
+    def three_suggestions(self):
+        from hosting import screening
+        clear = screening.admission(dict.fromkeys(screening.FIELDS, 0.))
+        with patch.object(screening, 'admission', return_value=clear):
+            ids = self.ready()
+        self.suggest_ben(*ids)
+        return ids
+
+    def add_in_order(self, sizes, single=False):
+        ids = self.three_suggestions()
+        admin = self.server.admin
+        for n in sizes:
+            cards = self.cards()
+            chosen, ids = ids[:n], ids[n:]
+            entries = []
+            for photo in chosen:
+                self.assertEqual(cards[photo]['names']['sure'], ['ben'])
+                entries.append(dict(photo=photo, members=['ben'], suggested=['ben'], differentPhoto=True))
+            if single:
+                status, result = self.request('/api/admin/held/add', entries[0])
+            else:
+                status, result = self.request('/api/admin/held/add-many', dict(photos=entries))
+                self.assertEqual(result.get('added'), n, result)
+            self.assertEqual(status, 200, result)
+            for photo in chosen:
+                self.assertIn('upload-'+photo, admin.album_index())
+            if ids:
+                with opened(admin.store.db) as db:
+                    self.assertTrue(db.execute('SELECT revision!=ready FROM people_generation').fetchone()[0])
+
+    def test_three_manual_clicks_before_another_comparison(self):
+        self.add_in_order([1, 1, 1], single=True)
+
+    def test_two_manual_groups_before_another_comparison(self):
+        self.add_in_order([2, 1])
+
+    def test_a_held_photo_gets_a_name_on_its_card_and_nothing_else(self):
+        photo, document, private = self.ready(automatic=True)
+        admin = self.server.admin
+        self.suggest_ben(photo, document, private)
         cards = self.cards()
         self.assertTrue(cards[private]['private'])
         for ident in (document, private):
