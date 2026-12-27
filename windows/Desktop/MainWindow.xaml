@@ -238,8 +238,12 @@
                                 <WrapPanel x:Name="MemberRulesList"/>
                             </StackPanel>
                         </Border>
-                        <TextBox Name="LabelSearch" TextChanged="LabelsChanged" AutomationProperties.Name="Filter labels"
+                        <DockPanel>
+                            <Button x:Name="IncludeAllLabels" DockPanel.Dock="Right" Margin="8,12,0,5"
+                                    Visibility="{Binding Visibility, ElementName=LabelSearch}" Click="IncludeAllClick" Content="Include all"/>
+                            <TextBox Name="LabelSearch" TextChanged="LabelsChanged" AutomationProperties.Name="Filter labels"
                                  ToolTip="Search Google labels" Margin="0,12,0,5"/>
+                        </DockPanel>
                         <StackPanel Name="Labels"/>
                         <WrapPanel Name="PeopleNav"/>
                     </StackPanel>

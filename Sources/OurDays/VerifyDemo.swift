@@ -232,6 +232,18 @@ func verifyDemo(_ wizard: Wizard) async {
     renderConnected()
     renderSearch()
     wizard.sample()
+    let names = wizard.shown.filter { !$0.pet }
+    wizard.role(names[0]).wrappedValue = .exclude
+    wizard.role(names[1]).wrappedValue = .withOthers
+    wizard.query = "no matching name"
+    wizard.includeAllShown()
+    precondition(!wizard.policy.included.contains(names[2].id))
+    wizard.query = ""
+    wizard.includeAllShown()
+    precondition(wizard.policy.rules[names[0].id] == .exclude)
+    precondition(wizard.policy.rules[names[1].id] == .withOthers)
+    precondition(wizard.policy.rules[names[2].id] == .include)
+    wizard.sample()
     wizard.selectExamples()
     let catalog = wizard.library, excluded = catalog.people[5]
     wizard.role(excluded).wrappedValue = .exclude

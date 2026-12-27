@@ -23,7 +23,8 @@ A family member picks, on their own computer, the people whose photos should go 
 - The photo library has the people named in its own People cards. The import apps read those existing People labels; on the server, standard setup activates the local face reader so the album suggests names for parent confirmation after import (automatic naming stays off unless explicitly enabled per person after a blind check).
 - The import app is installed: [Mac app](../parts/mac-app.md) or [Windows app](../parts/windows-app.md). Step-by-step install and run commands are in [Agent-setup.md](../Agent-setup.md) and [First-install.md](../First-install.md).
 - The computer is on the same network as the album. The person has the album's address (an `https://` address, or `http://` with a private IPv4 address).
-- A first import is easier to check with a short date range. The start screen suggests it.
+- Start with all years so the album can learn from the whole library. You can still narrow the dates.
+- On People, **Include all** applies to named results across all pages of the current search. It preserves Keep out and Only together. Windows includes only unambiguous matches to album members. Review unmatched labels separately.
 
 ## Steps
 
