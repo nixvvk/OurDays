@@ -306,7 +306,15 @@ public partial class MainWindow
         if (s.Waiting > 0)
             lines.Add(Strings.T("In the album, photos wait in Sort imports and videos below them, in “Videos to check”.",
                 "В альбомі фото чекають у розділі «Розібрати імпорт», а відео нижче, у «Відео для перевірки»."));
-        if (sent.Skipped.Length > 0) lines.Add(SkippedReport.Format(sent.Skipped, IsUkrainian));
+        foreach (var file in sent.Skipped.Where(f => f.Reason is SkipReason.Changed or SkipReason.Missing))
+        {
+            var name = System.IO.Path.GetFileName(file.Relative);
+            lines.Add(file.Reason == SkipReason.Changed
+                ? Strings.T($"Changed since review · skipped {name}", $"Відео змінилося після перегляду · пропущено {name}")
+                : Strings.T($"No longer available · skipped {name}", $"Відео більше недоступне · пропущено {name}"));
+        }
+        var other = sent.Skipped.Where(f => f.Reason is not (SkipReason.Changed or SkipReason.Missing)).ToArray();
+        if (other.Length > 0) lines.Add(SkippedReport.Format(other, IsUkrainian));
         if (sent.Stopped is { } stopped) lines.Add(Strings.TranslateProblem(stopped));
         return string.Join("\n", lines);
     }
