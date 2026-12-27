@@ -128,6 +128,78 @@ class PrivateOutdoorRuleTests(unittest.TestCase):
         self.assertEqual(rule_indoor['context'], .50)
         self.assertEqual(screening.limits(rule_indoor)['context'], .50)
 
+    def test_one_answer_never_loosens_two_limits_across_all_pairs(self):
+        """Every pair of limits: one batch of Safe answers loosens at most one limit (even on refit),
+        and non-scene Hides guard/tighten without unlocking a looser scene."""
+        signals = (
+            ('FEMALE_GENITALIA_EXPOSED', {'FEMALE_GENITALIA_EXPOSED': .30}),
+            ('MALE_GENITALIA_EXPOSED', {'MALE_GENITALIA_EXPOSED': .30}),
+            ('ANUS_EXPOSED', {'ANUS_EXPOSED': .30}),
+            ('BUTTOCKS_EXPOSED', {'BUTTOCKS_EXPOSED': .30}),
+            ('FEMALE_BREAST_EXPOSED', {'FEMALE_BREAST_EXPOSED': .60}),
+            ('context', {'context': .46}),
+        )
+        indoor_hides = [privacy_limits.Example(scene_scores(context=.62), 'hide', None, i) for i in range(5)]
+
+        def loosened(rule):
+            lims = screening.limits(rule)
+            out = set()
+            for zone in screening.GENITALS:
+                if lims[zone] > screening.START[zone]:
+                    out.add(zone)
+            if screening.breast_limit(lims) > screening.BREAST_HOLD:
+                out.add('FEMALE_BREAST_EXPOSED')
+            if lims['context'] > screening.START['context']:
+                out.add('context')
+            return out
+
+        for i, (name_a, patch_a) in enumerate(signals):
+            for name_b, patch_b in signals[i + 1:]:
+                pair_scores = scene_scores(**patch_a, **patch_b)
+                safes = [privacy_limits.Example(pair_scores, 'keep', None, 10 + k) for k in range(10)]
+                r1 = privacy_limits.fit(indoor_hides + safes)
+                # Refit with r1 as prior (same historical answers): must still loosen at most one limit.
+                r2 = privacy_limits.fit(indoor_hides + safes, r1)
+                for stage, rule in (('first', r1), ('refit', r2)):
+                    got = loosened(rule)
+                    self.assertLessEqual(len(got), 1, f'{stage} pair ({name_a}, {name_b}) loosened {got}')
+                    if {name_a, name_b} & {'FEMALE_GENITALIA_EXPOSED', 'MALE_GENITALIA_EXPOSED',
+                                            'ANUS_EXPOSED', 'BUTTOCKS_EXPOSED'}:
+                        self.assertEqual(got, set(), f'{stage} direct-hold pair ({name_a}, {name_b}) loosened {got}')
+                    elif {name_a, name_b} == {'FEMALE_BREAST_EXPOSED', 'context'}:
+                        self.assertEqual(got, {'FEMALE_BREAST_EXPOSED'})
+
+        # Legacy scores (without outdoor/scene_v3) also cannot double-loosen breast + context.
+        legacy_hides = [privacy_limits.Example(calm_scores(context=.62), 'hide', None, i) for i in range(5)]
+        legacy_safes = [privacy_limits.Example(calm_scores(context=.46, FEMALE_BREAST_EXPOSED=.30), 'keep', None, 10 + k)
+                        for k in range(10)]
+        r_leg1 = privacy_limits.fit(legacy_hides + legacy_safes)
+        r_leg2 = privacy_limits.fit(legacy_hides + legacy_safes, r_leg1)
+        self.assertEqual(screening.limits(r_leg1)['FEMALE_BREAST_EXPOSED'], .35)
+        self.assertEqual(screening.limits(r_leg1)['context'], .40)
+        self.assertEqual(screening.limits(r_leg2)['context'], .40)
+
+        # Non-scene Hides never unlock a looser scene, but they still pull an existing looser scene down.
+        indoor_safes = [privacy_limits.Example(scene_scores(context=.46), 'keep', None, 10 + k) for k in range(10)]
+        non_scene_hide_cases = (
+            scene_scores(context=.62, outdoor=.95, scene_v3=.05),
+            scene_scores(context=.62, outdoor=.05, BUTTOCKS_EXPOSED=.30),
+            scene_scores(context=.62, outdoor=.05, ANUS_EXPOSED=.30),
+            scene_scores(context=.62, outdoor=.05, FEMALE_BREAST_EXPOSED=.60),
+            scene_scores(context=.62, outdoor=.05, FEMALE_GENITALIA_EXPOSED=.30),
+        )
+        for bad_hide in non_scene_hide_cases:
+            hides_only = [privacy_limits.Example(bad_hide, 'hide', None, i) for i in range(5)]
+            self.assertEqual(screening.limits(privacy_limits.fit(hides_only + indoor_safes))['context'], .40, bad_hide)
+        # Pulling down: non-scene Hides at context=.42 pull a loosened .50 scene back down to .40,
+        # and at context=.37 tighten context down to .35.
+        pull_down = [privacy_limits.Example(scene_scores(context=.42, outdoor=.95, BUTTOCKS_EXPOSED=.30), 'hide', None, 30 + i)
+                     for i in range(5)]
+        self.assertEqual(screening.limits(privacy_limits.fit(indoor_hides + indoor_safes + pull_down))['context'], .40)
+        tighten = [privacy_limits.Example(scene_scores(context=.37, outdoor=.95, BUTTOCKS_EXPOSED=.30), 'hide', None, 30 + i)
+                   for i in range(5)]
+        self.assertEqual(screening.limits(privacy_limits.fit(indoor_safes + tighten))['context'], .35)
+
     def test_protocol_decode_and_decode_for_with_optional_scene(self):
         req = secrets.token_bytes(16)
         vals = calm_scores(context=.55, paper=.20)

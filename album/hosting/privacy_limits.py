@@ -47,8 +47,36 @@ def cause(example):
 
 
 def quiet(scores, limits):
-    """No sign of genitals from their shipped start on. Only then an answer may be about clothes or the scene."""
-    return all(scores[k] < min(limits[k], screening.START[k]) for k in screening.GENITALS)
+    """No direct hold from genitals, or from anus/buttocks under the new scene tables."""
+    if any(scores[k] >= min(limits[k], screening.START[k]) for k in screening.GENITALS):
+        return False
+    if screening.has_scene_scores(scores) and any(scores[k] >= cut for k, cut in screening.DIRECT_EXTRA):
+        return False
+    return True
+
+
+def _body_held(scores, limits):
+    """True when any body zone or direct hold holds this photo under `limits`."""
+    if not quiet(scores, limits):
+        return True
+    if screening.has_scene_scores(scores):
+        return scores[screening.ZONES[2]] >= screening.breast_limit(limits)
+    return any(scores[k] >= limits[k] for k in screening.ZONES)
+
+
+def _strict_body_limits(before, after, breast_guard=None):
+    """Strictest body-zone limits across start, prior rule, and fitted ceilings so one answer never loosens two limits."""
+    base = screening.limits({})
+    values = {k: min(base[k], before[k], after[k]) for k in screening.ZONES}
+    values['context'] = min(base['context'], before['context'])
+    caps = {}
+    for k in screening.ZONES:
+        cuts = [c for c in (before.ceilings.get(k), after.ceilings.get(k)) if c is not None]
+        if k == screening.ZONES[2] and breast_guard is not None:
+            cuts.append(breast_guard)
+        if cuts:
+            caps[k] = min(cuts)
+    return screening.Limits(values, caps)
 
 
 def about(example, zone, limits):
@@ -95,16 +123,19 @@ def fit(examples, prior=None, *, lost=None, gone=False):
     # Limits of a version that raised them after one answer. They stay, below every guard and bound.
     inherited = prior.get('inherited', before)
     inherited = {k: min(inherited.get(k, .20), screening.TOP[k]) for k in screening.ZONES}
-    base = screening.limits({})
-    thresholds, ceilings, misses = {}, {}, 0
+    before_limits = screening.limits(prior)
+    guard_limits = _strict_body_limits(before_limits, before_limits)
+    thresholds, ceilings, misses, breast_guard = {}, {}, 0, None
     for zone in screening.ZONES:
-        told = [(step(e.scores[zone]), e.order, e.click) for e in safe if about(e, zone, base)]
+        told = [(step(e.scores[zone]), e.order, e.click) for e in safe if about(e, zone, guard_limits)]
         guards = [(step(e.scores[zone]), e.order) for e, k in hides if k == zone]
         misses += sum(level < LOWEST for level, _ in guards)
         guards = [g for g in guards if g[0] >= LOWEST]
         known = step(prior.get('ceilings', {}).get(zone, .70))
         if lost is not None and known < 14:
             guards.append((known, lost))
+        if zone == screening.ZONES[2] and guards:
+            breast_guard = min(g[0] for g in guards)/STEPS
         ceiling = min([14, *standing(guards, told)])
         level = max(step(screening.START[zone]), step(inherited[zone]), reach(told, screening.SAFE_ANSWERS) or 0,
                     step(before.get(zone, 0)) if gone else 0)
@@ -112,23 +143,26 @@ def fit(examples, prior=None, *, lost=None, gone=False):
         thresholds[zone] = min(level, ceiling, step(screening.TOP[zone]))/STEPS
     result = dict(thresholds=thresholds, ceilings=ceilings, inherited=inherited, ruleVersion=screening.RULE_VERSION,
                   misses=max(misses, prior.get('misses', 0)))
-    return dict(result, **scene(safe, hides, prior, screening.limits(result), lost, gone))
+    body_limits = _strict_body_limits(before_limits, screening.limits(result), breast_guard)
+    return dict(result, **scene(safe, hides, prior, body_limits, lost, gone))
 
 
 def _scene_safe_eligible(example, limits, low):
-    if example.reason or not quiet(example.scores, limits):
+    if example.reason or _body_held(example.scores, limits):
         return False
-    if screening.has_scene_scores(example.scores):
-        if any(example.scores[k] >= cut for k, cut in screening.DIRECT_EXTRA):
-            return False
-        if example.scores[screening.ZONES[2]] >= screening.breast_limit(limits):
-            return False
-        # Safe answers on outdoor photos already cleared by the second sign do not loosen indoor scene holds.
-        if not screening.scene_confirmed(example.scores):
-            return False
-    elif any(example.scores[k] >= limits[k] for k in screening.ZONES):
+    # Safe answers on outdoor photos already cleared by the second sign do not loosen indoor scene holds.
+    if screening.has_scene_scores(example.scores) and not screening.scene_confirmed(example.scores):
         return False
     return step(example.scores['context']) >= low
+
+
+def _scene_hide_unlocks(example, zone, limits):
+    """True only when the scene itself held this photo: no body or direct hold, and confirmed by the second sign."""
+    if zone or _body_held(example.scores, limits):
+        return False
+    if screening.has_scene_scores(example.scores) and not screening.scene_confirmed(example.scores):
+        return False
+    return example.scores['context'] >= limits['context']
 
 
 def scene(safe, hides, prior, limits, lost, gone):
@@ -137,13 +171,17 @@ def scene(safe, hides, prior, limits, lost, gone):
     told = [(step(e.scores['context']), e.order, e.click) for e in safe if _scene_safe_eligible(e, limits, low)]
     guards = [(step(e.scores['context']), e.order) for e, zone in hides
               if not zone and step(e.scores['context']) >= low]
-    enough = len(guards) >= screening.SCENE_HIDE
+    unlockers = [e for e, zone in hides if _scene_hide_unlocks(e, zone, limits)]
+    enough = len(unlockers) >= screening.SCENE_HIDE
     earlier = prior.get('context')
     known = step(prior.get('contextCeiling', high/STEPS))
     if lost is not None and known < high:
         guards.append((known, lost))
     left = sorted(standing(guards, told))
     ceiling = min([high, *left])
+    below = [n for n in left if n < start]
+    if len(below) >= screening.SCENE_HIDE:
+        return dict(context=max(low, min(below[-screening.SCENE_HIDE], high))/STEPS, contextCeiling=ceiling/STEPS)
     level = reach([r for r in told if r[0] >= start], screening.SCENE_SAFE)
     if level is None and gone and earlier is not None:
         level = step(earlier)
@@ -151,10 +189,7 @@ def scene(safe, hides, prior, limits, lost, gone):
         return dict(context=None, contextCeiling=ceiling/STEPS)
     if not enough:
         level = min(level, step(earlier))
-    below = [n for n in left if n < start]
-    if len(below) >= screening.SCENE_HIDE:
-        level = below[-screening.SCENE_HIDE]
-    elif below:
+    if below:
         level = min(level, start)
     else:
         level = min(level, ceiling)
