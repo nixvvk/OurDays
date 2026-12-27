@@ -405,7 +405,7 @@ def check_site(
             if any(word not in intro for word in ("MIT", label, "Linux", "Windows", "Mac")):
                 errors.append(f"{page_name}: missing preview or host details in intro")
         else:
-            terms = ("Rules", label, "Surprise me",
+            terms = ("Правила" if uk else "Rules", label, "Surprise me",
                      "Вибрати папку з фото…" if uk else "Choose photo folder…",
                      "Перевірити зміни…" if uk else "Check for changes…",
                      "Створити всіх як нових учасників" if uk else "Create all as new members")
