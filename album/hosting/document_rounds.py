@@ -81,7 +81,11 @@ class Documents:
 
     def request(self, db):
         ids = self.eligible(db)
-        missing = ids - self.cached(list(ids)).keys()
+        cached = self.cached(list(ids))
+        missing = ids - cached.keys()
+        if self.uploads and self.uploads.screening:
+            # Refresh waiting uploads that lack the ID head, without re-reading published album photos.
+            missing |= {p for p in self.waiting(db) if p in cached and 'id_card' not in cached[p]}
         # A warm round still needs one sampling job, including the usual
         # stale-input and failed-job checks. It need not lease every cache hit.
         return training.Rescore(tuple(sorted(missing)) or tuple(sorted(ids)[:1]))
@@ -116,7 +120,15 @@ class Documents:
                 raise
             self.uploads.reader_failed = False
         def visual(p):
-            values = self.uploads.screening.exchange(p)
+            try:
+                values = self.uploads.screening.exchange(p, include_id=True)
+            except TypeError:
+                values = self.uploads.screening.exchange(p)
+            if isinstance(values, tuple):
+                scores_map, id_card = values
+                if not isinstance(scores_map, dict):
+                    raise ValueError('Invalid reply')
+                return {**scores_map, **({'id_card': id_card} if id_card is not None else {})}
             if not isinstance(values, dict):
                 raise ValueError('Invalid reply')
             return values

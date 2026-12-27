@@ -68,6 +68,28 @@ UNIQUE_PROMPTS = tuple(dict.fromkeys(SENSITIVE + BACKGROUND + SCENES + ORDINARY 
 PET_LABELS = ("a photo of a dog", "a photo of a cat", "a person with a dog", "a person with a cat")
 PET_OTHER = ("a wild animal", "a stuffed toy", "a farm animal")
 PET_PROMPTS = PET_LABELS + PET_OTHER
+# Separate identity/card competition on the same vision vector. Leaves PAPER/SCREEN/PHOTOS unchanged.
+ID_CARD_LABELS = (
+    "an identity card or passport",
+    "a photograph of a passport",
+    "a photo of an identity card",
+    "a driver's license with a portrait",
+    "a credit card",
+    "a debit card or bank card",
+    "a health insurance card",
+    "a residence permit card",
+)
+ID_CARD_OTHER = (
+    "a birthday card",
+    "a greeting card with wishes",
+    "a child's crayon drawing on paper",
+    "a book cover",
+    "a birthday cake with writing",
+    "an old printed photograph with a white border",
+    "a polaroid photograph",
+    "a street sign or shop sign",
+)
+ID_CARD_PROMPTS = tuple(dict.fromkeys(ID_CARD_LABELS + ID_CARD_OTHER))
 PROMPT_EMBEDDING_DIM = 512
 
 EXPOSED = frozenset(("FEMALE_GENITALIA_EXPOSED", "MALE_GENITALIA_EXPOSED",
@@ -249,7 +271,9 @@ def precompute_prompts(models, destination):
     ort = _offline_runtime()
     import numpy as np
     # Keep the original table byte-compatible with older installations and rollback.
-    for path, labels in ((destination, UNIQUE_PROMPTS), (destination.with_name("pets.f32"), PET_PROMPTS)):
+    for path, labels in ((destination, UNIQUE_PROMPTS),
+                         (destination.with_name("pets.f32"), PET_PROMPTS),
+                         (destination.with_name("id_card.f32"), ID_CARD_PROMPTS)):
         if path.is_symlink() or path.is_dir() or path.parent.is_symlink():
             raise ValueError("Missing or unexpected prompt cache")
         table = encode_prompt_table(models, ort, np, labels)
@@ -320,6 +344,23 @@ class Detector:
         negatives = EVERYDAY + OTHER[:-1] + (PET_OTHER if extra else ())
         self.pet_count = len(labels)
         self.pet_vectors = np.stack([(extra if k in extra else vectors)[k] for k in labels + negatives])
+        id_file = models / "id_card.f32"
+        id_extra = {}
+        if _present(id_file):
+            try:
+                raw = verify_prompts_file(id_file, ID_CARD_PROMPTS)
+                table = (np.frombuffer(raw[32:], dtype="<f4").astype(np.float32, copy=True)
+                         .reshape(len(ID_CARD_PROMPTS), PROMPT_EMBEDDING_DIM))
+                _validate_prompt_table(table, np, ID_CARD_PROMPTS)
+                id_extra = dict(zip(ID_CARD_PROMPTS, table))
+            except (OSError, ValueError):
+                pass  # Optional ID prompts must not disrupt privacy screening.
+        elif not _present(prompts):
+            id_extra = dict(zip(ID_CARD_PROMPTS, encode_prompt_table(models, ort, np, ID_CARD_PROMPTS)))
+        self.id_card_vectors = (
+            np.stack([(id_extra if k in id_extra else vectors)[k] for k in ID_CARD_LABELS + PHOTOS + ID_CARD_OTHER])
+            if id_extra else None
+        )
         self.visual = _session(ort, models / "vision_model.onnx")
         self.regions = _session(ort, region)
         self.input = self.regions.get_inputs()[0].name
@@ -334,9 +375,9 @@ class Detector:
             return "hold"
         return paper_or_screen(values['paper'], values['screen'])
 
-    def score(self, data, pet=None):
+    def score(self, data, pet=None, id_card=None):
         img, detections = self.regional_scores(data)
-        context, erotic, paper, screen = self.image_scores(img, pet)
+        context, erotic, paper, screen = self.image_scores(img, pet, id_card)
         values = {k: float(v) for k, v in detections if k in EXPOSED}
         if set(values) != EXPOSED:
             raise ValueError("Missing regions")
@@ -362,7 +403,7 @@ class Detector:
         peaks = labels.max(axis=1)
         return img, list(zip(self.labels, peaks))
 
-    def image_scores(self, img, pet=None):
+    def image_scores(self, img, pet=None, id_card=None):
         np = self.np
         feature = self.features(img)
         logits = 100 * feature @ self.vectors.T
@@ -379,6 +420,10 @@ class Detector:
             score = float(weights[:self.pet_count].sum() / weights.sum())
             packed = bytes(128 + round(127 * float(x)) for x in feature)
             pet.update(candidate=score >= .65, vector=base64.b64encode(packed).decode('ascii'))
+        if id_card is not None and self.id_card_vectors is not None:
+            logits = 100 * feature @ self.id_card_vectors.T
+            weights = np.exp(logits - logits.max())
+            id_card['score'] = float(weights[:len(ID_CARD_LABELS)].sum() / weights.sum())
         return context, erotic, *self.document_scores(feature)
 
     def features(self, img):
@@ -400,10 +445,12 @@ class Detector:
                 float(weights[len(PAPER):len(PAPER) + len(SCREEN)].sum()))
 
 
-def response(request, values, pet=None):
+def response(request, values, pet=None, id_card=None):
     data = dict(version=1, request=request.hex(), models=[REGION_FILE[2], CLIP_REVISION], scores=values)
     if pet:
         data['pet'] = pet
+    if id_card is not None:
+        data['idCard'] = id_card
     return json.dumps(data, allow_nan=False, separators=(',', ':'))
 
 
@@ -457,7 +504,10 @@ def main():
             raise ValueError("Incomplete image")
         try:
             pet = {} if os.environ.get("OURDAYS_PET_REVIEW") == "1" else None
-            verdict = response(request, detector.score(data, pet), pet) if args.scores_v1 else detector.classify(data)
+            id_card = {} if args.scores_v1 else None
+            verdict = (response(request, detector.score(data, pet, id_card), pet,
+                                id_card.get('score') if id_card else None)
+                       if args.scores_v1 else detector.classify(data))
         except Exception:
             verdict = "unavailable"
         print(verdict, flush=True)

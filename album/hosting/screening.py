@@ -47,11 +47,12 @@ def unique(fields):
     return result
 
 
-def decode(raw, request, *, include_pet=False):
+def decode(raw, request, *, include_pet=False, include_id=False):
     if len(raw) > LIMIT or not raw.endswith(b'\n'):
         raise ValueError('Invalid length')
     data = json.loads(raw.decode('ascii'), object_pairs_hook=unique)
     pet = None
+    id_card = None
     if isinstance(data, dict) and 'pet' in data:
         entry = data.pop('pet')
         if (type(entry) is not dict or set(entry) != {'candidate', 'vector'} or
@@ -61,6 +62,11 @@ def decode(raw, request, *, include_pet=False):
         if len(vector) != 512 or not 115**2 <= sum((c - 128)**2 for c in vector) <= 139**2:
             raise ValueError('Invalid pet vector')
         pet = (entry['candidate'], vector)
+    if isinstance(data, dict) and 'idCard' in data:
+        entry = data.pop('idCard')
+        if type(entry) not in (float, int) or not (0 <= entry <= 1) or not math.isfinite(entry):
+            raise ValueError('Invalid idCard score')
+        id_card = float(entry)
     if (type(data) is not dict or set(data) != {'request', 'version', 'models', 'scores'}
             or type(data['version']) is not int or data['version'] != 1
             or data['request'] != request.hex() or data['models'] != MODELS):
@@ -69,6 +75,10 @@ def decode(raw, request, *, include_pet=False):
     if (type(scores) is not dict or set(scores) != set(FIELDS) or
             not all(type(v) in (float, int) and 0 <= v <= 1 and math.isfinite(v) for v in scores.values())):
         raise ValueError('Invalid scores')
+    if include_pet and include_id:
+        return scores, pet, id_card
+    if include_id:
+        return scores, id_card
     return (scores, pet) if include_pet else scores
 
 
@@ -101,17 +111,19 @@ def classify(scores, thresholds=None):
 
 class Admission(tuple):
     """Only the pair is a verdict. The numeric evidence is for the private cache."""
-    def __new__(cls, privacy, document, scores):
+    def __new__(cls, privacy, document, scores, id_card=None):
         value = super().__new__(cls, (privacy, document))
         value.scores = scores
+        value.id_card = id_card
         return value
 
 
-def admission(scores, thresholds=None):
+def admission(scores, thresholds=None, *, id_card=None):
     privacy = classify(scores, thresholds)
-    document = 'clear'
-    if scores['screen'] >= max(.80, scores['paper']):
-        document = 'screenshot'
-    elif scores['paper'] >= .50:
-        document = 'document'
-    return Admission(privacy, document, scores)
+    # Document and screenshot limits live in document_scores.py only.
+    try:
+        from . import document_scores
+    except ImportError:
+        import document_scores
+    document = document_scores.visual_verdict(scores, id_card=id_card)
+    return Admission(privacy, document, scores, id_card=id_card)

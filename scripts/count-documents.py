@@ -98,7 +98,8 @@ class LocalVision:
         raw = self.proc.stdout.readline()
         if not raw:
             raise RuntimeError("Screening worker exited unexpectedly")
-        return screening.decode(raw, req)
+        values, id_card = screening.decode(raw, req, include_id=True)
+        return {**values, **({"id_card": id_card} if id_card is not None else {})}
 
     def close(self):
         if self.proc.poll() is None:
@@ -271,7 +272,7 @@ def prepare_and_ocr(item, tmp_dir, use_ocr, is_album):
         return None
 
 
-def measure(target, *, readers_dir=None, use_vision=True, use_ocr=True, workers=4, vision_fn=None):
+def measure(target, *, readers_dir=None, use_vision=True, use_ocr=True, workers=4, vision_fn=None, rule="proposed"):
     target = Path(target).expanduser().resolve()
     if not target.is_dir():
         raise ValueError("Target must be an existing directory")
@@ -309,7 +310,9 @@ def measure(target, *, readers_dir=None, use_vision=True, use_ocr=True, workers=
                         try:
                             vscores = vision_fn(full_bytes)
                             for key in ("paper", "screen", "id_card"):
-                                if key in vscores:
+                                if key in vscores and vscores[key] is not None:
+                                    if key == "id_card" and rule == "legacy":
+                                        continue
                                     features[key] = float(vscores[key])
                                     if key == "id_card":
                                         saw_id_head = True
@@ -375,6 +378,8 @@ def main(argv=None):
     parser.add_argument("--no-vision", action="store_true", help="Skip CLIP visual screening")
     parser.add_argument("--no-ocr", action="store_true", help="Skip Tesseract OCR")
     parser.add_argument("--workers", type=int, default=4, help="Parallel OCR workers (default: 4)")
+    parser.add_argument("--rule", choices=("proposed", "legacy"), default="proposed",
+                        help="Rule to measure: proposed (B2*, default) or legacy (previous starter limits)")
     parser.add_argument("--json", action="store_true", help="Print aggregate counts as JSON")
     args = parser.parse_args(argv)
     summary = measure(
@@ -383,6 +388,7 @@ def main(argv=None):
         use_vision=not args.no_vision,
         use_ocr=not args.no_ocr,
         workers=args.workers,
+        rule=args.rule,
     )
     if args.json:
         print(json.dumps(summary, indent=2, sort_keys=False))

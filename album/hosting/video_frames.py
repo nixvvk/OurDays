@@ -112,9 +112,12 @@ def reasons(uploads, path):
         seen = 'clear'
         if isinstance(verdict, screening.Admission):
             scores, seen = verdict.scores, verdict[1]
+            id_card = getattr(verdict, 'id_card', None)
             if private:
                 verdict = private.admit(scores)
             features.update({key: scores[key] for key in ('paper', 'screen')})
+            if id_card is not None:
+                features['id_card'] = id_card
         if isinstance(verdict, tuple):
             verdict, seen = verdict
         elif verdict in ('document', 'screenshot'):

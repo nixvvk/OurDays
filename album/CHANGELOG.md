@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-27 — Document check: B2* ID head, single-owner limits and counting command
+
+- **What changed.** Moved all document and screenshot starter limits into one block in `album/hosting/document_scores.py` (`screening.py`, `uploads.py` and `video_frames.py` defer to it). Added an optional separate CLIP identity/card head (`id_card.f32`) in `album/privacy_worker.py` on the same vision vector without changing `prompts.f32` or existing `paper`/`screen` scores, plus language-resilient secondary OCR cues (digits and multilingual ID terms including Portuguese and Ukrainian, working even when Tesseract has only `eng`) for the middle `paper` band. Added `scripts/count-documents.py` to count verdicts by deciding reason on a photo folder or album copy without printing any paths, filenames or text.
+- **Existing albums & learned rules.** Saved scores without `id_card` keep their previous starter decision; existing albums do not re-read published photos (only new uploads and waiting uploads get the new reading), and saved 21-weight household rules stay valid. The numbers in `document_scores.py` remain a proposal until owner approval.
+- **What was checked.** Full album Python test suite (`scripts/run-tests.py`), `album/test_document_b2.py`, `scripts/test_count_documents.py`, `scripts/check-size.py`, and end-to-end live runs with `scripts/count-documents.py --rule proposed` vs `--rule legacy`.
+
 ## 2026-12-27 — The check for intimate photos learns from Sort imports
 
 - **Safe to share** followed by adding the photo, and the two buttons of the review list, now teach the check like an answer in a private round. Several answers are needed, one click on many photos counts as three, and newer answers can correct an old one.
