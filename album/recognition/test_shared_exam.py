@@ -5,8 +5,8 @@ try:
 except ModuleNotFoundError:
     raise unittest.SkipTest('optional recognition dependencies')
 
-from .matcher import Rule
-from .shared_exam import VARIANTS, ask, decide
+from .matcher import Gallery, Rule
+from .shared_exam import VARIANTS, ask, decide, sure_in_time, timely
 from .test_library_exam import MAY, UNIT, mix
 
 LIMITS = Rule(.68, .10, .40)
@@ -31,8 +31,8 @@ class SharedExamTests(unittest.TestCase):
             for _ in range(amount):
                 self.add(name, UNIT[i])
 
-    def result(self, variant, born=None):
-        self.answers = ask(self.photos, self.faces, self.labels, sorted(self.members), LIMITS, born or {})
+    def result(self, variant, born=None, **k):
+        self.answers = ask(self.photos, self.faces, self.labels, sorted(self.members), LIMITS, born or {}, **k)
         result, self.shared = decide(self.answers, sorted(self.members), variant)
         return {m: r['why'] for m, r in result.items()}
 
@@ -142,3 +142,86 @@ class SharedExamTests(unittest.TestCase):
         self.assertEqual(self.result(A), dict(a='passed', b='passed', c='passed'))
         self.assertEqual(self.result(B), dict(a='passed', b='confused', c='confused'))
         self.assertEqual(self.shared['wrong'], 1)
+
+
+class RightTimeTests(unittest.TestCase):
+    """The proposal that the three best examples come only from the right time."""
+    def examples(self, *items):
+        return [dict(vector=v, year=month//12, month=month, block=n) for n, (v, month) in enumerate(items, 2)]
+
+    def name(self, examples, *others, face=UNIT[0], taken=MAY, born=None):
+        """The rule on one face: a person with these examples, and others with one vector each. Compared with all years first."""
+        query = dict(vector=face, year=max(1, taken//12), month=taken, block=1)
+        people = [examples, *(self.examples(*[(v, MAY-120)]*3) for v in others)]
+        rows = [(m, e) for m, items in enumerate(people, 1) for e in items]
+        ranking = next(iter(Gallery([e['vector'] for _, e in rows], members=[m for m, _ in rows], cases=list(range(1, 1+len(rows))),
+                                    blocks=[e['block']+100*m for m, e in rows], years=[max(1, e['year']) for _, e in rows])
+                            .rank([face], blocks=[1], years=[query['year']])))
+        asked = []
+
+        def best():
+            asked.append(timely(ranking, born, taken, query, people[ranking[0].member-1]))
+            return asked[-1]
+        self.assertEqual(ranking[0].member, 1)
+        given = sure_in_time(ranking, LIMITS, best)
+        self.evidence, self.ranking = asked[0] if asked else None, ranking
+        return given
+
+    def test_an_old_example_among_the_best_three_no_longer_holds_the_name_back(self):
+        good = [(mix(0, 9+n, .9), MAY-n) for n in range(3)]
+        for month in (MAY-40, 0):       # from another time, or without a date
+            self.assertEqual(self.name(self.examples((UNIT[0], month), *good)), 1)
+            self.assertEqual(self.evidence.examples, (1, 2, 3))     # the score is that of the three others
+            self.assertLess(self.evidence.score, .91)
+        self.assertEqual(self.name(self.examples(*good, (mix(0, 20, .8), MAY-40))), 1)
+        self.assertEqual(self.evidence, self.ranking[0])    # nothing changes when the best three are from the right time
+        self.assertEqual(self.name(self.examples((UNIT[0], MAY-40), *good[:2])), 0)    # two are not enough
+        self.assertIsNone(self.evidence)
+        self.assertEqual(self.name(self.examples(*good), taken=0), 0)      # nobody knows what the right time is
+
+    def test_the_examples_from_the_right_time_have_to_be_sure_enough_themselves(self):
+        self.assertEqual(self.name(self.examples(*[(UNIT[0], MAY-60)]*3, *[(mix(0, 9, .67), MAY)]*3)), 0)
+        self.assertEqual(self.name(self.examples(*[(UNIT[0], MAY-60)]*3, *[(mix(0, 9, .69), MAY)]*3)), 1)
+
+    def test_others_are_compared_with_all_their_years(self):
+        # The brother was as old ten years ago as this face is now, and looked nearly the same.
+        mine = self.examples(*[(UNIT[0], MAY-60)]*3, *[(mix(0, 9, .85), MAY)]*3)
+        self.assertEqual(self.name(mine, mix(0, 8, .75)), 1)
+        self.assertEqual(self.name(mine, mix(0, 8, .82)), 0)
+        self.assertIsNotNone(self.evidence)
+
+    def test_the_age_says_what_the_right_time_is(self):
+        examples = self.examples(*[(UNIT[0], MAY-20)]*3)
+        self.assertEqual([self.name(examples, born=born) for born in (None, MAY-36, MAY-10*12, MAY-30*12, MAY+1)], [0, 0, 1, 1, 0])
+        self.assertEqual(self.name(self.examples(*[(UNIT[0], 0)]*3), born=MAY-30*12), 1)      # an adult, as today
+
+    def test_the_same_occasion_counts_once(self):
+        examples = self.examples(*[(UNIT[0], MAY)]*3)
+        examples[1]['block'] = examples[0]['block']
+        self.assertEqual(self.name(examples), 0)
+        self.assertEqual(self.name(self.examples(*[(UNIT[0], MAY)]*3)), 1)
+
+    def test_the_exam_uses_the_same_rule(self):
+        family = SharedExamTests()
+        family.setUp()
+        family.family(60, 60, 60)
+        for _ in range(30):       # every face of Anna looks most like old photos of her
+            p = family.add('a', UNIT[0])
+            family.photos[p].update(year=2010, month=MAY-120)
+        for n, p in enumerate(list(family.photos)[:60]):
+            family.faces[p, 0]['vector'] = mix(0, 9+n, .9)
+        for right_time, checked in ((False, 150), (True, 210)):
+            family.result(C, right_time=right_time)
+            self.assertEqual((family.shared['checked'], family.shared['wrong']), (checked, 0))
+
+    def test_a_label_is_doubted_when_examples_from_the_right_time_exist(self):
+        family = SharedExamTests()
+        family.setUp()
+        family.family(60, 60, 60)
+        for n in range(4):        # Ben as a child looked a little more like this face
+            old = family.add('b', mix(1, 0, .95))
+            family.photos[old].update(year=2010, month=MAY-120)
+        wrong = family.add('b', UNIT[0])
+        for right_time, doubtful in ((False, set()), (True, {wrong})):
+            family.result(C, right_time=right_time)
+            self.assertEqual(family.answers.doubtful, doubtful)

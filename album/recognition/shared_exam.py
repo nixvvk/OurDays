@@ -57,9 +57,37 @@ def clear_groups(photos, faces, members):
     return result
 
 
-def ask(photos, faces, labels, members, limits, born):
+def timely(ranking, born, taken, query, examples):
+    """The best person of a ranking, judged only by examples from the right time, or None with fewer than three of them.
+
+    A proposal like the variants. Today the three best examples come from all years, and `near` then refuses the name if one
+    of them is from another time. Here they are picked among those that `near` accepts. The others in the ranking keep the
+    examples of all their years, so the margin gets no weaker: a face that looks like a brother years ago stays a question.
+    query and examples: dicts with vector, year, month and block, the examples those of the best person only."""
+    kept = [e for e in examples if near(born, taken, [e['month']])]
+    if not kept:
+        return None
+
+    def inputs(items):
+        return dict(features=[e['vector'] for e in items], years=[max(1, e['year']) for e in items],
+                    blocks=[e['block'] for e in items])
+    row = next(iter(Gallery(**inputs(kept), members=[ranking[0].member]*len(kept), cases=list(range(1, 1+len(kept))))
+                    .rank(**inputs([query]))))
+    return row[0] if row and len(row[0].examples) == 3 else None
+
+
+def sure_in_time(ranking, limits, best):
+    """library_exam.sure with the answer of `timely` in the first place. best() is only asked when all years are sure enough:
+    with fewer examples to pick from, nobody gets a higher score."""
+    if not sure(ranking, limits, lambda *_: True):
+        return 0
+    evidence = best()
+    return sure([evidence, *ranking[1:]], limits, lambda *_: True) if evidence else 0
+
+
+def ask(photos, faces, labels, members, limits, born, right_time=False):
     """Every clear photo is a question once, answered from examples of other occasions only, as in library_exam.examine.
-    Takes the same input."""
+    Takes the same input. right_time: with the rule of `timely`."""
     single = {p: m for (p, i), (m, source) in labels.items()
               if source == 'single' and m in members and faces[p, i]['strong'] and photos[p]['year'] > 0}
     known = sorted(set(single.values()))
@@ -75,6 +103,10 @@ def ask(photos, faces, labels, members, limits, born):
     def inputs(keys):
         return dict(features=[faces[k]['vector'] for k in keys], years=[photos[p]['year'] for p, _ in keys],
                     blocks=[numbers[block[p]] for p, _ in keys])
+
+    def example(key):
+        photo = photos[key[0]]
+        return dict(vector=faces[key]['vector'], year=photo['year'], month=photo.get('month', 0), block=numbers[block[key[0]]])
 
     for current in range(ROUNDS):
         train, questions, count, seen = [], [], Counter(), set()
@@ -92,6 +124,9 @@ def ask(photos, faces, labels, members, limits, born):
                           cases=list(range(1, 1+len(train))))
         keys = [(p, i) for p in questions for i in range(len(groups.get(p, 'x')))]
         ranks = dict(zip(keys, gallery.rank(**inputs(keys))))
+        known_as = defaultdict(list)
+        for p in train:
+            known_as[single[p]].append(example((p, 0)))
         for p in questions:
             taken, b, group = photos[p].get('month', 0), block[p], p in groups
             truth = groups.get(p) or {single[p]}
@@ -100,20 +135,27 @@ def ask(photos, faces, labels, members, limits, born):
             def fits(member, used):
                 return near(born.get(known[member-1]), taken, [photos[train[n-1]].get('month', 0) for n in used])
 
-            def label(ranking, expected):
+            def best(ranking, i):
+                m = known[ranking[0].member-1]
+                return timely(ranking, born.get(m), taken, example((p, i)), known_as[m])
+
+            def name(ranking, i):
+                return sure_in_time(ranking, limits, lambda: best(ranking, i)) if right_time else sure(ranking, limits, fits)
+
+            def label(ranking, i, expected):
                 """The face is nothing like the people whom the library names, although good examples of them exist."""
                 scores = {known[e.member-1]: e for e in ranking}
                 return all(m in scores and len(scores[m].examples) == 3 and scores[m].score < limits.review
-                           and fits(codes[m], scores[m].examples) for m in expected)
+                           and (best([scores[m]], i) if right_time else fits(codes[m], scores[m].examples)) for m in expected)
 
-            given = [known[n-1] if n > 0 else None for n in resolve_photo([sure(r, limits, fits) for r in rankings])]
+            given = [known[n-1] if n > 0 else None for n in resolve_photo([name(r, i) for i, r in enumerate(rankings)])]
             names = {m for m in given if m}
             for m in truth:
                 result.asked[group, m].add(b)
-            for m, ranking in zip(given, rankings):
+            for i, (m, ranking) in enumerate(zip(given, rankings)):
                 if m and m not in truth:
                     missing = truth-names
-                    doubt = label(ranking, missing)
+                    doubt = label(ranking, i, missing)
                     result.named[group, m].add(b)
                     result.wrong[group, m].add(b)
                     if doubt:
@@ -128,7 +170,7 @@ def ask(photos, faces, labels, members, limits, born):
                     result.named[group, m].add(b)
             if not group:
                 m = single[p]
-                other = sure([e for e in rankings[0] if known[e.member-1] != m], limits, fits)
+                other = name([e for e in rankings[0] if known[e.member-1] != m], 0)
                 if other:
                     result.alike[m, known[other-1]].add(b)
     return result
