@@ -60,8 +60,8 @@ struct LibraryProgress: View {
             ProgressView(looking ? previewText("Looking for new photos…", "Шукаємо нові фото…")
                          : previewText("Reading the local People index…", "Читання локального індексу людей…"))
             if wait.slow {
-                Text(previewText("Look for a macOS permission request. In System Settings → Privacy & Security → Photos, allow Our Days full access. If the library still won’t open, restart your Mac and try again.",
-                                 "Перевірте, чи macOS очікує на дозвіл. У Системних параметрах → Приватність і безпека → Фото надайте Our Days повний доступ. Якщо медіатека не відкривається, перезапустіть Mac і спробуйте ще раз."))
+                Text(previewText("A large library can take a few minutes. Look for a macOS permission request. In System Settings → Privacy & Security → Photos, allow Our Days full access. If the library still won’t open, restart your Mac and try again.",
+                                 "Велика медіатека може відкриватися кілька хвилин. Перевірте, чи macOS очікує на дозвіл. У Системних параметрах → Приватність і безпека → Фото надайте Our Days повний доступ. Якщо медіатека не відкривається, перезапустіть Mac і спробуйте ще раз."))
                     .frame(maxWidth: 480)
                     .multilineTextAlignment(.center)
             }

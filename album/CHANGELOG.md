@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-27 — A new family gets through its first import without HTTPS
+
+- **People of the first import.** Over a plain home address an app cannot create people in the album, because the password would travel unprotected. Until now it said so only at the end. Now both apps send the wanted names, and whether each is family, a relative or a pet. **Admin → Family** shows the list with one button, **Add all**. Names can be changed or left out first.
+- The list gives no rights. It stays in memory, for seven days at most, and a restart or a newer list replaces it. It is never in a backup, and family visitors never see it.
+- **A library that does not open.** After 20 seconds the Mac app says what to check: a question from macOS, the access to Photos, and at last a restart. **Stop** works at once, also when macOS does not answer.
+
 ## 2026-12-27 — A first import takes the whole library, and everybody with one button
 
 - The Mac app no longer advises a short date range for a first import. The album learns the family from the whole library.
