@@ -281,6 +281,17 @@ extension WizardChecks {
         try saved()
         precondition(w.policy.found == ["n"] && w.policy.albumEnforcesMinimum == true && w.plan.ready.map(\.id) == ["n"])
 
+        // A later import with an unknown day, because one photo never got through: on by itself all the same.
+        let seven = try example("unknown day")
+        try seven.imported(on: "2025-12-01", stuck: true)
+        let before = try seven.store.load()
+        precondition(before.nextStart(for: .photos) == nil && before.sentPhotos)
+        looking.set(words: ["n": "family"])
+        w = try await open(seven, [nameless(seven, "n", "2025-12-03")])
+        precondition(w.search?.isOn == true, "A later import does not look for the family by itself")
+        try await until("It does not end") { w.search?.state == .finished }
+        precondition(w.search?.sends == 1)
+
         // A first import: off, because the names come first. Without a code there is no box.
         let first = try example("first"), wizard = Wizard()
         var history = History()
