@@ -147,6 +147,9 @@ class Sure(unittest.TestCase):
         self.assertIsNone(self.sure(LIA, born=born, month=0), 'nobody knows when')
         self.assertEqual(self.sure(LIA, month=MONTH + 36), 'lia', 'an adult looks the same')
         self.assertIsNone(self.sure(LIA, born={}, month=MONTH + 13), 'without a birthday it may be a child')
+        since = {'lia': f'adult:{MONTH // 12}'}
+        self.assertEqual(self.sure(LIA, born=since, month=MONTH + 36), 'lia', 'the family called her grown-up')
+        self.assertIsNone(self.sure(LIA, born=since, month=MONTH - 36), 'before the photos that the answer was about')
 
     def doubt(self, vector, count=10, strong=True, away=('mum',)):
         return own(clear(('v1', None, vector), strong=strong), album(count, ('lia', LIA), ('mum', MUM)), self.ADULTS, away)[1]

@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-27 — The album asks once who is grown-up
+
+- After the first import, Overview asks "Who is grown-up?", and Family keeps the question. A person ticked there is compared with their photos of all years, not only with those of about the same time, on photos and in videos. Until now that needed a birthday, and a new family has entered none.
+- The answer holds from the year of the person's first photo on. If older photos arrive later, the album asks once more about that person. For a child, the year of birth can be entered instead or left empty. The album never makes up a birthday.
+
 ## 2026-12-27 — A video that should wait does not slip into the album
 
 Three ways past the rule for videos, found by od-astra before anybody used it:

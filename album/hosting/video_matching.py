@@ -10,9 +10,10 @@ import tempfile
 import time
 
 try:
-    from . import people_generation, people_input, video_checks as checks
+    from . import grown_up, people_generation, people_input, video_checks as checks
     from .library_names import GUESSED
 except ImportError:
+    import grown_up
     import people_generation
     import people_input
     import video_checks as checks
@@ -119,6 +120,13 @@ def month(item):
     return 0 if len(date) < 10 or item.get('dateFrom') in GUESSED else people_input.month(date) or 0
 
 
+def months_of_birth(db):
+    """[(member, month of birth)], and "adult:<year>" for somebody without a birthday whom the family called grown-up from that year on."""
+    births = dict(db.execute('SELECT member,born FROM person_birthday'))
+    return [*((member, people_input.month(day, 12)) for member, day in births.items()),
+            *((member, f'adult:{since}') for member, since in grown_up.load(db).items() if member not in births)]
+
+
 def refresh(store, reader, admin, scope, family):
     """One run. `scope` limits a connection to the videos that an administrator can see, `family` lists the members."""
     videos, began = store.videos, time.monotonic()
@@ -136,7 +144,7 @@ def refresh(store, reader, admin, scope, family):
                 """SELECT v.id,v.video,v.member,json_extract(f.details,'$.date'),v.vector,v.strong
                    FROM video_face v JOIN video_files f ON f.id=v.video WHERE NOT v.aside""")]
             away = own().away(db)
-            born = [(member, people_input.month(day, 12)) for member, day in db.execute('SELECT member,born FROM person_birthday')]
+            born = months_of_birth(db)
         with tempfile.TemporaryDirectory(dir=reader.path.parent, prefix='.face-') as folder:
             source, target = Path(folder) / 'list', Path(folder) / 'new'
             write(source, tracks, photo_faces(admin, key.split(' ')[1], members), asks, born, away)

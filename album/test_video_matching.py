@@ -135,6 +135,14 @@ class Matching(Comparing):
         self.assertTrue(self.step())
         self.assertEqual([face['suggested'] for face in self.faces()], [None, self.other, None])
 
+    def test_the_worker_hears_who_is_grown_up(self):
+        self.film('v-1', 3)
+        self.change('INSERT INTO person_grown_up VALUES(?,2009)', self.member)
+        self.change('INSERT INTO person_grown_up VALUES(?,2009)', self.other)
+        self.change('INSERT INTO person_birthday VALUES(?,?)', self.other, '1980-02-03')
+        self.assertTrue(self.step())
+        self.assertEqual(dict(self.given[-1]['born']), {self.member: 'adult:2009', self.other: 1980 * 12 + 1}, 'a birthday counts more')
+
     def test_all_times_of_one_face_have_to_agree(self):
         video = self.film('v-1')
         with closing(self.store.connect()) as db, db:
