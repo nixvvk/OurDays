@@ -105,8 +105,7 @@ struct WizardView: View {
                     if !model.readingExport.isEmpty {
                         ProgressView(model.readingExport)
                         Button(previewText("Stop", "Зупинити")) { model.exportTask?.cancel() }
-                    } else if model.looking { ProgressView(previewText("Looking for new photos…", "Шукаємо нові фото…")).frame(maxWidth: .infinity) }
-                    else { ProgressView(previewText("Reading the local People index…", "Читання локального індексу людей…")).frame(maxWidth: .infinity) }
+                    } else { LibraryProgress(wait: model.libraryWait, looking: model.looking) }
                     Spacer()
                 } else if let problem = model.refused {
                     ScrollView { VStack(alignment: .leading, spacing: 18) { NotSentPage(model: model, problem: problem) }.frame(maxWidth: .infinity, alignment: .leading) }

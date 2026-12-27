@@ -29,7 +29,8 @@ struct SourceLibrary: Sendable {
         var unmatched = 0
         var available = Set<String>()
         var adjusted = Set<String>()
-        assets.enumerateObjects { asset, _, _ in
+        assets.enumerateObjects { asset, _, stop in
+            if Task.isCancelled { stop.pointee = true; return }
             guard !asset.isHidden else { return }
             let id = asset.localIdentifier
             let key = id.prefix(while: { $0 != "/" }).uppercased()
@@ -53,6 +54,7 @@ struct SourceLibrary: Sendable {
             if let regions = index.regions[key] { crops.add(shot, regions: regions) }
             shots.append(shot)
         }
+        try Task.checkCancellation()
         guard !index.names.isEmpty || !index.groups.isEmpty else { throw ImportProblem.noNames }
         guard !available.isEmpty else { throw ImportProblem.mismatch }
         let people = available.compactMap { id in

@@ -11,6 +11,7 @@ struct WizardChecks {
         let input = base.appendingPathComponent("Google Photos")
         try FileManager.default.createDirectory(at: input, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: base) }
+        try await checkLibraryWait()
         try await checkVideoChoice(base)
         try firstImport(base)
         try Wizard.checkImportDates(base)
