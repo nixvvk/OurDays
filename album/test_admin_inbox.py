@@ -399,7 +399,7 @@ class HeldInboxTests(AdminBase):
   self.assertEqual((one()['photos'],one().get('waiting')),(0,3))
   self.assertEqual(self.server.admin.import_history(3)['imports'][0],one())
   with opened(store.db) as db,db:
-   db.execute("INSERT INTO upload_files SELECT 'e'||substr(id,2),batch,'again',name,sha,'duplicate',payload FROM upload_files WHERE id=?",(ids[0],))
+   db.execute("INSERT INTO upload_files SELECT lower(hex(randomblob(16))),batch,'again',name,sha,'duplicate',payload FROM upload_files WHERE id=?",(ids[0],))
    db.execute("UPDATE upload_files SET status='error' WHERE id=?",(ids[1],))
    db.execute("UPDATE upload_files SET status='dismissed' WHERE id=?",(ids[2],))
   self.assertEqual({k:one().get(k) for k in ('photos','waiting','repeated','aside','failed')},dict(photos=0,waiting=1,repeated=1,aside=1,failed=1))
