@@ -7,20 +7,26 @@ import math
 LIMIT = 2048
 MODELS = ['c15d8273adad2d0a92f014cc69ab2d6c311a06777a55545f2c4eb46f51911f0f',
           '6b7c523703ae26e39be4b03774966f8571c7f523']
-# Default rule: a direct region from .25 or a private scene from .40 holds a
-# photo for review. The model supplies peak label scores, not calibrated
-# probabilities of exposure. Direct regions alone at .60 missed most private
-# photos in local checks.
+# Every number that decides how strict the check starts and how far a family's answers can move it.
+# privacy_limits.py says how the answers are read. A limit is one of the steps .20, .25, .30 and so on.
 DEFAULT_EXPOSURE = .25
 DEFAULT_CONTEXT = .40
+# Proposed numbers when outdoor.f32 and private_scene.f32 are present (draft; pending owner approval).
+# Change any limit on one line here; without those tables, an album keeps the previous rule below.
+BREAST_HOLD = .25          # Starting breast zone hold (same as today; Safe answers may raise it up to .70).
+ANUS_HOLD = .25            # Direct anus zone hold (never weakened by Safe answers).
+BUTTOCKS_HOLD = .25        # Direct buttocks zone hold (never weakened by Safe answers).
+OUTDOOR_CLEAR = .20        # Outdoor score below which a scene hold is confirmed (indoor/home).
+SCENE_V3_HOLD = .50        # Separate v3_no_bath_no_undressing score that also confirms a scene hold outdoors.
 # Learned thresholds saved under an earlier start (.60) are not reused.
 RULE_VERSION = 2
 ZONES = ('FEMALE_GENITALIA_EXPOSED', 'MALE_GENITALIA_EXPOSED', 'FEMALE_BREAST_EXPOSED')
 FIELDS = (*ZONES, 'BUTTOCKS_EXPOSED', 'ANUS_EXPOSED', 'context', 'erotic', 'paper', 'screen')
+EXTRA_FIELDS = ('outdoor', 'scene_v3', 'scene_checked')
+STORED_FIELDS = FIELDS + EXTRA_FIELDS
 GENITALS = ZONES[:2]
+DIRECT_EXTRA = (('ANUS_EXPOSED', ANUS_HOLD), ('BUTTOCKS_EXPOSED', BUTTOCKS_HOLD))
 
-# Every number that decides how strict the check starts and how far a family's answers can move it.
-# privacy_limits.py says how the answers are read. A limit is one of the steps .20, .25, .30 and so on.
 START = {**dict.fromkeys(GENITALS, DEFAULT_EXPOSURE), ZONES[2]: DEFAULT_EXPOSURE, 'context': DEFAULT_CONTEXT}
 # How high a limit can get. No answer raises the ones for exposed genitals: they can only become stricter.
 TOP = {**{k: START[k] for k in GENITALS}, ZONES[2]: .70}
@@ -47,11 +53,13 @@ def unique(fields):
     return result
 
 
-def decode(raw, request, *, include_pet=False):
+def decode(raw, request, *, include_pet=False, include_id=False):
     if len(raw) > LIMIT or not raw.endswith(b'\n'):
         raise ValueError('Invalid length')
     data = json.loads(raw.decode('ascii'), object_pairs_hook=unique)
     pet = None
+    id_card = None
+    scene = None
     if isinstance(data, dict) and 'pet' in data:
         entry = data.pop('pet')
         if (type(entry) is not dict or set(entry) != {'candidate', 'vector'} or
@@ -61,6 +69,17 @@ def decode(raw, request, *, include_pet=False):
         if len(vector) != 512 or not 115**2 <= sum((c - 128)**2 for c in vector) <= 139**2:
             raise ValueError('Invalid pet vector')
         pet = (entry['candidate'], vector)
+    if isinstance(data, dict) and 'idCard' in data:
+        entry = data.pop('idCard')
+        if type(entry) not in (float, int) or not (0 <= entry <= 1) or not math.isfinite(entry):
+            raise ValueError('Invalid idCard score')
+        id_card = float(entry)
+    if isinstance(data, dict) and 'scene' in data:
+        entry = data.pop('scene')
+        if (type(entry) is not dict or set(entry) != {'outdoor', 'sceneV3'} or
+                not all(type(v) in (float, int) and 0 <= v <= 1 and math.isfinite(v) for v in entry.values())):
+            raise ValueError('Invalid scene score')
+        scene = {'outdoor': float(entry['outdoor']), 'scene_v3': float(entry['sceneV3'])}
     if (type(data) is not dict or set(data) != {'request', 'version', 'models', 'scores'}
             or type(data['version']) is not int or data['version'] != 1
             or data['request'] != request.hex() or data['models'] != MODELS):
@@ -69,7 +88,24 @@ def decode(raw, request, *, include_pet=False):
     if (type(scores) is not dict or set(scores) != set(FIELDS) or
             not all(type(v) in (float, int) and 0 <= v <= 1 and math.isfinite(v) for v in scores.values())):
         raise ValueError('Invalid scores')
+    if scene:
+        scores = {**scores, **scene}
+    if include_pet and include_id:
+        return scores, pet, id_card
+    if include_id:
+        return scores, id_card
     return (scores, pet) if include_pet else scores
+
+
+def decode_for(gate, raw, request, *, include_pet=False, include_id=False):
+    """Decode one worker reply and remember which optional CLIP heads it emitted."""
+    out = (decode(raw, request, include_pet=include_pet, include_id=True)
+           if include_id else decode(raw, request, include_pet=include_pet))
+    vals = out[0] if isinstance(out, tuple) else out
+    gate.scene_head = has_scene_scores(vals)
+    if include_id:
+        gate.id_head = out[-1] is not None
+    return out
 
 
 # Retain the old hint fields for reading and round-tripping saved rules.
@@ -82,6 +118,13 @@ def questions(scores, offsets=None):
             if scores[k] >= (start + (offsets or {}).get(k, 0)) / 100]
 
 
+class Limits(dict):
+    """Thresholds returned by limits(), carrying explicit Hide ceilings below TOP."""
+    def __init__(self, values, ceilings=None):
+        super().__init__(values)
+        self.ceilings = dict(ceilings or {})
+
+
 def limits(rule):
     """The limits that hold under this rule: one for each zone, and 'context' for the scene."""
     current = rule.get('ruleVersion') == RULE_VERSION
@@ -90,28 +133,94 @@ def limits(rule):
     result = {k: min(ceilings.get(k, TOP[k]), TOP[k], max(START[k], old.get(k, 0))) for k in ZONES}
     scene = rule.get('context') if current else None
     result['context'] = START['context'] if scene is None else max(SCENE_RANGE[0], min(scene, SCENE_RANGE[1]))
-    return result
+    caps = {k: ceilings[k] for k in ZONES if k in ceilings and ceilings[k] < TOP[k]}
+    return Limits(result, caps)
+
+
+def has_scene_scores(scores):
+    return 'outdoor' in scores and 'scene_v3' in scores
+
+
+def scene_confirmed(scores):
+    """Second sign confirming a scene hold when outdoor.f32 and private_scene.f32 are present."""
+    return scores['outdoor'] < OUTDOOR_CLEAR or scores['scene_v3'] >= SCENE_V3_HOLD
+
+
+def breast_limit(thresholds=None):
+    """Active breast hold cutoff when the new scene tables are present."""
+    breast = ZONES[2]
+    levels = {**START, **(thresholds or {})}
+    cut = max(BREAST_HOLD, levels[breast])
+    caps = getattr(thresholds, 'ceilings', None)
+    if caps and breast in caps:
+        cut = min(cut, caps[breast])
+    return cut
 
 
 def classify(scores, thresholds=None):
     # Independent reasons to hold. Neither can cancel the other.
     levels = {**START, **(thresholds or {})}
+    if has_scene_scores(scores):
+        if any(scores[k] >= levels[k] for k in GENITALS):
+            return 'hold'
+        if any(scores[k] >= cut for k, cut in DIRECT_EXTRA):
+            return 'hold'
+        if scores[ZONES[2]] >= breast_limit(thresholds):
+            return 'hold'
+        if scores['context'] >= levels['context'] and scene_confirmed(scores):
+            return 'hold'
+        return 'clear'
+    # Legacy rule when outdoor.f32 / private_scene.f32 are absent.
     return 'hold' if any(scores[k] >= levels[k] for k in (*ZONES, 'context')) else 'clear'
+
+
+def has_id_head(gate):
+    """True when the screening gate has the ID head or has not yet ruled it out."""
+    if gate is None:
+        return False
+    known = getattr(gate, 'id_head', None)
+    if known is not None:
+        return bool(known)
+    root = getattr(gate, 'root', None)
+    if root is None:
+        return False
+    clip = root / 'clip'
+    id_file = clip / 'id_card.f32'
+    return (not id_file.is_symlink() and id_file.is_file()) or (
+        not (clip / 'prompts.f32').exists() and (clip / 'text_model.onnx').is_file())
+
+
+def has_scene_head(gate):
+    """True when the screening gate has both outdoor and private_scene tables or has not yet ruled them out."""
+    if gate is None:
+        return False
+    known = getattr(gate, 'scene_head', None)
+    if known is not None:
+        return bool(known)
+    root = getattr(gate, 'root', None)
+    if root is None:
+        return False
+    clip = root / 'clip'
+    tables = (clip / 'outdoor.f32', clip / 'private_scene.f32')
+    return all(not p.is_symlink() and p.is_file() for p in tables) or (
+        not (clip / 'prompts.f32').exists() and (clip / 'text_model.onnx').is_file())
 
 
 class Admission(tuple):
     """Only the pair is a verdict. The numeric evidence is for the private cache."""
-    def __new__(cls, privacy, document, scores):
+    def __new__(cls, privacy, document, scores, id_card=None):
         value = super().__new__(cls, (privacy, document))
         value.scores = scores
+        value.id_card = id_card
         return value
 
 
-def admission(scores, thresholds=None):
+def admission(scores, thresholds=None, *, id_card=None):
     privacy = classify(scores, thresholds)
-    document = 'clear'
-    if scores['screen'] >= max(.80, scores['paper']):
-        document = 'screenshot'
-    elif scores['paper'] >= .50:
-        document = 'document'
-    return Admission(privacy, document, scores)
+    # Document and screenshot limits live in document_scores.py only.
+    try:
+        from . import document_scores
+    except ImportError:
+        import document_scores
+    document = document_scores.visual_verdict(scores, id_card=id_card)
+    return Admission(privacy, document, scores, id_card=id_card)

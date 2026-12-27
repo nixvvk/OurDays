@@ -5,9 +5,11 @@ import hashlib
 import json
 import math
 import os
+import re
 import sqlite3
 import stat
 import threading
+import unicodedata
 
 from PIL import Image
 
@@ -20,7 +22,109 @@ except ImportError:
 FIELDS = ('ocr', 'lines', 'words', 'unique', 'height', 'mrz', 'bank', 'identity', 'billing',
           'travel', 'medical', 'fields', 'dense', 'ratio', 'bar', 'clock', 'marker',
           'paper', 'screen', 'screenshot')
+# Extra evidence stored beside FIELDS without changing the 21-weight learned rule layout.
+EXTRA_FIELDS = ('id_card', 'id_checked', 'words_all', 'digits', 'id_terms', 'id_general')
+STORED_FIELDS = FIELDS + EXTRA_FIELDS
 SCALES = dict(lines=12, words=60, unique=25, ratio=2.2, fields=2)
+
+# Single source of truth for document and screenshot limits (proposed B2* numbers; pending owner approval).
+# Change any limit on one line here; screening.py, uploads.py and video_frames.py defer to this module.
+ID_CARD_HOLD = .80        # Separate CLIP identity/card head hold cutoff.
+PAPER_HOLD = .98          # High-confidence CLIP paper hold without needing OCR text.
+PAPER_MID = .40           # Middle CLIP paper band where a second OCR sign (mid_ocr_match) holds.
+SCREEN_HOLD = .93         # CLIP screenshot hold without clock/bar/marker.
+SCREEN_CLOCK_HOLD = .50   # CLIP screenshot hold when a top phone clock is also read.
+SCREEN_TEXT_HOLD = .40    # CLIP screenshot hold when SCREEN_TEXT_WORDS OCR tokens are also read.
+SCREEN_TEXT_WORDS = 30    # All-token OCR words paired with SCREEN_TEXT_HOLD.
+MID_OCR_WORDS = 18        # Generic OCR words (with MID_OCR_LINES) in the middle paper band.
+MID_OCR_LINES = 3         # Generic OCR lines (with MID_OCR_WORDS) in the middle paper band.
+MID_OCR_DIGIT_WORDS = 6   # All-token OCR words paired with a single structured digit group.
+HOLD_CUTOFF = .80         # Combined probability cutoff for a document/screenshot hold.
+QUESTION_CUTOFF = .20     # Combined probability cutoff for a training question.
+# Previous starter limits, kept for cached scores recorded before the ID head existed.
+LEGACY_PAPER_HOLD = .50
+LEGACY_SCREEN_HOLD = .80
+
+def _norm_text(text):
+    """Strip combining marks and casefold, used identically for patterns and OCR text."""
+    text = text.replace('\u2019', "'")
+    return ''.join(c for c in unicodedata.normalize('NFKD', text) if not unicodedata.combining(c)).casefold()
+
+
+def _compile_terms(terms):
+    parts = sorted((re.escape(_norm_text(term)).replace(r'\ ', r'\s+') for term in terms), key=len, reverse=True)
+    return re.compile(r'(?<!\w)(?:' + '|'.join(parts) + r')(?!\w)')
+
+
+# Specific document/ID names and field labels: one hit suffices in the middle paper band.
+ID_SPECIFIC_TERMS = (
+    # English
+    'passport', 'driving licence', 'driving license', 'driver licence', 'driver license',
+    "driver's licence", "driver's license", 'identity card', 'id card', 'residence permit',
+    'surname', 'forenames', 'given name', 'given names', 'date of birth', 'date of issue',
+    'valid thru', 'valid until', 'expires end', 'document no', 'personal no', 'record no',
+    'member id', 'health insurance',
+    # Portuguese (matched both with diacritics and with eng-only Tesseract stripping them)
+    'passaporte', 'cartão de cidadão', 'bilhete de identidade', 'carta de condução',
+    'título de residência', 'apelidos', 'nome próprio', 'nomes próprios', 'data de nascimento',
+    'válido até', 'número de identificação', 'contribuinte', 'niss',
+    'carteira de identidade', 'carteira nacional',
+    # Ukrainian (Cyrillic and Latin/bilingual fields printed on UA IDs, passports and licences)
+    'паспорт', 'посвідчення', 'посвідка', 'прізвище', 'по батькові',
+    'дата народження', 'громадянство', 'дійсний до', 'орган видачі',
+    'унікальний номер', 'ідентифікаційний',
+    'pasport', 'posvidchennya', 'prizvyshche', 'gromadyanstvo', 'diysnyy do',
+    # German, French, Polish, Spanish, Italian, Dutch
+    'passeport', 'reisepass', 'paszport', 'pasaporte', 'passaporto',
+    'identitätskarte', 'identiteitskaart', 'personalausweis', 'ausweis',
+    'dowód osobisty', 'documento nacional', 'führerschein', 'permis de conduire', 'rijbewijs',
+    'vorname', 'vornamen', 'nachname', 'prénoms', 'nazwisko', 'imiona', 'apellidos', 'cognome',
+    'geburtsdatum', 'date de naissance', 'data urodzenia', 'data di nascita',
+    'geboortedatum', 'fecha nac', 'staatsangehörigkeit', 'obywatelstwo', 'cittadinanza',
+    'nationalité', 'nacionalidad', 'nationaliteit', 'gültig bis', 'ważności', 'scadenza',
+)
+
+# General country, state or generic words that also appear on signs, monuments or T-shirts:
+# count only together with a second OCR sign (a structured digit group).
+ID_GENERAL_TERMS = (
+    'ukraine', 'ukraina', 'україна', 'united kingdom', 'european union',
+    'republic', 'république', 'bundesrepublik', 'rzeczpospolita', 'repubblica',
+    'koninkrijk', 'reino de', 'república portuguesa', 'república federativa',
+    'identity', 'identidade', 'identité', 'identità', 'identität',
+    'driving', 'driver', 'licence', 'license', 'dob', 'nationality', 'nacionalidade',
+    'expiry', 'expiration', 'validade', 'validez', 'validité', 'gültig', 'geldig',
+    'cardholder', 'specimen', 'muster', 'wzór', 'зразок', 'fac-simile',
+    'dowód', 'osobisty', 'permis', 'conduire', 'naissance', 'urodzenia', 'nascita',
+    "ім'я", 'водія', 'apelido',
+)
+
+_ID_SPECIFIC_RE = _compile_terms(ID_SPECIFIC_TERMS)
+_ID_GENERAL_RE = _compile_terms(ID_GENERAL_TERMS)
+
+_DIGIT_GROUPS_RE = re.compile(
+    r'(?:'
+    r'\b\d{4}\s+\d{4}\s+\d{4}\s+\d{4}\b|'
+    r'\b\d{4}-\d{2}-\d{2}\b|'
+    r'\b\d{2}[./-]\d{2}[./-]\d{2,4}\b|'
+    r'\b[a-z]{1,3}[- ]?\d{5,}\b|'
+    r'\b\d{5,}\b|'
+    r'\b(?:0[1-9]|1[0-2])/\d{2}\b'
+    r')', re.I)
+
+
+def mid_ocr_signals(tokens):
+    """Language-resilient secondary OCR cues (all-word count, digit groups, specific & general ID terms)."""
+    words_all = sum(1 for t in tokens if len(re.sub(r'\W', '', t)) >= 2)
+    norm = _norm_text(' '.join(tokens))
+    digits = len(_DIGIT_GROUPS_RE.findall(norm))
+    id_terms = len({m.group(0) for m in _ID_SPECIFIC_RE.finditer(norm)})
+    id_general = len({m.group(0) for m in _ID_GENERAL_RE.finditer(norm)})
+    return words_all, digits, id_terms, id_general
+
+
+def mid_ocr_features(tokens):
+    words_all, digits, id_terms, id_general = mid_ocr_signals(tokens)
+    return dict(words_all=words_all, digits=digits, id_terms=id_terms, id_general=id_general)
 
 
 def stamp(*paths):
@@ -112,12 +216,13 @@ class Cache:
         self._use(lambda db: db.execute('DELETE FROM photo_score WHERE photo=?',(photo,)))
 
     def write(self, photo, module, model, fingerprint, scores):
-        fields = FIELDS if module == 'documents' else screening.FIELDS
+        fields = STORED_FIELDS if module == 'documents' else screening.STORED_FIELDS
         if module not in ('documents', 'nudity') or any(
                 k not in fields or type(v) not in (int, float) or not math.isfinite(v)
                 for k, v in scores.items()):
             raise ValueError('Invalid request')
-        if module == 'nudity' and (set(scores) != set(fields) or not all(0 <= v <= 1 for v in scores.values())):
+        if module == 'nudity' and (not set(screening.FIELDS).issubset(scores)
+                                   or not all(0 <= v <= 1 for v in scores.values())):
             raise ValueError('Invalid request')
         def save(db):
             # Replace only this photo. Another worker may be finishing
@@ -141,8 +246,8 @@ def extract(path, original=None, reader=None, vision=None):
         reader(path, scores)
     if vision:
         values = vision(path)
-        for name in ('paper','screen'):
-            if name in values:
+        for name in ('paper', 'screen', 'id_card'):
+            if name in values and values[name] is not None:
                 if type(values[name]) not in (int,float) or not math.isfinite(values[name]):
                     raise ValueError('Invalid score')
                 scores[name] = min(1.,max(0.,values[name]))
@@ -219,18 +324,59 @@ _PAGE_WEIGHTS = dict(lines=.31, words=.2849, unique=.4845, height=.2782,
 _PAGE_START = (-.5401, *(_PAGE_WEIGHTS.get(k, 0.) for k in FIELDS))
 
 
+def mid_ocr_match(s):
+    """Second OCR sign required in the middle CLIP paper band (PAPER_MID..PAPER_HOLD)."""
+    return (s.get('id_terms', 0) >= 1
+            or (s.get('id_general', 0) >= 1 and s.get('digits', 0) >= 1)
+            or s.get('digits', 0) >= 2
+            or (s.get('digits', 0) >= 1 and s.get('words_all', 0) >= MID_OCR_DIGIT_WORDS)
+            or (s.get('words', 0) >= MID_OCR_WORDS and s.get('lines', 0) >= MID_OCR_LINES))
+
+
+def visual_verdict(scores, *, id_card=None):
+    """Visual-only fallback verdict owned here so screening.py holds no duplicate thresholds."""
+    paper, screen = scores['paper'], scores['screen']
+    if id_card is not None:
+        if screen >= max(SCREEN_HOLD, paper):
+            return 'screenshot'
+        if id_card >= ID_CARD_HOLD or paper >= PAPER_HOLD:
+            return 'document'
+        return 'clear'
+    if screen >= max(LEGACY_SCREEN_HOLD, paper):
+        return 'screenshot'
+    return 'document' if paper >= LEGACY_PAPER_HOLD else 'clear'
+
+
 def probabilities(s, model):
-    # Missing OCR leaves uncertainty even when the other checks found nothing.
-    page = max(.9 if s.get('dense') or s.get('fields', 0) >= 2 else .02,
-               .14 if s.get('ocr') == 0 else 0,
-               .88 if s.get('paper', 0) >= .5 else 0,
-               .24*min(1, s.get('lines', 0)/12) + .23*min(1, s.get('words', 0)/60), s.get('paper', 0))
-    # The fit saw both OCR and a visual reading. A missing reader is not a zero.
-    if ((not model or model.get('starter') == 2) and s.get('ocr') == 1 and 'paper' in s
-            and page < .8 and logistic(_PAGE_START, features(s)) >= .5):
-        page = .8
+    paper = s.get('paper', 0)
+    screen = s.get('screen', 0)
     floor = .95 if s.get('marker') or s.get('screenshot') or s.get('bar') else .02
-    capture = max(floor, .32 if s.get('clock') else 0, s.get('screen', 0))
+    if 'id_card' in s:
+        # B2* starter rule: high paper, dedicated ID head, or middle paper band with a second OCR sign.
+        id_score = s['id_card']
+        paper_hit = id_score >= ID_CARD_HOLD or paper >= PAPER_HOLD or (paper >= PAPER_MID and mid_ocr_match(s))
+        page = max(.9 if s.get('dense') or s.get('fields', 0) >= 2 else .02,
+                   .14 if s.get('ocr') == 0 else 0,
+                   .88 if paper_hit else 0,
+                   .24*min(1, s.get('lines', 0)/12) + .23*min(1, s.get('words', 0)/60),
+                   max(paper, id_score) if paper_hit else min(max(paper, id_score), HOLD_CUTOFF - .01))
+        screen_hit = (screen >= SCREEN_HOLD
+                      or (bool(s.get('clock')) and screen >= SCREEN_CLOCK_HOLD)
+                      or (screen >= SCREEN_TEXT_HOLD and s.get('words_all', 0) >= SCREEN_TEXT_WORDS))
+        capture = max(floor,
+                      .88 if screen_hit else 0,
+                      .32 if s.get('clock') else 0,
+                      screen if screen_hit else min(screen, HOLD_CUTOFF - .01))
+    else:
+        # Saved scores without the ID head keep their previous starter decision.
+        page = max(.9 if s.get('dense') or s.get('fields', 0) >= 2 else .02,
+                   .14 if s.get('ocr') == 0 else 0,
+                   .88 if paper >= LEGACY_PAPER_HOLD else 0,
+                   .24*min(1, s.get('lines', 0)/12) + .23*min(1, s.get('words', 0)/60), paper)
+        if ((not model or model.get('starter') == 2) and s.get('ocr') == 1 and 'paper' in s
+                and page < HOLD_CUTOFF and logistic(_PAGE_START, features(s)) >= .5):
+            page = HOLD_CUTOFF
+        capture = max(floor, .32 if s.get('clock') else 0, screen)
     n = model.get('count', 0)
     def blend(label, starter):
         starter = min(1., starter)
@@ -247,6 +393,6 @@ def verdict(values, rule):
     if values.get('marker'):
         return 'screenshot'
     page, capture = probabilities(values, rule)
-    if max(page, capture) >= .80:
+    if max(page, capture) >= HOLD_CUTOFF:
         return 'document' if page > capture else 'screenshot'
-    return 'question' if max(page, capture) >= .20 else 'clear'
+    return 'question' if max(page, capture) >= QUESTION_CUTOFF else 'clear'

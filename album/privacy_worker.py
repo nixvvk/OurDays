@@ -68,6 +68,62 @@ UNIQUE_PROMPTS = tuple(dict.fromkeys(SENSITIVE + BACKGROUND + SCENES + ORDINARY 
 PET_LABELS = ("a photo of a dog", "a photo of a cat", "a person with a dog", "a person with a cat")
 PET_OTHER = ("a wild animal", "a stuffed toy", "a farm animal")
 PET_PROMPTS = PET_LABELS + PET_OTHER
+# Separate identity/card competition on the same vision vector. Leaves PAPER/SCREEN/PHOTOS unchanged.
+ID_CARD_LABELS = (
+    "an identity card or passport",
+    "a photograph of a passport",
+    "a photo of an identity card",
+    "a driver's license with a portrait",
+    "a credit card",
+    "a debit card or bank card",
+    "a health insurance card",
+    "a residence permit card",
+)
+ID_CARD_OTHER = (
+    "a birthday card",
+    "a greeting card with wishes",
+    "a child's crayon drawing on paper",
+    "a book cover",
+    "a birthday cake with writing",
+    "an old printed photograph with a white border",
+    "a polaroid photograph",
+    "a street sign or shop sign",
+)
+ID_CARD_PROMPTS = tuple(dict.fromkeys(ID_CARD_LABELS + ID_CARD_OTHER))
+# Separate outdoor-vs-indoor and private-scene (v3_no_bath_no_undressing) competitions
+# on the same vision vector. Leaves prompts.f32 and existing context/erotic/paper/screen unchanged.
+OUTDOOR_OUT = (
+    "a photo taken outdoors", "people outside in the street or a park", "people at the beach",
+    "people at a swimming pool", "a photo in nature", "people on a boat or at the sea",
+    "a garden or a terrace in the sun", "children playing outside", "a sports event outdoors",
+)
+OUTDOOR_IN = (
+    "a photo taken indoors at home", "a person in a bedroom", "a person on a bed",
+    "a person in a bathroom", "a person in a bathtub or shower", "a person on a sofa in a living room",
+    "people at a table indoors", "a mirror selfie at home", "a dark room", "a changing room",
+)
+OUTDOOR_PROMPTS = OUTDOOR_OUT + OUTDOOR_IN
+SCENE_V3_LABELS = NUDITY + EROTIC + (
+    "a lingerie photo shoot",
+    "an intimate photograph in underwear",
+)
+SCENE_V3_OTHER = (
+    "a family at the beach in swimwear", "a person in a swimsuit", "a bikini at the beach",
+    "a person in swim shorts", "people sunbathing at the beach", "a shirtless man outdoors",
+    "people at the beach on vacation", "surfers at the ocean", "beach volleyball players",
+    "swimmers in a pool", "people swimming in a swimming pool", "a water polo match in a pool",
+    "a sports photograph", "a person wearing sportswear", "athletes running in a race",
+    "a person practicing yoga", "a person in a sleeveless dress or tank top",
+    "a summer portrait of a person in a sundress", "a vacation photo of people in shorts",
+    "a marble statue or sculpture in a museum", "a bronze statue outdoors",
+    "a classical portrait painting in a museum", "a photograph of a painting",
+    "rubber ducks and bath toys", "an empty bathtub in a bathroom",
+    "a family snapshot", "a portrait of a person in clothes", "a person in a shirt",
+    "children playing in clothes", "a baby in a diaper and shirt", "people eating together",
+    "a landscape", "a normal photograph of people", "a group of people on vacation",
+    "a selfie", "a photograph of a room", "a black and white photo", "a photo of a toy",
+)
+SCENE_V3_PROMPTS = SCENE_V3_LABELS + SCENE_V3_OTHER
 PROMPT_EMBEDDING_DIM = 512
 
 EXPOSED = frozenset(("FEMALE_GENITALIA_EXPOSED", "MALE_GENITALIA_EXPOSED",
@@ -249,7 +305,11 @@ def precompute_prompts(models, destination):
     ort = _offline_runtime()
     import numpy as np
     # Keep the original table byte-compatible with older installations and rollback.
-    for path, labels in ((destination, UNIQUE_PROMPTS), (destination.with_name("pets.f32"), PET_PROMPTS)):
+    for path, labels in ((destination, UNIQUE_PROMPTS),
+                         (destination.with_name("pets.f32"), PET_PROMPTS),
+                         (destination.with_name("id_card.f32"), ID_CARD_PROMPTS),
+                         (destination.with_name("outdoor.f32"), OUTDOOR_PROMPTS),
+                         (destination.with_name("private_scene.f32"), SCENE_V3_PROMPTS)):
         if path.is_symlink() or path.is_dir() or path.parent.is_symlink():
             raise ValueError("Missing or unexpected prompt cache")
         table = encode_prompt_table(models, ort, np, labels)
@@ -320,6 +380,32 @@ class Detector:
         negatives = EVERYDAY + OTHER[:-1] + (PET_OTHER if extra else ())
         self.pet_count = len(labels)
         self.pet_vectors = np.stack([(extra if k in extra else vectors)[k] for k in labels + negatives])
+        def optional_table(filename, table_labels):
+            file_path = models / filename
+            if _present(file_path):
+                try:
+                    raw_t = verify_prompts_file(file_path, table_labels)
+                    arr = (np.frombuffer(raw_t[32:], dtype="<f4").astype(np.float32, copy=True)
+                           .reshape(len(table_labels), PROMPT_EMBEDDING_DIM))
+                    _validate_prompt_table(arr, np, table_labels)
+                    return arr
+                except (OSError, ValueError):
+                    return None  # Optional tables must not disrupt privacy screening.
+            if not _present(prompts):
+                return encode_prompt_table(models, ort, np, table_labels)
+            return None
+
+        id_arr = optional_table("id_card.f32", ID_CARD_PROMPTS)
+        id_extra = dict(zip(ID_CARD_PROMPTS, id_arr)) if id_arr is not None else {}
+        self.id_card_vectors = (
+            np.stack([(id_extra if k in id_extra else vectors)[k] for k in ID_CARD_LABELS + PHOTOS + ID_CARD_OTHER])
+            if id_extra else None
+        )
+        outdoor_arr = optional_table("outdoor.f32", OUTDOOR_PROMPTS)
+        scene_v3_arr = optional_table("private_scene.f32", SCENE_V3_PROMPTS)
+        # Emit the new scene pair only when both separate tables passed verification.
+        self.outdoor_vectors = outdoor_arr if (outdoor_arr is not None and scene_v3_arr is not None) else None
+        self.scene_v3_vectors = scene_v3_arr if self.outdoor_vectors is not None else None
         self.visual = _session(ort, models / "vision_model.onnx")
         self.regions = _session(ort, region)
         self.input = self.regions.get_inputs()[0].name
@@ -334,9 +420,9 @@ class Detector:
             return "hold"
         return paper_or_screen(values['paper'], values['screen'])
 
-    def score(self, data, pet=None):
+    def score(self, data, pet=None, id_card=None, scene=None):
         img, detections = self.regional_scores(data)
-        context, erotic, paper, screen = self.image_scores(img, pet)
+        context, erotic, paper, screen = self.image_scores(img, pet, id_card, scene)
         values = {k: float(v) for k, v in detections if k in EXPOSED}
         if set(values) != EXPOSED:
             raise ValueError("Missing regions")
@@ -362,7 +448,7 @@ class Detector:
         peaks = labels.max(axis=1)
         return img, list(zip(self.labels, peaks))
 
-    def image_scores(self, img, pet=None):
+    def image_scores(self, img, pet=None, id_card=None, scene=None):
         np = self.np
         feature = self.features(img)
         logits = 100 * feature @ self.vectors.T
@@ -379,6 +465,18 @@ class Detector:
             score = float(weights[:self.pet_count].sum() / weights.sum())
             packed = bytes(128 + round(127 * float(x)) for x in feature)
             pet.update(candidate=score >= .65, vector=base64.b64encode(packed).decode('ascii'))
+        if id_card is not None and self.id_card_vectors is not None:
+            logits = 100 * feature @ self.id_card_vectors.T
+            weights = np.exp(logits - logits.max())
+            id_card['score'] = float(weights[:len(ID_CARD_LABELS)].sum() / weights.sum())
+        if scene is not None and self.outdoor_vectors is not None and self.scene_v3_vectors is not None:
+            logits = 100 * feature @ self.outdoor_vectors.T
+            weights = np.exp(logits - logits.max())
+            outdoor = float(weights[:len(OUTDOOR_OUT)].sum() / weights.sum())
+            logits = 100 * feature @ self.scene_v3_vectors.T
+            weights = np.exp(logits - logits.max())
+            scene_v3 = float(weights[:len(SCENE_V3_LABELS)].sum() / weights.sum())
+            scene.update(outdoor=outdoor, sceneV3=scene_v3)
         return context, erotic, *self.document_scores(feature)
 
     def features(self, img):
@@ -400,10 +498,14 @@ class Detector:
                 float(weights[len(PAPER):len(PAPER) + len(SCREEN)].sum()))
 
 
-def response(request, values, pet=None):
+def response(request, values, pet=None, id_card=None, scene=None):
     data = dict(version=1, request=request.hex(), models=[REGION_FILE[2], CLIP_REVISION], scores=values)
     if pet:
         data['pet'] = pet
+    if id_card is not None:
+        data['idCard'] = id_card
+    if scene:
+        data['scene'] = scene
     return json.dumps(data, allow_nan=False, separators=(',', ':'))
 
 
@@ -457,7 +559,12 @@ def main():
             raise ValueError("Incomplete image")
         try:
             pet = {} if os.environ.get("OURDAYS_PET_REVIEW") == "1" else None
-            verdict = response(request, detector.score(data, pet), pet) if args.scores_v1 else detector.classify(data)
+            id_card = {} if args.scores_v1 else None
+            scene = {} if args.scores_v1 else None
+            verdict = (response(request, detector.score(data, pet, id_card, scene), pet,
+                                id_card.get('score') if id_card else None,
+                                scene or None)
+                       if args.scores_v1 else detector.classify(data))
         except Exception:
             verdict = "unavailable"
         print(verdict, flush=True)

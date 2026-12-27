@@ -9,9 +9,9 @@ import subprocess
 from PIL import Image
 
 try:
-    from . import document_scores as scores, filter_holds, processing, training, training_journal as journal, uploads
+    from . import document_scores as scores, filter_holds, processing, screening, training, training_journal as journal, uploads
 except ImportError:
-    import document_scores as scores, filter_holds, processing, training, training_journal as journal, uploads
+    import document_scores as scores, filter_holds, processing, screening, training, training_journal as journal, uploads
 
 
 class Documents:
@@ -31,6 +31,7 @@ class Documents:
         self.uploads = getattr(admin.store, 'uploads', None)
         self.job = None
         self.failures = set()
+        self._id_tried = set()
         self.cache = scores.Cache(self.store.db)
         for group, method in [('snapshots', self), ('sources', self.request), ('learners', self.learn),
                               ('targets', self.targets), ('decisions', self.decide), ('candidates', self.audit_pool),
@@ -79,9 +80,33 @@ class Documents:
                       WHERE id=? AND status='document' ''', (answer, photo[7:]))
 
 
+    @property
+    def has_id_head(self):
+        return bool(self.uploads and screening.has_id_head(self.uploads.screening))
+
+    @property
+    def has_extra_head(self):
+        return self.has_id_head
+
+    def _needs_id_refresh(self, photo, values, model):
+        return (self.has_id_head and 'id_card' not in values and not values.get('id_checked')
+                and (photo, model) not in self._id_tried)
+
+    def _needs_refresh(self, photo, values, model):
+        return self._needs_id_refresh(photo, values, model)
+
+    def _mark_checked(self, photo, values, model, had_head):
+        if had_head and 'id_card' not in values:
+            values['id_checked'] = 1
+            self._id_tried.add((photo, model))
+
     def request(self, db):
         ids = self.eligible(db)
-        missing = ids - self.cached(list(ids)).keys()
+        cached = self.cached(list(ids))
+        missing = ids - cached.keys()
+        if self.has_extra_head:
+            # Refresh waiting uploads that lack the new head, at most once per photo and reader.
+            missing |= {p for p in self.waiting(db) if p in cached and self._needs_refresh(p, cached[p], self.model)}
         # A warm round still needs one sampling job, including the usual
         # stale-input and failed-job checks. It need not lease every cache hit.
         return training.Rescore(tuple(sorted(missing)) or tuple(sorted(ids)[:1]))
@@ -116,7 +141,16 @@ class Documents:
                 raise
             self.uploads.reader_failed = False
         def visual(p):
-            values = self.uploads.screening.exchange(p)
+            gate = self.uploads.screening
+            if getattr(gate, 'supports_id', False):
+                values = gate.exchange(p, include_id=True)
+                if not isinstance(values, tuple) or len(values) != 2:
+                    raise ValueError('Invalid reply')
+                scores_map, id_card = values
+                if not isinstance(scores_map, dict):
+                    raise ValueError('Invalid reply')
+                return {**scores_map, **({'id_card': id_card} if id_card is not None else {})}
+            values = gate.exchange(p)
             if not isinstance(values, dict):
                 raise ValueError('Invalid reply')
             return values
@@ -180,8 +214,11 @@ class Documents:
         except errors:
             self.failures.add(photo)
             return
-        if self.cache.read(photo, self.module, model, mark) is None:
+        existing = self.cache.read(photo, self.module, model, mark)
+        refresh = existing is not None and entry is None and self._needs_refresh(photo, existing, model)
+        if existing is None or refresh:
             try:
+                had_head = self.has_extra_head
                 values = self.extract(path, original)
                 if mark != scores.stamp(*self.paths(photo, entry)) or model != self.model:
                     raise FileExistsError
@@ -190,6 +227,7 @@ class Documents:
             except errors:
                 self.failures.add(photo)
                 return
+            self._mark_checked(photo, values, model, had_head)
             self.cache.write(photo, self.module, model, mark, values)
         self.failures.discard(photo)
 

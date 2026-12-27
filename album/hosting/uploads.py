@@ -585,7 +585,7 @@ def bottom_bar(path):
 def read_document(tsv,path,*,features=None):
  # Tesseract sparse mode reports many low-confidence fragments in foliage, signs and crowds.
  # Require readable, spatially organised text for the generic page rule.
- lines={};width=height=0;top_clock=False;all_words=[]
+ lines={};width=height=0;top_clock=False;all_words=[];mid_tokens=[]
  for record in tsv.splitlines()[1:]:
   cells=record.split('\t',11)
   if len(cells)!=12:continue
@@ -596,6 +596,7 @@ def read_document(tsv,path,*,features=None):
   if not word:continue
   all_words.append(word)
   confidence=float(cells[10])
+  if confidence>=45:mid_tokens.append(word)
   if confidence<55:continue
   x,y,w,h=map(int,cells[6:10])
   if re.fullmatch(r'(?:[01]?\d|2[0-3]):[0-5]\d',word) and y<.29*height and (h>.035*height or y<.065*height):
@@ -618,9 +619,11 @@ def read_document(tsv,path,*,features=None):
         and max(w[2] for w in words)-min(w[2] for w in words)>.33*height)
  # High-risk document fields are independent of generic page density.
  if features is not None:
+  try:from . import document_scores as _ds
+  except ImportError:import document_scores as _ds
   features.update(lines=len(good),words=len(words),unique=len({w[0].casefold() for w in words}),
                   height=(max(w[2] for w in words)-min(w[2] for w in words))/height if words else 0.,
-                  clock=int(top_clock),screenshot=int(screenshot))
+                  clock=int(top_clock),screenshot=int(screenshot),**_ds.mid_ocr_features(mid_tokens))
  result=document_signals(' '.join(all_words),dense=dense,features=features)
  return screenshot_hold() if screenshot else result
 
@@ -887,7 +890,7 @@ except ImportError:import screening as protocol
 
 class PrivacyGate:
  """Local, persistent child. No DB handles, filenames or network API in the protocol."""
- failed=False
+ failed=False;supports_id=True;id_head=None;scene_head=None
  def __init__(self,root):
   self.root=root;self.child=None;self.lock=threading.RLock()
  @property
@@ -896,7 +899,7 @@ class PrivacyGate:
   return win if os.name=='nt' and win.is_file() else self.root/'venv/bin/python'
  def close(self):
   with self.lock:
-   proc,self.child=self.child,None
+   proc,self.child,self.id_head,self.scene_head=self.child,None,None,None
    if proc:
     if proc.poll() is None:proc.kill()
     proc.wait()
@@ -904,17 +907,17 @@ class PrivacyGate:
      try:pipe.close()
      except OSError:pass
  def check(self,path):
-  result=self.exchange(path,include_pet=True)
+  result=self.exchange(path,include_pet=True,include_id=True)
   if not isinstance(result,tuple):return result
-  values,pet=result
-  verdict=protocol.admission(values)
+  values,pet,id_card=result
+  verdict=protocol.admission(values,id_card=id_card)
   verdict.pet=pet
   return verdict
- def exchange(self,path,*,include_pet=False):
-  result=self._exchange(path,include_pet=include_pet)
+ def exchange(self,path,*,include_pet=False,include_id=False):
+  result=self._exchange(path,include_pet=include_pet,include_id=include_id)
   self.failed=result=='unavailable'
   return result
- def _exchange(self,path,*,include_pet=False):
+ def _exchange(self,path,*,include_pet=False,include_id=False):
   if os.environ.get('OURDAYS_PRIVACY_STATE')=='failed':return 'unavailable'
   # Called outside the SQLite write transaction. A timeout also covers a stalled pipe.
   import secrets
@@ -951,7 +954,9 @@ class PrivacyGate:
     if expired.is_set() or proc.poll() is not None:
      self.close()
      return 'unavailable'
-    if not self.legacy:return protocol.decode(reply,request,include_pet=include_pet)
+    if not self.legacy:
+     return protocol.decode_for(self,reply,request,include_pet=include_pet,include_id=include_id)
+    self.id_head=self.scene_head=False
     if reply in (b'clear\n',b'hold\n',b'document\n',b'screenshot\n'):return reply.strip().decode('ascii')
    except (OSError,ValueError,RecursionError,subprocess.SubprocessError):pass
    self.close()
@@ -1651,11 +1656,11 @@ class UploadStore:
      except Exception:verdict='unavailable'
      visual='clear'
      if isinstance(verdict,protocol.Admission):
-      pet_visual=getattr(verdict,'pet',None)
-      visual_scores=verdict.scores
-      visual=verdict[1]
+      pet_visual,id_visual=getattr(verdict,'pet',None),verdict.id_card
+      visual_scores,visual=verdict.scores,verdict[1]
       if private:verdict=private.admit(visual_scores)
       features.update({k:visual_scores[k] for k in ('paper','screen')})
+      if id_visual is not None:features['id_card']=id_visual
      if isinstance(verdict,tuple):verdict,visual=verdict
      elif verdict in ('document','screenshot'):visual,verdict=verdict,'clear'
      self.privacy_ok=verdict in ('clear','hold')
