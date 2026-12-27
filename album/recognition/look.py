@@ -20,6 +20,9 @@ from .video_match import SURE
 FAMILY, UNSURE, NO, REFUSED = WORDS = 'family', 'unsure', 'no', 'refused'
 # A starting value. On a public set with 10 examples of each person, no stranger got a name (measurement in #638).
 OCCASIONS = 10
+# From which likeness on a photo is worth a look. On a public set with a family of 5 to 30 people, 1 to 2 of 100 strangers' faces reach
+# 0.40, which is hundreds of photos in a real library. Almost none reach 0.50, and nearly all of the family's own faces still do.
+ALIKE, HIGHEST, OTHERS = .50, .60, 50
 SIDE, BYTES, PICTURES = 1600, 2_000_000, 8              # of a copy that an app sends, and of one request
 
 
@@ -31,6 +34,7 @@ class Known:
     months: list = field(repr=False)                    # of the examples
     occasions: dict                                     # {person: number}
     born: dict = field(repr=False)                      # {person: month}, without the unknown ones
+    alike: dict = field(repr=False)                     # {person: likeness from which a face is worth a look}
 
 
 @dataclass(frozen=True)
@@ -53,13 +57,26 @@ def learn(examples, born):
                       cases=list(range(1, len(kept) + 1)), blocks=[events[event] for _, event, *_ in kept],
                       years=[max(1, month // 12) for *_, month, _ in kept])
     return Known(gallery, people, [month for *_, month, _ in kept],
-                 {person: len({event for who, event, *_ in kept if who == person}) for person in people}, born)
+                 {person: len({event for who, event, *_ in kept if who == person}) for person in people}, born, limits(gallery, people))
+
+
+def limits(gallery, people):
+    """{person: likeness}. The album's own names say how much other people look like this person: 98 of 100 of them must stay below.
+
+    Relatives are among them, so the number is never above HIGHEST: `judge` compares the people of the album with each other anyway."""
+    others = {person: [] for person in people}
+    for member, ranking in zip(gallery.members, gallery.rank(gallery.features, years=gallery.years, blocks=gallery.blocks)):
+        for e in ranking:
+            if e.member != member:
+                others[people[e.member - 1]].append(e.score)
+    return {person: min(HIGHEST, max(ALIKE, float(np.quantile(found, .98)))) if len(found) >= OTHERS else ALIKE
+            for person, found in others.items()}
 
 
 def judge(faces, known, ask):
     """The word for one picture. `faces`: as `opencv.Extractor` finds them.
 
-    `family`: a sure name of enough people this import is for. `no`: nobody of them is near, or somebody to keep out is there.
+    `family`: a sure name of enough people this import is for. `no`: nobody of them is alike, or somebody to keep out is there.
     `unsure`: everything between. A person can look at those photos in the app."""
     if not faces:
         return NO
@@ -81,23 +98,25 @@ def judge(faces, known, ask):
         if member > 0 and known.people[member - 1] in ask.keep_out:
             return NO
     found, doubt, risk = [], False, False
-    # Only a likeness makes a photo worth a look. A face that is too small or blurred to be sure still shows one: on a public set,
-    # 96 of 100 such faces of the family did, and none of 480 strangers.
+    # Only a likeness makes a photo worth a look. A face that is too small or blurred to be sure still shows one.
     for face, ranking in zip(faces, rankings):
-        close = {known.people[e.member - 1] for e in ranking if e.score >= SURE.review}
         member = sure(ranking, SURE, fits) if face.usable(reference=True) else 0
         person = known.people[member - 1] if member else None
         if person and (known.occasions[person] >= OCCASIONS or person not in ask.wanted):
             found.append(person)
             continue
-        risk = risk or bool(close & ask.keep_out)
-        doubt = doubt or bool(close & ask.wanted)
+        near_to = {known.people[e.member - 1]: e.score for e in ranking}
+        # Whoever is clearly more like somebody else in the album is that person.
+        best = max(near_to.values(), default=0) - SURE.margin
+        risk = risk or any(near_to.get(person, 0) >= SURE.review for person in ask.keep_out)
+        doubt = doubt or any(near_to.get(person, 0) >= max(best, known.alike[person]) for person in ask.wanted & near_to.keys())
     # One person twice on a photo means that at least one of the two names is wrong.
     twice = {person for person in found if found.count(person) > 1}
     named = (set(found) - twice) & ask.wanted
     if len(named) >= ask.need and not risk:
         return FAMILY
-    return UNSURE if named or doubt or risk or twice & ask.wanted else NO
+    # Somebody to keep out never makes a photo worth a look, only one of the people this import is for does.
+    return UNSURE if named or doubt or twice & ask.wanted else NO
 
 
 def size(data):

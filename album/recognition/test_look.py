@@ -63,6 +63,19 @@ class Answers(unittest.TestCase):
         rows = examples() + [('anna', 'a wrong name', month('2023-06'), UNIT[90])]
         self.assertEqual(look.learn(rows, {}).occasions, dict(anna=12, ben=12, zoe=4, kim=12, leo=24))
 
+    def test_the_names_of_the_album_say_how_much_others_look_alike(self):
+        def people(alike):
+            # Bea has 60 examples that are as similar to Anna's as `alike` says.
+            side = (1 - alike ** 2) ** .5
+            rows = [('anna', f'a{n}', 24000, UNIT[0]) for n in range(12)]
+            return look.learn(rows + [('bea', f'b{n}', 24000, alike * UNIT[0] + side * UNIT[1]) for n in range(60)], {}).alike
+
+        for alike, limit in ((.2, look.ALIKE), (.55, .55), (.9, look.HIGHEST)):
+            with self.subTest(alike):
+                found = people(alike)
+                self.assertAlmostEqual(found['anna'], limit, places=5)
+                self.assertEqual(found['bea'], look.ALIKE, 'twelve faces of others say too little')
+
     def test_both_sides_know_the_same_limits(self):
         for module in (look, people_look):
             self.assertEqual((module.BYTES, module.PICTURES, module.OCCASIONS), (TABLE['sizes']['bytes'], TABLE['sizes']['pictures'], 10))

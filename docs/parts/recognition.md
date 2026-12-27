@@ -131,8 +131,8 @@ An import app with a key can ask whether a photo without names shows the family,
 | Answer | When |
 |---|---|
 | `family` | A sure name for enough people that this import is for: the fixed limits (0.68, and 0.10 before everybody else), a clear face, three occasions that agree, and for a child examples from about the same age. |
-| `unsure` | A face close to somebody this import is for (0.40), a child of another age, one person where two are needed, or perhaps somebody to keep out. |
-| `no` | No face, only faces far from everybody, or somebody to keep out. For that the similarity is enough, whatever the age or the quality. |
+| `unsure` | A face like somebody this import is for, a child of another age, one person where two are needed, or somebody of this import beside a face that is perhaps somebody to keep out. "Like" starts at 0.50. When the album's own named faces show that other people often look like this person, it starts higher, at most at 0.60 (`look.limits`). A face that is clearly more like somebody else in the album does not count. |
+| `no` | No face, only faces that are not alike enough, or somebody to keep out. For that the similarity is enough, whatever the age or the quality. |
 | `refused` | No JPEG, a broken one, more than 1600 pixels on the long side or more than 2 MB. The size is read from the header before the picture is opened. |
 
 - **A face that is too small or blurred** for a sure name counts only when it is close to somebody. On a public set of faces, shrunken and blurred faces of the "family" were still close in 96 to 100 of 100 pictures, and none of 480 strangers was. Until 26 December such a face alone was enough for `unsure`, so slides and passers-by came up as "Perhaps your family". Not measured: children, and faces turned away.

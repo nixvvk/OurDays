@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-27 — "Perhaps your family" shows far fewer strangers
+
+- **What was wrong.** The limit for "a face like one in your family" was measured with a small family of 5 people and 12 examples each. With as many examples as a real album has, 1 to 2 of 100 strangers' faces passed it, and 12 to 14 of 100 photos with a crowd of eight strangers.
+- **Now** a face must be more alike (0.50 instead of 0.40), and the album's own named faces raise that limit, at most to 0.60, for people whom others often look like. A face that is clearly more like somebody else in the album does not count, and neither does a face that is only like somebody to keep out.
+- **Measured on a public set of faces of adults** (families of 5 to 20 people, 64 to 20 examples each): single strangers 0 to 1 of 3,200 instead of 1.5 to 2.0 %, crowds at most 0.1 %. Of 1,120 photos of the family itself, one more was left out. Children and relatives are not in that set.
+- The import app asks once more about the photos it showed as "Perhaps". It needs no update for this, only the album does.
+
 ## 2026-12-26 — The search for the family can look at photos that are only in iCloud
 
 - **A tick in the preview:** a Mac that saves space keeps most originals in iCloud, and the search left those photos out. When it finds such photos it now offers **Also look at photos that are only in iCloud**. The tick starts off. The app then loads small copies, four at a time, and loads in full only the photos that will be sent.

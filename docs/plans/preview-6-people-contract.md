@@ -228,7 +228,7 @@ A photo without a name is not sent today. With this question the app shows the a
 
 ### What the album can do now: `GET /api/import/look`
 
-`{"members": ["anna", "leo"], "left": 9992, "rule": 2}`
+`{"members": ["anna", "leo"], "left": 9992, "rule": 3}`
 
 - `members` are the people the album can find: those with names from at least 10 different occasions. It is empty while there is nobody, without a face reader, and after a restore until the Forgets are applied again.
 - The app offers the question only when somebody this import is for is in the list. Otherwise it says: "Later the album can look for your family in photos without names. It needs more photos with names first."
