@@ -34,6 +34,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "album"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
+import weak_host_parts as parts
+
 # Preview 5 reference lines from docs/reference/speed.md ("On a small computer with recognition on").
 PREVIEW_5_REF = {
     "2g": {
@@ -287,6 +289,10 @@ class Monitors:
     def __init__(self, container: str, port: int):
         self.container = container
         self.port = port
+        self._cgroup_dir = None
+        cid = run(["docker", "inspect", "--format", "{{.Id}}", container], check=False, timeout=10)
+        if cid.returncode == 0 and cid.stdout.strip():
+            self._cgroup_dir = parts.find_host_cgroup(cid.stdout.strip())
         self.stop_event = threading.Event()
         self.peak_bytes = 0
         self.last_current_bytes = 0
@@ -324,13 +330,16 @@ class Monitors:
                 self.container_oom_killed = True
             if parts and parts[0].lower() != "true":
                 return
-        res = run(["docker", "exec", self.container, "python", "-c", CGROUP_PROBE], check=False, timeout=15)
-        if res.returncode != 0 or not res.stdout.strip():
-            return
-        try:
-            data = json.loads(res.stdout)
-        except ValueError:
-            return
+        if self._cgroup_dir is not None:
+            data = parts.read_host_cgroup(self._cgroup_dir)
+        else:
+            res = run(["docker", "exec", self.container, "python", "-c", CGROUP_PROBE], check=False, timeout=15)
+            if res.returncode != 0 or not res.stdout.strip():
+                return
+            try:
+                data = json.loads(res.stdout)
+            except ValueError:
+                return
         cur = parse_cgroup_int(data.get("current", ""))
         pk = parse_cgroup_int(data.get("peak", ""))
         if cur is not None:
@@ -630,44 +639,20 @@ def run_part1(image: str, readers_vol: str, memory: str, cpus: str,
 
 
 def format_markdown(results: list[dict], commit: str) -> str:
-    lines = [
-        f"# Weak home computer benchmark — Part 1 (Preview 6, `{commit}`)",
-        "",
-        "Invented drawn-face photos and synthetic short MP4 videos in Docker (`--cpus=1`, `--memory` == `--memory-swap`, no swap).",
-        "",
-        "| Limit | First photo visible | Photos settled | Videos + faces settled | All done | Peak memory (cgroup) | OOM kills | Browse max (median / p95, errors) | Preview 5 reference (`docs/reference/speed.md`) |",
-        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |",
-    ]
-    alerts: list[str] = []
-    for r in results:
-        b = r["browse"]
-        ref = PREVIEW_5_REF.get(r["memory"], {})
-        ref_txt = f"{ref.get('import', '—')}; peak {ref.get('peak_mb', '—')}; browse max {ref.get('browse_max_ms', '—')}" if ref else "—"
-        oom_txt = f"{r['oom_kills']}" + (" (container killed)" if r["container_oom_killed"] else "")
-        lines.append(
-            f"| `{r['memory']}`, `{r['cpus']} CPU` | {r['first_photo_visible_s']}s | {r['photos_settled_s']}s "
-            f"| {r['videos_settled_s']}s | **{r['all_done_s']}s** | **{r['peak_memory_mb']} MB** | {oom_txt} "
-            f"| {b['max_ms']} ms ({b['median_ms']} / {b['p95_ms']} ms, {b['errors']} err, n={b['count']}) | {ref_txt} |"
-        )
-        if r["oom_kills"] > 0 or r["container_oom_killed"]:
-            alerts.append(f"- **ALERT (`{r['memory']}`):** OOM kill observed (`oom_kills={r['oom_kills']}`, `container_oom_killed={r['container_oom_killed']}`).")
-        if r["memory"] == "2g" and r["peak_memory_mb"] >= 1900:
-            alerts.append(f"- **ALERT (`2g`):** Peak memory {r['peak_memory_mb']} MB is close to or exceeds 2 GB.")
-        if b["errors"] > 0 or (b["max_ms"] is not None and b["max_ms"] >= 1000):
-            alerts.append(f"- **WARNING (`{r['memory']}`):** Browse responsiveness degraded (max {b['max_ms']} ms, {b['errors']} errors).")
-    if alerts:
-        lines += ["", "## Alerts", *alerts]
-    return "\n".join(lines) + "\n"
+    return parts.format_all_markdown(results, commit, PREVIEW_5_REF)
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Weak home computer Docker benchmark for Preview 6.")
-    ap.add_argument("--part", choices=("1",), default="1", help="Benchmark part to run (Part 1: first import).")
+    ap.add_argument("--part", choices=("1", "2", "3", "4", "all"), default="1",
+                    help="Benchmark part to run (1: first import, 2: upgrade second reading, 3: quiet evening, 4: mid-run restarts, all).")
     ap.add_argument("--memory", default="2g,1g", help="Comma-separated memory limits (default: 2g,1g).")
     ap.add_argument("--cpus", default="1", help="Docker --cpus limit (default: 1).")
-    ap.add_argument("--photos", type=int, default=300, help="Number of named invented photos (default: 300).")
+    ap.add_argument("--photos", type=int, default=300, help="Number of invented photos (default: 300).")
+    ap.add_argument("--base-photos", type=int, default=60, help="Published album photos for Part 2 browsing (default: 60).")
     ap.add_argument("--videos", type=int, default=10, help="Number of short invented videos (default: 10).")
     ap.add_argument("--video-seconds", type=int, default=8, help="Length of each synthetic video in seconds (default: 8).")
+    ap.add_argument("--idle-minutes", type=int, default=30, help="Idle duration in minutes for Part 3 (default: 30).")
     ap.add_argument("--timeout", type=int, default=2400, help="Per-limit timeout in seconds (default: 2400).")
     ap.add_argument("--image", default="", help="Existing Docker image tag (builds from repo if omitted).")
     ap.add_argument("--out", type=Path, default=Path("weak-host-report"), help="Output directory for report.md and report.json.")
@@ -676,6 +661,9 @@ def main(argv: list[str] | None = None) -> int:
     limits = [m.strip().lower() for m in args.memory.split(",") if m.strip()]
     if not limits:
         raise ValueError("Provide at least one memory limit")
+    selected = ("1", "2", "3", "4") if args.part == "all" else (args.part,)
+    need_base = any(p in ("2", "4") for p in selected)
+    total_photos = args.photos + (args.base_photos if need_base else 0)
     commit = run(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"], check=False).stdout.strip() or "unknown"
     image = args.image or f"ourdays-weak-host:{commit}"
     built_image = not bool(args.image)
@@ -684,7 +672,9 @@ def main(argv: list[str] | None = None) -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="od-weak-host-") as td:
         media_dir = Path(td) / "media"
-        photos, videos = generate_media(media_dir, args.photos, args.videos, args.video_seconds)
+        all_photos, videos = generate_media(media_dir, total_photos, args.videos, args.video_seconds)
+        photos = all_photos[:args.photos]
+        base_photos = all_photos[args.photos:args.photos + args.base_photos]
         if built_image:
             say(f"Building Docker image {image}...")
             run(["docker", "build", "-t", image, str(ROOT)], capture=False)
@@ -692,7 +682,27 @@ def main(argv: list[str] | None = None) -> int:
         try:
             prepare_readers(image, readers_vol)
             for mem in limits:
-                results.append(run_part1(image, readers_vol, mem, args.cpus, photos, videos, args.timeout))
+                if "1" in selected:
+                    results.append(run_part1(image, readers_vol, mem, args.cpus, photos, videos, args.timeout))
+                if "2" in selected:
+                    results.append(parts.run_part2(
+                        sys.modules[__name__], image, readers_vol, mem, args.cpus,
+                        base_photos, photos, videos, args.timeout,
+                    ))
+                if "3" in selected:
+                    results.append(parts.run_part3(
+                        sys.modules[__name__], image, readers_vol, mem, args.cpus,
+                        photos[:min(30, len(photos))], videos[:min(2, len(videos))], args.idle_minutes, args.timeout,
+                    ))
+                if "4" in selected:
+                    results.append(parts.run_part4a(
+                        sys.modules[__name__], image, readers_vol, mem, args.cpus,
+                        photos, videos, args.timeout,
+                    ))
+                    results.append(parts.run_part2(
+                        sys.modules[__name__], image, readers_vol, mem, args.cpus,
+                        base_photos, photos, videos, args.timeout, restart_mid=True,
+                    ))
         finally:
             run(["docker", "volume", "rm", "-f", readers_vol], check=False)
             if built_image:

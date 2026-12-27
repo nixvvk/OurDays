@@ -50,7 +50,7 @@ All thirteen workflows default to read-only permissions (`contents: read`); only
 | "Home service rehearsal" (`home-service.yml`) | `native` | `scripts/*album-service.py`, `scripts/home_service/**`, `.github/workflows/home-service.yml` | same paths | yes |
 | "Proxy and headless Linux check" (`proxy-and-headless.yml`) | `proxy-and-headless` | `docs/parts/album-service.md`, `album/home_album.py`, `album/hosting/shared_edits.py`, `album/hosting/admin_cookies.py`, `scripts/home_service/native.py`, `scripts/check-proxy-and-headless.py`, `scripts/test_check_proxy_and_headless.py`, `.github/workflows/proxy-and-headless.yml` | same paths | yes |
 | "Rehearse service update" (`rehearse-update.yml`) | `rehearse-update` | none | no | yes (`from_tag` input, default `v0.1.0-preview.4.4`) |
-| "Weak home computer check" (`weak-host.yml`) | `weak-host` | none | no | only by hand (`part`, `memories`, `cpus`, `photos`, `videos` inputs; uploads `weak-host-report` artifact and writes summary table) |
+| "Weak home computer check" (`weak-host.yml`) | `weak-host` | none | no | only by hand (`part`, `memories`, `cpus`, `photos`, `videos`, `idle_minutes` inputs; uploads `weak-host-report` artifact and writes summary table) |
 | "Clean install rehearsal" (`installation.yml`) | `setup` | `album/**`, `scripts/*install.py`, `scripts/try-demo.py`, `.github/workflows/installation.yml` | always | yes |
 | "Fictional family weekend" (`journey.yml`) | `weekend` | `demo/**`, `Sources/**`, `Package.swift` | always | yes |
 
@@ -69,7 +69,7 @@ The matrix expressions test `github.event_name == 'pull_request'` and pick one o
 | `native` (`home-service.yml`) | `macos-latest`, `ubuntu-latest`, Python 3.12. Installs, restarts, rolls back and removes a real startup job, then installs again from a made-up backup. | same |
 | `proxy-and-headless` (`proxy-and-headless.yml`) | `ubuntu-latest` (`timeout-minutes: 8`). Extracts the nginx and Caddy examples from `docs/parts/album-service.md`, runs each in front of a real album, and tests the headless Linux account steps with `--boot` and `--password-stdin`. | same |
 | `rehearse-update` (`rehearse-update.yml`) | by hand (`workflow_dispatch`) only | `ubuntu-latest` (`timeout-minutes: 10`). Runs the 5-step real-service update and rollback rehearsal (`scripts/rehearse-update.py --service --from TAG`). |
-| `weak-host` (`weak-host.yml`) | by hand (`workflow_dispatch`) only | `ubuntu-latest` (`timeout-minutes: 90`). Runs `scripts/measure-weak-host.py` inside Docker at `--cpus=1`, `--memory=2g,1g` (`--memory` == `--memory-swap`). |
+| `weak-host` (`weak-host.yml`) | by hand (`workflow_dispatch`) only | `ubuntu-latest` (`timeout-minutes: 180`). Runs `scripts/measure-weak-host.py` (Parts 1–4 or `all`) inside Docker at `--cpus=1`, `--memory=2g,1g` (`--memory` == `--memory-swap`). |
 | `setup` (`installation.yml`) | `ubuntu-latest`, Python 3.12. | `macos-latest` and `ubuntu-latest`, Python 3.12. |
 | `docker` (`docker.yml`) | `ubuntu-latest` (Intel) and `ubuntu-24.04-arm` (ARM), Python 3.12 and the Docker of the machine. | same |
 | `build-and-check` (`docker-image.yml`) | by hand (`workflow_dispatch`) only | `ubuntu-latest` (amd64) and `ubuntu-24.04-arm` (arm64); `publish` runs on `ubuntu-latest` only with explicit publish inputs |

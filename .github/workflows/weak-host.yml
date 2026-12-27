@@ -6,12 +6,21 @@ on:
   workflow_dispatch:
     inputs:
       part:
-        description: 'Benchmark part to run (1: first import of 300 photos + 10 short videos).'
+        description: 'Benchmark part to run (1: first import, 2: upgrade second reading, 3: quiet evening, 4: mid-run restarts, all).'
         required: false
         default: '1'
         type: choice
         options:
           - '1'
+          - '2'
+          - '3'
+          - '4'
+          - 'all'
+      idle_minutes:
+        description: 'Idle duration in minutes for Part 3 (default 30).'
+        required: false
+        default: '30'
+        type: string
       memories:
         description: 'Comma-separated Docker memory limits (--memory == --memory-swap, e.g. 2g,1g).'
         required: false
@@ -44,7 +53,7 @@ jobs:
   weak-host:
     name: Part ${{ inputs.part || '1' }} (${{ inputs.memories || '2g,1g' }}, ${{ inputs.cpus || '1' }} CPU)
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v7
         with:
@@ -67,6 +76,7 @@ jobs:
             --cpus "${{ inputs.cpus || '1' }}" \
             --photos "${{ inputs.photos || '300' }}" \
             --videos "${{ inputs.videos || '10' }}" \
+            --idle-minutes "${{ inputs.idle_minutes || '30' }}" \
             --out weak-host-report
       - name: Publish summary
         if: always()
