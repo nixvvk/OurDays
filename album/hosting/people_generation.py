@@ -92,6 +92,22 @@ def observe(db):
                     ' BEGIN UPDATE people_generation SET revision=revision+1; END')
 
 
+def comparing(db):
+    """A failed comparison waits for an explicit retry in Training."""
+    return db.execute("""SELECT 1 FROM processing_job WHERE module='faces'
+                         AND state IN ('working','queued','failed') LIMIT 1""").fetchone() is not None
+
+
+def verified(db, uploads):
+    """Only the live photo worker can vouch for a saved index after startup."""
+    live = uploads.processing_handlers.get('faces')
+    if not getattr(live, 'seen', None) or getattr(live.admin.store, 'recognition_block', None):
+        return False
+    row = db.execute('SELECT revision,active FROM people_generation WHERE ready=revision').fetchone()
+    return bool(row and row[1] and tuple(row) == live.seen and live.people.path.is_file()
+                and not live.people.path.is_symlink() and not comparing(db))
+
+
 def revision(db):
     return db.execute('SELECT revision FROM people_generation').fetchone()[0]
 

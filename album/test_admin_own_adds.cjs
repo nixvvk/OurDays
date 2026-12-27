@@ -184,3 +184,9 @@ test('the answer is sent for this import and the page is read again',async()=>{
  assert.deepEqual(ctx.said,['The album adds the videos it is sure about in a moment.']);assert.equal(ctx.loads,1);
  const gone=page({answers:[Error('gone')]});await assert.rejects(gone.Own.answered({keepOut:'somebody',import:'b1'}));assert.equal(gone.loads,1,'an old page is read again');
 });
+for(const lang of ['en','uk'])test(lang+' repeated video comparison failure replaces the progress message',()=>{
+ const {Own}=page({lang}),html=Own.films(own({comparisonFailed:true,waits:{comparing:2}}));
+ assert.match(html,/role="alert"/);
+ assert.match(html,lang==='uk'?/спробує ще раз автоматично/:/try again automatically/);
+ assert.doesNotMatch(Own.films(own({comparisonFailed:false})),/role="alert"/);
+});

@@ -19,11 +19,14 @@ except ImportError:
     import video_checks as checks
     from library_names import GUESSED
 
+# Bump when recognition/video_match.py changes who can be named automatically.
+RULE = 'shared-1'
 PAUSE, LONG = 20, 300           # seconds between two runs: usually, and while videos wait to be read or after a failure
 
 
 def create(db):
     for sql in (
+        'CREATE TABLE IF NOT EXISTS video_match_failure(id INTEGER PRIMARY KEY,stamp TEXT NOT NULL,attempts INTEGER NOT NULL)',
         'CREATE TABLE IF NOT EXISTS video_suggestion(face INTEGER PRIMARY KEY,member TEXT NOT NULL,score REAL NOT NULL)',
         'CREATE TABLE IF NOT EXISTS video_candidate(member TEXT NOT NULL,video TEXT NOT NULL,face INTEGER NOT NULL,score REAL NOT NULL,PRIMARY KEY(member,video))',
         'CREATE TABLE IF NOT EXISTS video_learned(member TEXT NOT NULL,face INTEGER NOT NULL,PRIMARY KEY(member,face))',
@@ -52,6 +55,7 @@ def create(db):
 def clear(db):
     for table in ('video_suggestion', 'video_candidate', 'video_learned'):
         db.execute('DELETE FROM ' + table)
+    db.execute('DELETE FROM video_match_failure')
     own().clear(db)
     db.execute('UPDATE video_match SET revision=revision+1')
 
@@ -69,7 +73,18 @@ def state(db):
     """(what a run would start from now, what the last one started from)"""
     revision, done = db.execute('SELECT revision,done FROM video_match').fetchone()
     row = db.execute('SELECT active FROM people_generation').fetchone()
-    return f'{revision} {row and row[0] or ""}', done
+    return f'{revision} {row and row[0] or ""} {RULE}', done
+
+
+def current(db, store):
+    key, done = state(db)
+    return key == done and people_generation.verified(db, store)
+
+
+def failed(db):
+    key, done = state(db)
+    return key != done and bool(db.execute(
+        'SELECT 1 FROM video_match_failure WHERE stamp=? AND attempts>=3', (key,)).fetchone())
 
 
 def due(store, db, busy):
@@ -130,6 +145,7 @@ def months_of_birth(db, members):
 
 def refresh(store, reader, admin, scope, family):
     """One run. `scope` limits a connection to the videos that an administrator can see, `family` lists the members."""
+    key = None
     videos, began = store.videos, time.monotonic()
     videos.match_after = [began + LONG] * 2
     try:
@@ -165,8 +181,15 @@ def refresh(store, reader, admin, scope, family):
             scope(store, db)
             save(db, named, asks, suggestions, found, key)
             own().save(db, sure, doubt, away)
+            db.execute('DELETE FROM video_match_failure')
     except (InterruptedError, FileExistsError):
         videos.match_after = [time.monotonic() + PAUSE] * 2
+        raise
+    except (RuntimeError, ValueError, OSError, sqlite3.Error):
+        if key is not None:
+            with closing(store.connect()) as db, db:
+                db.execute("""INSERT INTO video_match_failure VALUES(1,?,1) ON CONFLICT(id) DO UPDATE SET
+                              attempts=CASE WHEN stamp=excluded.stamp THEN attempts+1 ELSE 1 END,stamp=excluded.stamp""", (key,))
         raise
     # A small computer spends at most a tenth of its time on this.
     end = time.monotonic()

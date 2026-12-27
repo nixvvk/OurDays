@@ -196,7 +196,7 @@ def step(store, admin):
     if getattr(admin.store, 'recognition_block', None):
         return False
     with closing(store.connect()) as db:
-        if not own_adds.started(db) or not library_names.allowed(db):
+        if not matching.current(db, store) or not own_adds.started(db) or not library_names.allowed(db):
             return False
         # Everything that can change an answer: names, videos, faces, permissions, and what an administrator said.
         mark = (matching.state(db), db.execute('SELECT revision FROM video_epoch').fetchone()[0], db.execute('SELECT max(id) FROM admin_log').fetchone()[0])
@@ -208,7 +208,7 @@ def step(store, admin):
         return False
     with admin.import_review_lock, admin.people.lock, store.lock, closing(store.connect()) as db, db:
         db.execute('BEGIN IMMEDIATE')
-        if getattr(admin.store, 'recognition_block', None):
+        if not matching.current(db, store):
             return False
         people = family(admin)
         may, moved = library_names.allowed(db) & people, 0
@@ -237,13 +237,15 @@ def give(db, video, names):
     db.executemany('INSERT OR IGNORE INTO video_system VALUES(?,?,?,?)', ((video, member, face, stamp['at']) for face, member in names if member not in named))
 
 
-def withdrawn(db, batch, people):
+def withdrawn(db, batch, people, uploads):
     """The videos of `give` that the album would not add any more, although they are on their way into an event. Between the
     two steps somebody can take a permission away, forget a person or change an answer. Called in the writing transaction."""
     rows = [(ident, json.loads(raw)) for ident, raw in db.execute(
         "SELECT id,details FROM video_files WHERE batch=? AND status='ready' AND json_type(details,'$.ownStep')='object'", (batch,))]
     if not rows:
         return set()
+    if not matching.current(db, uploads):
+        return {ident for ident, _ in rows}
     given = {ident: {member for member, in db.execute('SELECT member FROM video_system WHERE video=?', (ident,))} for ident, _ in rows}
     may = library_names.allowed(db) & set(people)
     # `judge` looks at waiting videos, so they wait again for the moment of the question.

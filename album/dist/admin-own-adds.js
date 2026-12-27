@@ -139,7 +139,7 @@ const OwnAdds=(()=>{
  function films(own){
   if(!own)return '';
   const n=key=>Number(own.waits[key]||0),busy=n('reading')+n('comparing')+n('go'),rows=waits.filter(([key])=>n(key));
-  return own.asks.map(question).join('')+(!own.reader?'':(busy?`<p>${'Videos the album still looks at by itself'}: ${busy}</p>`:'')+
+  return own.asks.map(question).join('')+(!own.reader?'':(own.comparisonFailed?`<p role="alert">${'The album could not compare video faces after several tries. Videos will wait until the next successful comparison. It will try again automatically.'}</p>`:busy?`<p>${'Videos the album still looks at by itself'}: ${busy}</p>`:'')+
    (n('kept')?`<p>${'Videos that wait because somebody you keep out may be in them'}: ${n('kept')}. ${'The album cannot see very small or turned faces, so watch each video before you add it.'}</p>`:'')+
    (rows.length?`<details><summary>Why the other videos wait</summary><ul class="muted">${rows.map(([key,words])=>`<li>${words}: ${n(key)}</li>`).join('')}</ul></details>`:''));
  }
