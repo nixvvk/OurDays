@@ -266,7 +266,6 @@ def upload_video_batches(mod, client, videos: list[dict], run_token: str, chunk_
         vmanifest = {
             "run": run_token,
             "photos": [{"id": v["id"], "members": [], "recognize": True} for v in v_items],
-            "keepOut": [],
         }
         client.json(f"/api/import/batches/{vbid}/queue", vmanifest, expect_status=(200, 202))
 

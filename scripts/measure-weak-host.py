@@ -34,7 +34,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "album"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-import weak_host_parts as parts
+import weak_host_parts as bench_parts
 
 # Preview 5 reference lines from docs/reference/speed.md ("On a small computer with recognition on").
 PREVIEW_5_REF = {
@@ -292,7 +292,7 @@ class Monitors:
         self._cgroup_dir = None
         cid = run(["docker", "inspect", "--format", "{{.Id}}", container], check=False, timeout=10)
         if cid.returncode == 0 and cid.stdout.strip():
-            self._cgroup_dir = parts.find_host_cgroup(cid.stdout.strip())
+            self._cgroup_dir = bench_parts.find_host_cgroup(cid.stdout.strip())
         self.stop_event = threading.Event()
         self.peak_bytes = 0
         self.last_current_bytes = 0
@@ -331,7 +331,7 @@ class Monitors:
             if parts and parts[0].lower() != "true":
                 return
         if self._cgroup_dir is not None:
-            data = parts.read_host_cgroup(self._cgroup_dir)
+            data = bench_parts.read_host_cgroup(self._cgroup_dir)
         else:
             res = run(["docker", "exec", self.container, "python", "-c", CGROUP_PROBE], check=False, timeout=15)
             if res.returncode != 0 or not res.stdout.strip():
@@ -552,7 +552,6 @@ def run_part1(image: str, readers_vol: str, memory: str, cpus: str,
             vmanifest = {
                 "run": run_token,
                 "photos": [{"id": v["id"], "members": [], "recognize": True} for v in v_items],
-                "keepOut": [],
             }
             client.json(f"/api/import/batches/{vbid}/queue", vmanifest, expect_status=(200, 202))
         t_videos_uploaded = time.monotonic() - t0
@@ -640,7 +639,7 @@ def run_part1(image: str, readers_vol: str, memory: str, cpus: str,
 
 
 def format_markdown(results: list[dict], commit: str) -> str:
-    return parts.format_all_markdown(results, commit, PREVIEW_5_REF)
+    return bench_parts.format_all_markdown(results, commit, PREVIEW_5_REF)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -686,21 +685,21 @@ def main(argv: list[str] | None = None) -> int:
                 if "1" in selected:
                     results.append(run_part1(image, readers_vol, mem, args.cpus, photos, videos, args.timeout))
                 if "2" in selected:
-                    results.append(parts.run_part2(
+                    results.append(bench_parts.run_part2(
                         sys.modules[__name__], image, readers_vol, mem, args.cpus,
                         base_photos, photos, videos, args.timeout,
                     ))
                 if "3" in selected:
-                    results.append(parts.run_part3(
+                    results.append(bench_parts.run_part3(
                         sys.modules[__name__], image, readers_vol, mem, args.cpus,
                         photos[:min(30, len(photos))], videos[:min(2, len(videos))], args.idle_minutes, args.timeout,
                     ))
                 if "4" in selected:
-                    results.append(parts.run_part4a(
+                    results.append(bench_parts.run_part4a(
                         sys.modules[__name__], image, readers_vol, mem, args.cpus,
                         photos, videos, args.timeout,
                     ))
-                    results.append(parts.run_part2(
+                    results.append(bench_parts.run_part2(
                         sys.modules[__name__], image, readers_vol, mem, args.cpus,
                         base_photos, photos, videos, args.timeout, restart_mid=True,
                     ))

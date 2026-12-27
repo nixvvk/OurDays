@@ -27,7 +27,7 @@ class MeasureWeakHostTests(unittest.TestCase):
             (cg / "memory.peak").write_text("734003200\n", encoding="utf-8")
             (cg / "memory.events").write_text("oom_kill 0\n", encoding="utf-8")
             (cg / "cpu.stat").write_text("usage_usec 987654\n", encoding="utf-8")
-            raw = MOD.parts.read_host_cgroup(cg)
+            raw = MOD.bench_parts.read_host_cgroup(cg)
             self.assertEqual(MOD.parse_cgroup_int(raw["current"]), 524288000)
             self.assertEqual(MOD.parse_cgroup_int(raw["peak"]), 734003200)
             self.assertEqual(MOD.parse_key_values(raw["cpu"])["usage_usec"], 987654)
@@ -128,7 +128,7 @@ class MeasureWeakHostTests(unittest.TestCase):
                 scon.execute("INSERT INTO photo_score VALUES('upload-f1','documents','m','st','{\"paper\":0.5,\"id_card\":0.1}')")
                 scon.execute("INSERT INTO photo_score VALUES('upload-f2','nudity','m','st','{\"context\":0.5,\"outdoor\":0.1,\"scene_v3\":0.2}')")
 
-            prep_code = MOD.parts.UPGRADE_PREP_SCRIPT.replace("/data/album", str(root))
+            prep_code = MOD.bench_parts.UPGRADE_PREP_SCRIPT.replace("/data/album", str(root))
             res = subprocess.run([sys.executable, "-c", prep_code, json.dumps(["f1", "f2"])], check=True, capture_output=True, text=True)
             out = json.loads(res.stdout)
             self.assertEqual(out, {"doc_waiting": 1, "priv_waiting": 1, "stripped_scores": 2})
@@ -143,7 +143,7 @@ class MeasureWeakHostTests(unittest.TestCase):
                 self.assertNotIn("outdoor", d2)
                 self.assertNotIn("scene_v3", d2)
 
-            probe_code = MOD.parts.INTEGRITY_PROBE.replace("/data/album", str(root))
+            probe_code = MOD.bench_parts.INTEGRITY_PROBE.replace("/data/album", str(root))
             pres = subprocess.run([sys.executable, "-c", probe_code], check=True, capture_output=True, text=True)
             info = json.loads(pres.stdout)
             self.assertEqual(info["upload_total"], 2)
