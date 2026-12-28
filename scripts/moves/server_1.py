@@ -80,6 +80,11 @@ EDITS = [
     ('album/test_backup.py', f'from {OLD} import recovery_record', 'from hosting.archive import recovery_record'),
     ('album/test_admin_review.py', f'from {OLD} import store_suggestion', 'from hosting.store import store_suggestion'),
     ('album/test_shared_edits.py', f'from {OLD} import Admin, opened, store_suggestion\n', f'from {OLD} import Admin, opened\n  from hosting.store import store_suggestion\n'),
+    # Ten restore tests skipped themselves when a name was not in shared_edits. Both parts are always there now.
+    ('album/test_backup_restore.py', """  from hosting import shared_edits
+  if not hasattr(shared_edits,'BACKUP_VERSION') or not hasattr(restore_check,'archive_choice'):
+   self.skipTest('The versioned backup writer and restore reader must both be installed for this integration test')
+""", ''),
     # Tests that read the source as text: the names of no family, and a Ukrainian text for every message.
     ('album/test_config.py', "ROOT / 'hosting/shared_edits.py', ROOT / 'hosting/uploads.py'",
      "ROOT / 'hosting/shared_edits.py', ROOT / 'hosting/edit_rules.py', ROOT / 'hosting/store.py', ROOT / 'hosting/archive.py', ROOT / 'hosting/uploads.py'"),
