@@ -62,13 +62,20 @@ def main(argv=None, folder=ALBUM):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('suites', nargs='*', help='test modules in album/ (default: all of the service)')
     parser.add_argument('--jobs', type=int, default=min(8, os.cpu_count() or 1), help='how many at once (default: the cores, at most 8)')
+    parser.add_argument('--part', default='1/1', help='only one part of the tests, like 1/2. All parts together are every test once')
     args = parser.parse_args(argv)
     if args.jobs < 1:
         parser.error('--jobs must be 1 or more')
+    part, _, parts = args.part.partition('/')
+    if not (part.isascii() and part.isdigit() and parts.isascii() and parts.isdigit() and 1 <= int(part) <= int(parts)):
+        parser.error('--part is like 1/2: the first of two parts')
     start = time.monotonic()
     found = find(args.suites or SUITES, folder)
     # The largest suite first, so that no long group is left for the end.
     groups = [tests[i:i + GROUP] for tests in sorted(found.values(), key=len, reverse=True) for i in range(0, len(tests), GROUP)]
+    groups = groups[int(part) - 1::int(parts)]
+    if not groups:
+        raise SystemExit(f'No tests in part {args.part}')
     with ThreadPoolExecutor(args.jobs) as pool:
         results = list(pool.map(lambda tests: run(tests, folder), groups))
     failed = 0
