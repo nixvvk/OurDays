@@ -9,10 +9,9 @@ import json
 import re
 
 try:
-    from . import recognition_results, uploads as photos, video_names, video_people
+    from . import recognition_results, video_names, video_people
 except ImportError:
     import recognition_results
-    import uploads as photos
     import video_names
     import video_people
 
@@ -39,19 +38,19 @@ def groups(admin, db):
     return found
 
 
-def card(db, row, event, item, people, reader):
+def card(db, row, event, item, people, reader, known):
     ident = row['id']
     return {'id': ident, 'date': str(item.get('date', '')), 'seconds': item.get('seconds', 0), 'event': event.get('title', ''),
             'preview': f'/api/admin/media/upload-{ident}/preview', 'play': f'/api/admin/upload-media/{ident}/play',
-            'unnamed': not item.get('people'), 'who': video_names.published(db, row, item, people, reader)}
+            'unnamed': not item.get('people'), 'who': video_names.published(db, row, item, people, reader, known)}
 
 
 def listed(admin, group='album', offset=0, video=None):
     """One page of a list of `groups`, or the card of one video that the family can see."""
     uploads = admin.store.uploads
     reader = getattr(uploads.processing_handlers.get('faces'), 'reader', None)
-    members = admin.store.site_settings()['members']
-    people = {m['id'] for m in video_names.family(members) if m.get('kind') != 'pet'}
+    members, known = admin.store.site_settings()['members'], uploads.family_rules.members
+    people = {m['id'] for m in video_names.family(members, known) if m.get('kind') != 'pet'}
     with closing(uploads.connect()) as db:
         if video:
             found = recognition_results.shown(admin, db).get('upload-' + video)
@@ -65,10 +64,10 @@ def listed(admin, group='album', offset=0, video=None):
         for event, item in rows:
             row = db.execute("SELECT id,details FROM video_files WHERE id=? AND status='published'", (item['id'][7:],)).fetchone()
             if row:
-                cards.append(card(db, row, event, item, people, reader))
+                cards.append(card(db, row, event, item, people, reader, known))
     if video and not cards:
         raise LookupError(GONE)
-    return {'group': group, 'total': total, 'offset': 0 if video else offset, 'page': PAGE, 'videos': cards, 'members': video_names.choices(members)}
+    return {'group': group, 'total': total, 'offset': 0 if video else offset, 'page': PAGE, 'videos': cards, 'members': video_names.choices(members, known)}
 
 
 def correct(admin, video, names):
@@ -76,8 +75,8 @@ def correct(admin, video, names):
     if not isinstance(video, str) or not re.fullmatch('[a-f0-9]{32}', video):
         raise ValueError('Invalid request')
     uploads = admin.store.uploads
-    members = admin.store.site_settings()['members']
-    names = video_names.wanted(names, members)
+    members, known = admin.store.site_settings()['members'], uploads.family_rules.members
+    names = video_names.wanted(names, members, known)
     with admin.people.lock, uploads.lock, closing(uploads.connect()) as db, db:
         db.execute('BEGIN IMMEDIATE')
         if getattr(admin.store, 'recognition_block', None):
@@ -90,15 +89,15 @@ def correct(admin, video, names):
         key, event, item = entry
         details = json.loads(row['details'])
         before = set(details.get('named', ()))
-        sure = video_names.sure(db, details, item)
+        sure = video_names.sure(db, details, item, known)
         # Somebody who has no button on the card is not taken out: sure for another reason too, or no longer shown in the album.
-        kept = before & sure | before - {m['id'] for m in video_names.family(members)}
+        kept = before & sure | before - {m['id'] for m in video_names.family(members, known)}
         after = set(names) | kept
         if after == before:
             return
-        gone = {photos.MEMBERS.get(name) for name in before - after - sure}
+        gone = {known.get(name) for name in before - after - sure}
         shown = [name for name in item.get('people', []) if name not in gone]
-        item['people'] = shown + [photos.MEMBERS[name] for name in sorted(after - before) if photos.MEMBERS[name] not in shown]
+        item['people'] = shown + [known[name] for name in sorted(after - before) if known[name] not in shown]
         details['named'] = sorted(after)
         if not after:
             details.pop('named')

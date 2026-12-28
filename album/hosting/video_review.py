@@ -54,7 +54,7 @@ def listed(uploads, members, offset=0, few=False):
     """What waits, and the last step that can be undone. What needs a careful look comes first, then the oldest. With `few`
     also the videos that wait for two family members, after all others."""
     reader = getattr(uploads.processing_handlers.get('faces'), 'reader', None)
-    people = {m['id'] for m in video_names.family(members) if m.get('kind') != 'pet'}
+    people = {m['id'] for m in video_names.family(members, uploads.family_rules.members) if m.get('kind') != 'pet'}
     with closing(uploads.connect()) as db:
         total = waiting(db)
         two = db.execute(f'SELECT count(*) FROM video_files WHERE {FEW}').fetchone()[0]
@@ -78,7 +78,7 @@ def listed(uploads, members, offset=0, few=False):
                       'document': row['status'] == 'document', 'private': said.get('privacy', 'clear') != 'clear', 'likeHidden': bool(said.get('likeHidden')), 'unnamed': bool(row['unnamed']) and not (who['named'] or who['automatic']), 'few': bool(row['few']), 'who': who,
                       'found': said.get('found', []), 'preview': base + 'preview', 'play': f"/api/admin/upload-media/{row['id']}/play"})
     return {'total': total, 'offset': offset, 'page': PAGE, 'videos': cards, 'few': two, 'groups': groups, 'own': own, 'last': dict(last) if last else None,
-            'members': video_names.choices(members)}
+            'members': video_names.choices(members, uploads.family_rules.members)}
 
 
 def names(db, ident):
@@ -270,7 +270,7 @@ def route(handler, admin, method, path, payload, headers):
         return handler.reply(200, {'ok': True}, headers)
     if method == 'POST' and path == '/api/admin/videos/decide':
         ident = payload.get('video')
-        named = video_names.wanted(payload.get('members', []), admin.store.site_settings()['members'])
+        named = video_names.wanted(payload.get('members', []), admin.store.site_settings()['members'], uploads.family_rules.members)
         step = decide(uploads, payload.get('action'), ident, payload.get('privacyChecked'), payload.get('date', ''), named)
         admin.log('video-' + payload['action'], 'upload-' + ident, '', 'video')
         return handler.reply(200, {'ok': True, 'batch': step}, headers)

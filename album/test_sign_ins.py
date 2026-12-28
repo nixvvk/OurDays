@@ -15,7 +15,6 @@ import time
 import unittest
 from unittest.mock import patch
 
-import hosting.uploads as u
 import home_album
 from hosting import sign_ins
 
@@ -30,8 +29,6 @@ class SignInTests(unittest.TestCase):
         self.folder = Path(self.tmp.name).resolve() / 'album'
         self.file = self.folder / 'album.sqlite3.sign-ins.sqlite3'
         self.server = None
-        members, aliases = u.MEMBERS, u.ALIASES
-        self.addCleanup(lambda: (setattr(u, 'MEMBERS', members), setattr(u, 'ALIASES', aliases)))
         self.addCleanup(self.stop)
         self.start()
         with self.db() as db:

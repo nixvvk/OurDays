@@ -371,7 +371,7 @@ def move_out(uploads, admin, event_id, photo_ids, stamp):
                     target = g.get('target', '')
                     if target and target in cur_existing and cur_existing[target].get('kind') == 'trip':
                         sel = [by_short[i] for i in g['photoIds']]
-                        doubts = up.trip_doubts(cur_existing[target]['photos'], sel, homes, away_km)
+                        doubts = up.trip_doubts(cur_existing[target]['photos'], sel, homes, away_km, uploads.family_rules.family)
                         trip_refused |= {k for k in doubts if k not in inferred}
                 if trip_refused:
                     if attempt == 5:

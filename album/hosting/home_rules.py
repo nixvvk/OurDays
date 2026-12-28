@@ -5,6 +5,10 @@ import hashlib
 import json
 import re
 import secrets
+try:
+    from .edit_rules import primary_name
+except ImportError:
+    from edit_rules import primary_name
 
 MAX_AWAY_KM = 2000
 
@@ -23,17 +27,6 @@ def _photo_shoots():
     else:
         import photo_shoots
     return photo_shoots
-
-
-def primary_name(names, source, lang=None):
-    """Display name for a member: requested language, source language, or any non-empty language."""
-    if not isinstance(names, dict):
-        return ''
-    if lang and names.get(lang):
-        return names[lang]
-    if names.get(source):
-        return names[source]
-    return next((v for v in names.values() if v), '')
 
 
 def repair_member_names(store):
@@ -230,9 +223,10 @@ def regroup(db, uploads, group, homes, hidden, choices=None, *, include_referenc
     """Plan the whole album again: (counts, events to remove, events to write). `trips` receives the photos of each
     trip that is offered under the smallest id of its photos (trip_evidence.choose)."""
     if __package__:
-        from .uploads import whereabouts, NO_LOCATION, trip_evidence, located, home_on, distance, family
+        from .uploads import whereabouts, NO_LOCATION, trip_evidence, located, home_on, distance
     else:
-        from uploads import whereabouts, NO_LOCATION, trip_evidence, located, home_on, distance, family
+        from uploads import whereabouts, NO_LOCATION, trip_evidence, located, home_on, distance
+    family = uploads.family_rules.family
     locked, fixed = protected(db), manual(db)
     home_refs = _home_refs()
     allow_ref_home = bool(include_referenced_home and group['weeklyHomeGroups'] and homes)

@@ -276,11 +276,11 @@ class ReviewListTests(AdminBase):
 class AdminUploadTests(AdminBase):
  uploads=True
  def test_upload_checks_use_members_changed_on_the_admin_page(self):
-  import hosting.uploads as uploads
+  family=self.server.uploads.family_rules
   self.login();d=self.request('/api/admin/members')[1];source=d['sourceLanguage'];members=[{k:m[k] for k in ('id','name','aliases')} for m in d['members']]
-  self.assertNotIn('nora',uploads.MEMBERS)
+  self.assertNotIn('nora',family.members)
   status,r=self.request('/api/admin/members',{'members':[*members,{'id':'nora','name':{source:'Нора'},'aliases':['Anna S.']}]});self.assertEqual(status,200,r)
-  self.assertEqual(uploads.MEMBERS['nora'],'Нора');self.assertEqual(uploads.family({'people':['anna s.']}),['nora'])
+  self.assertEqual(family.members['nora'],'Нора');self.assertEqual(family.family({'people':['anna s.']}),['nora'])
  def publish_upload(self):
   from test_uploads import photo
   store=self.server.uploads;store.ocr_function=lambda p:{'suspected':False,'reason':''};store.available=True

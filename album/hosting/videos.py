@@ -246,14 +246,12 @@ class Videos:
             self.check_on()
         return kind
 
-    @staticmethod
-    def kept_out(payload):
+    def kept_out(self, payload):
         try:
-            from . import uploads, video_own
+            from . import video_own
         except ImportError:
-            import uploads
             import video_own
-        return video_own.kept_out(payload, set(uploads.MEMBERS))
+        return video_own.kept_out(payload, set(self.uploads.family_rules.members))
 
     @staticmethod
     def photo_only(spec):

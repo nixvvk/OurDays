@@ -100,7 +100,6 @@ def _fake_uploads_module():
         located=located,
         home_on=home_on,
         distance=distance,
-        family=lambda p: p.get('people', ()),
         clean_homes=clean_homes,
         stacks_follow=_test_stacks_follow,
     )
@@ -111,6 +110,7 @@ class _StubUploadStore:
         self.db = db
         self.mod = mod
         self.stacks_follow = _test_stacks_follow
+        self.family_rules = types.SimpleNamespace(family=lambda p: p.get('people', ()))
 
     def events(self):
         return [json.loads(r) for (r,) in self.db.execute('SELECT payload FROM upload_events ORDER BY id')]

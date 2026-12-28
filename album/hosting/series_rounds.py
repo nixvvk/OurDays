@@ -191,7 +191,7 @@ class Series:
             if len(items) < 2 or fresh is not None and all(p['id'] not in fresh for p in items):
                 continue
             prints = self.store.uploads.event_fingerprints(items)
-            for group in uploads.scene_candidates(items, prints):
+            for group in uploads.scene_candidates(items, prints, self.store.uploads.family_rules.family):
                 if fresh is not None and fresh.isdisjoint(group):
                     continue
                 width = max(uploads.scene_change(group[0], k, prints, {}) for k in group[1:])

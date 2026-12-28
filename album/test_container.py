@@ -15,7 +15,6 @@ import container
 import home_album
 import local_album
 import hosting.shared_edits as shared_edits
-import hosting.uploads as uploads
 import setup_readers
 
 REPO = home_album.ROOT.parent
@@ -197,8 +196,6 @@ class ContainerTests(unittest.TestCase):
             self.assertNotIn("Ctrl+C", text)
 
     def test_an_album_behind_a_port_knows_what_it_cannot_check(self):
-        members, aliases = uploads.MEMBERS, uploads.ALIASES
-        self.addCleanup(lambda: (setattr(uploads, "MEMBERS", members), setattr(uploads, "ALIASES", aliases)))
         for n, (kind, address, unknown) in enumerate((("published", "http://192.168.1.20", True), ("published", "http://localhost", False),
                                                       ("host", "http://192.168.1.20", False), (None, "http://192.168.1.20", False))):
             port = self.free_port()
@@ -217,8 +214,6 @@ class ContainerTests(unittest.TestCase):
                 server.uploads.close()
 
     def test_healthy_only_while_the_album_answers(self):
-        members, aliases = uploads.MEMBERS, uploads.ALIASES
-        self.addCleanup(lambda: (setattr(uploads, "MEMBERS", members), setattr(uploads, "ALIASES", aliases)))
         album = self.folder / "album"
         self.assertFalse(container.healthy(album), "no album yet")
         port = self.free_port()
@@ -335,8 +330,6 @@ class ContainerTests(unittest.TestCase):
         self.assertEqual(readers_dir.stat().st_mode & 0o777, 0o700)
 
     def test_localhost_only_container_explains_ourdays_home_address_to_other_hosts(self):
-        members, aliases = uploads.MEMBERS, uploads.ALIASES
-        self.addCleanup(lambda: (setattr(uploads, "MEMBERS", members), setattr(uploads, "ALIASES", aliases)))
         port = self.free_port()
         server, _ = home_album.build(self.folder / "local-hint", home_album.ROOT / "fixtures/lantern-bay-family.json",
                                      port=port, address=f"http://localhost:{port}", container="published",

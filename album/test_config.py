@@ -62,29 +62,27 @@ class LoadTests(unittest.TestCase):
 
 class UploadServiceTests(unittest.TestCase):
     """The upload service takes the family from the settings file the site build writes into the web root."""
-    def tearDown(self):
-        import uploads; uploads.load_family()
-
     def test_service_reads_the_family_from_the_web_root(self):
-        import uploads
+        from family_rules import FAMILY_FILE, FamilyRules
         cfg = album_config.load(ROOT / 'fixtures/small-family.json')
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
-            (Path(tmp) / uploads.FAMILY_FILE).write_text(json.dumps(cfg.service()), encoding='utf-8')
-            self.assertEqual(uploads.load_family(tmp), Path(tmp) / uploads.FAMILY_FILE)
-            self.assertEqual(uploads.MEMBERS, {'anna': 'Anna', 'ben': 'Ben', 'mia': 'Mia'})
-            self.assertEqual(uploads.ALIASES['anna smith'], 'anna')
-            self.assertEqual(uploads.family({'people': ['Benjamin Smith', 'Stranger'], 'selections': ['ME']}), ['anna', 'ben'])
-            self.assertEqual(uploads.COAST_KM, 25)
+            (Path(tmp) / FAMILY_FILE).write_text(json.dumps(cfg.service()), encoding='utf-8')
+            rules = FamilyRules.read(tmp)
+            self.assertEqual(rules.path, Path(tmp) / FAMILY_FILE)
+            self.assertEqual(rules.members, {'anna': 'Anna', 'ben': 'Ben', 'mia': 'Mia'})
+            self.assertEqual(rules.aliases['anna smith'], 'anna')
+            self.assertEqual(rules.family({'people': ['Benjamin Smith', 'Stranger'], 'selections': ['ME']}), ['anna', 'ben'])
+            self.assertEqual(rules.coast_km, 25)
 
     def test_service_view_of_this_family_matches_the_old_code(self):
-        import uploads
+        from family_rules import FAMILY_FILE, FamilyRules
         cfg = album_config.load()
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
-            (Path(tmp) / uploads.FAMILY_FILE).write_text(json.dumps(cfg.service(), ensure_ascii=False), encoding='utf-8')
-            uploads.load_family(tmp)
-        self.assertEqual(uploads.MEMBERS, {'anna': 'Anna', 'ben': 'Ben', 'mia': 'Mia', 'leo': 'Leo', 'zoe': 'Zoe'})
-        self.assertEqual(uploads.ALIASES, {'я': 'anna', 'ганна': 'anna', 'anna': 'anna', 'hanna': 'anna', 'бен': 'ben', 'бенджамін сміт': 'ben', 'бенджамін коваль': 'ben',
-                                           'ben': 'ben', 'мія': 'mia', 'mia': 'mia', 'mimi': 'mia', 'лео': 'leo', 'leo': 'leo', 'зої': 'zoe', 'зої сміт': 'zoe', 'zoe': 'zoe'})
+            (Path(tmp) / FAMILY_FILE).write_text(json.dumps(cfg.service(), ensure_ascii=False), encoding='utf-8')
+            rules = FamilyRules.read(tmp)
+        self.assertEqual(rules.members, {'anna': 'Anna', 'ben': 'Ben', 'mia': 'Mia', 'leo': 'Leo', 'zoe': 'Zoe'})
+        self.assertEqual(rules.aliases, {'я': 'anna', 'ганна': 'anna', 'anna': 'anna', 'hanna': 'anna', 'бен': 'ben', 'бенджамін сміт': 'ben', 'бенджамін коваль': 'ben',
+                                         'ben': 'ben', 'мія': 'mia', 'mia': 'mia', 'mimi': 'mia', 'лео': 'leo', 'leo': 'leo', 'зої': 'zoe', 'зої сміт': 'zoe', 'zoe': 'zoe'})
         self.assertEqual(set(cfg.service()), {'site', 'members', 'grouping', 'hosts'})
         self.assertNotIn('lat', json.dumps(cfg.service()))
 
@@ -98,9 +96,9 @@ class UploadServiceTests(unittest.TestCase):
             self.assertEqual(shared_edits.family_hosts(tmp), {'album.local', 'album', '192.168.0.10', 'localhost', '127.0.0.1'})
 
     def test_without_any_settings_the_service_refuses_to_start(self):
-        import uploads
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, unittest.mock.patch.object(uploads, '__file__', str(Path(tmp) / 'app' / 'uploads.py')):
-            with self.assertRaisesRegex(RuntimeError, 'Family settings not found'): uploads.load_family(Path(tmp) / 'site')
+        import family_rules
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, unittest.mock.patch.object(family_rules, '__file__', str(Path(tmp) / 'app' / 'family_rules.py')):
+            with self.assertRaisesRegex(RuntimeError, 'Family settings not found'): family_rules.FamilyRules.read(Path(tmp) / 'site')
 
 
 class PagesTests(unittest.TestCase):

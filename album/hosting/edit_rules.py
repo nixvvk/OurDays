@@ -13,6 +13,16 @@ SITE_TEXTS=('title','caption','uploadNote','oldPhotosTitle')
 
 def person_key(name):return unicodedata.normalize('NFC',str(name)).strip().lower()
 
+def primary_name(names, source, lang=None):
+    """Display name for a member: requested language, source language, or any non-empty language."""
+    if not isinstance(names, dict):
+        return ''
+    if lang and names.get(lang):
+        return names[lang]
+    if names.get(source):
+        return names[source]
+    return next((v for v in names.values() if v), '')
+
 def birth_date(value):
  """Keep the supplied precision. An empty field removes the constraint."""
  if isinstance(value,str):

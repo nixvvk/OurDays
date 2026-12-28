@@ -829,8 +829,6 @@ class N6ProxyBackupAndDispatchRecoveryTests(unittest.TestCase):
   import io,local_album
   from contextlib import closing
   from hosting import shared_edits,uploads as umod
-  members,aliases=umod.MEMBERS,umod.ALIASES
-  self.addCleanup(lambda:(setattr(umod,'MEMBERS',members),setattr(umod,'ALIASES',aliases)))
   album_dir=self.root/'album-data';album_dir.mkdir()
   db_path=album_dir/'backup.sqlite3'
   server=shared_edits.serve(self.web,db_path,0,hosts={'127.0.0.1','localhost'},uploads=True,rehearsal=True)
@@ -976,9 +974,7 @@ class N6ProxyBackupAndDispatchRecoveryTests(unittest.TestCase):
 
  def test_standalone_loopback_https_proxy_and_strict_lan_write_guards(self):
   import http.client
-  from hosting import shared_edits,uploads as umod
-  members,aliases=umod.MEMBERS,umod.ALIASES
-  self.addCleanup(lambda:(setattr(umod,'MEMBERS',members),setattr(umod,'ALIASES',aliases)))
+  from hosting import shared_edits
   self.assertTrue(shared_edits.lan_ip('10.20.30.40'))
   self.assertTrue(shared_edits.lan_ip('172.20.1.5'))
   self.assertTrue(shared_edits.lan_ip('fd12:3456::1'))
@@ -1050,8 +1046,6 @@ class N6ProxyBackupAndDispatchRecoveryTests(unittest.TestCase):
   import http.client,io,local_album,time
   from contextlib import closing
   from hosting import shared_edits,uploads as umod
-  members,aliases=umod.MEMBERS,umod.ALIASES
-  self.addCleanup(lambda:(setattr(umod,'MEMBERS',members),setattr(umod,'ALIASES',aliases)))
 
   db_path=self.root/'dispatch.sqlite3'
   server=shared_edits.serve(self.web,db_path,0,hosts={'127.0.0.1','localhost'},uploads=True,rehearsal=True)

@@ -97,7 +97,7 @@ class AllYearsSeriesTests(AdminBase):
   from hosting import processing, uploads
   admin,store=self.server.admin,self.server.uploads
   store.close()
-  def pair(photos,prints):
+  def pair(photos,prints,family):
    return [[p['id'] for p in photos[:2]]] if len(photos)>=2 else []
   with opened(admin.store.db) as db,patch.object(uploads,'scene_candidates',pair), \
        patch.object(uploads,'group_features',return_value=[1.]), \
@@ -555,7 +555,7 @@ class AllYearsSeriesTests(AdminBase):
   photos[-1]['date']='2020-06-03T10:00:00'
   photos[-2].update(lat=30.,lon=30.)
   for p in photos[:4]:p.update(lat=10.,lon=10.)
-  self.assertEqual(list(scene_candidates(photos,fp)),[ids[:4]])
+  self.assertEqual(list(scene_candidates(photos,fp,self.server.uploads.family_rules.family)),[ids[:4]])
   f=[2,10,10,20,20,1,1]
   self.assertGreater(several_probability(scene_model([(f,True)]),f),several_probability(SEVERAL_DEFAULT,f))
  def test_photo_stacks_apply_review_undo_and_withdraw(self):

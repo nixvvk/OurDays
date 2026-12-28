@@ -17,15 +17,15 @@ class Placing(Reviewing):
         super().setUp()
         self.enterContext(patch.object(trip_places, 'gazetteer', lambda path=None: None))       # the places are invented
         uploads.save_homes(self.root / 'album.sqlite3', SETTINGS)
-        self.member = sorted(uploads.MEMBERS)[0]
-        self.other = sorted(uploads.MEMBERS)[1]
+        self.member = sorted(self.store.family_rules.members)[0]
+        self.other = sorted(self.store.family_rules.members)[1]
 
     def ready(self, client='v-1', day='2026-07-04T20:30:00', where=None, batch=None, status='ready', **details):
         return self.held(client, status, batch, date=day, width=1280, height=720, **(where or {}), **details)
 
     def photo(self, number, day, where=None, event='photos', **more):
         item = {'id': f'{event}-{number}', 'src': '/x.jpg', 'preview': '/x.jpg', 'thumb': '/x.jpg', 'date': day, 'place': 'Far city, Farland',
-                'country': 'Farland', 'people': [uploads.MEMBERS[self.member]], 'selections': [], **(where or {}), **more}
+                'country': 'Farland', 'people': [self.store.family_rules.members[self.member]], 'selections': [], **(where or {}), **more}
         return item
 
     def event(self, ident, photos, **more):
@@ -63,7 +63,7 @@ class PlaceTests(Placing):
         base = f'/api/upload-media/{first}/'
         self.assertEqual({key: item[key] for key in ('src', 'preview', 'thumb', 'play', 'media', 'seconds', 'width', 'height', 'date', 'people', 'lat')},
                          {'src': base + 'full', 'preview': base + 'preview', 'thumb': base + 'thumb', 'play': base + 'play', 'media': 'video',
-                          'seconds': 8.0, 'width': 1280, 'height': 720, 'date': '2026-07-04T20:30:00', 'people': [uploads.MEMBERS[self.member]], 'lat': 10.0})
+                          'seconds': 8.0, 'width': 1280, 'height': 720, 'date': '2026-07-04T20:30:00', 'people': [self.store.family_rules.members[self.member]], 'lat': 10.0})
         batch = self.new_batch()
         second = self.ready('v-2', '2026-07-03T09:00:00', HOME, batch)
         event, = self.added(self.finish('v-2', batch=batch), 1, 0, 0, 0)
@@ -170,7 +170,7 @@ class PlaceTests(Placing):
         self.assertTrue(face['published'])
         self.assertEqual(self.admin(PATH, dict(action='teach', face=face['id'], member=self.member))[0], 200)
         after, = self.where(video)
-        self.assertEqual(after['photos'][0]['people'], [uploads.MEMBERS[self.member]])
+        self.assertEqual(after['photos'][0]['people'], [self.store.family_rules.members[self.member]])
         after['photos'][0]['people'] = []
         self.assertEqual(after, event)
         self.change("UPDATE upload_timeline SET payload=? WHERE id=?", json.dumps(dict(event, hiddenPhotos=['upload-'+video])), event['id'])
@@ -248,7 +248,7 @@ class PlaceTests(Placing):
         self.settled(video, 'published')
         event, = self.where(video)
         item, = event['photos']
-        self.assertEqual(set(item['people']), {uploads.MEMBERS[self.member], uploads.MEMBERS[self.other]})
+        self.assertEqual(set(item['people']), {self.store.family_rules.members[self.member], self.store.family_rules.members[self.other]})
         self.assertEqual(self.waiting()['few'], 0)
         self.assertFalse(video_places.place_next(self.store))
 
@@ -302,7 +302,7 @@ class PlaceTests(Placing):
         self.assertEqual(self.decide('allow', held, privacyChecked=True)[0], 200)
         self.settled(held, 'published')
         self.assertEqual([event['id'] for event in self.where(held)], ['trip'])
-        self.assertEqual(self.where(held)[0]['photos'][-1]['people'], [uploads.MEMBERS[self.member]])
+        self.assertEqual(self.where(held)[0]['photos'][-1]['people'], [self.store.family_rules.members[self.member]])
         self.added(self.finish('v-1', 'v-2'), 2, 0, 0, 0)                   # the app asks again later
 
     def test_undo_takes_a_placed_video_out_again(self):

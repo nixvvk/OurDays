@@ -681,9 +681,7 @@ class Admin:
   except OSError:world_mark=None
   members_mark=None
   if uploads is not None:
-   try:from . import uploads as umod
-   except ImportError:import uploads as umod
-   members_mark=(id(umod.MEMBERS),id(umod.ALIASES))
+   members_mark=(id(uploads.family_rules.members),id(uploads.family_rules.aliases))
   return (catalog,revs.get('generation'),focus_index,self.people.path,*(revs[k] for k in required),
           bool(getattr(self.store,'recognition_block',None)),fam_mark,world_mark,members_mark)
  def cached_projection_bytes(self,cache_id,builder):
@@ -1413,7 +1411,7 @@ class Admin:
      if (status!='similar' or d.get('document',{}).get('suspected') is not False
          or d.get('documentReview') or d.get('petFound') or d.get('awaitPeople') or d.get('similar')
          or not module.capture_date(d.get('date')) or not isinstance(tags,list) or (not tags and not pet)
-         or not all(isinstance(m,str) and m in members and m in module.MEMBERS for m in tags)):continue
+         or not all(isinstance(m,str) and m in members and m in uploads.family_rules.members for m in tags)):continue
      uploads._place_held(db,current,i,tags,'',False,'',pet=pet)
      mark=json.dumps(dict(batch=batch,manual=True,recheck=True,**{'as':status}))
      db.execute("UPDATE upload_files SET payload=json_set(payload,'$.held',json(?)) WHERE id=?",(mark,i))
@@ -1932,7 +1930,7 @@ class Admin:
    if len(candidates)<2:continue
    fp=self.store.uploads.event_fingerprints(candidates)
    event_cover=event.get('cover') if event.get('cover') in visible else next(iter(visible),None)
-   for group in engine.scene_candidates(candidates,fp):
+   for group in engine.scene_candidates(candidates,fp,self.store.uploads.family_rules.family):
     if affected is not None and affected.isdisjoint(group):continue
     photos=[visible[k] for k in group]
     features=engine.group_features(photos,fp)
@@ -2251,9 +2249,9 @@ class Admin:
 
  def group_event(self, event, hidden, reviewed, wider, *, cached=False):
   try:
-   from .uploads import event_series, family
+   from .uploads import event_series
   except ImportError:
-   from uploads import event_series, family
+   from uploads import event_series
   uploads = self.store.uploads
   visible = [p for p in event['photos'] if p['id'] not in hidden]
   if len(visible) < 2:
@@ -2261,12 +2259,12 @@ class Admin:
   if cached:
    # One album visit reads metadata for every event. Re-read fingerprints only
    # for events whose visible members, capture data, tags or decisions changed.
-   key = (uploads.base_key, tuple((p['id'],p.get('date'),tuple(family(p)),
+   key = (uploads.base_key, tuple((p['id'],p.get('date'),tuple(uploads.family_rules.family(p)),
           frozenset(reviewed.get(p['id'],()))) for p in visible))
    previous = self.wider_cache.get(event['id'])
    if previous and previous[0] == key:
     return previous[1]
-  groups = event_series(visible, uploads.event_fingerprints(visible), reviewed, wider=wider)
+  groups = event_series(visible, uploads.event_fingerprints(visible), reviewed, uploads.family_rules.family, wider=wider)
   candidates = {hashlib.sha256('|'.join(sorted(group)).encode()).hexdigest()[:24]:group for group in groups}
   if cached:
    self.wider_cache[event['id']] = (key,candidates)
@@ -2460,7 +2458,7 @@ class Admin:
   if not uploads:raise ValueError('Uploaded photos are unavailable')
   try:from .uploads import find_series
   except ImportError:from uploads import find_series
-  events=self.store.events();found=find_series(events,uploads.fingerprints(),self.store.purged());stamp=now()
+  events=self.store.events();found=find_series(events,uploads.fingerprints(),uploads.family_rules.family,self.store.purged());stamp=now()
   # Only series that still have something to compact: at least two frames in the album now.
   hidden={i for e in events if not e.get('deleted') for i in e.get('hiddenPhotos',[])};found=[s for s in found if sum(i not in hidden for i in s['photos'])>=2]
   rows=[(hashlib.sha256('|'.join(sorted(s['photos'])).encode()).hexdigest()[:24],s['event'],json.dumps(s['photos']),stamp) for s in found]

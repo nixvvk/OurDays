@@ -337,7 +337,7 @@ class Adding(Sure):
         video = self.added()
         event, = self.where(video)
         self.assertEqual(event['photos'][0]['people'], [], 'the name is not written into the event')
-        self.assertEqual(self.people(video), [uploads.MEMBERS[self.member]])
+        self.assertEqual(self.people(video), [self.store.family_rules.members[self.member]])
         with closing(self.store.connect()) as db:
             self.assertEqual(vp.origins(db), {('upload-' + video, self.member): False})
             self.assertEqual(db.execute('SELECT count(member) FROM video_face').fetchone()[0], 0, 'it teaches nothing')
@@ -588,7 +588,7 @@ class Adding(Sure):
         face, = self.ids(video)
         answer = self.ask_faces(action='teach', face=face, member=self.other)
         self.assertEqual((answer['ownPaused'], answer['sentBack']), ([self.member], 0))
-        self.assertEqual((len(self.where(video)), self.people(video)), (1, [uploads.MEMBERS[self.other]]))
+        self.assertEqual((len(self.where(video)), self.people(video)), (1, [self.store.family_rules.members[self.other]]))
         with closing(self.store.connect()) as db:
             self.assertEqual(library_names.row(db, self.member)['state'], 'paused')
 
@@ -596,7 +596,7 @@ class Adding(Sure):
         video = self.added()
         answer = self.ask_faces(action='teach', face=self.ids(video)[0], member=self.member)
         self.assertNotIn('ownPaused', answer)
-        self.assertEqual(self.people(video), [uploads.MEMBERS[self.member]])
+        self.assertEqual(self.people(video), [self.store.family_rules.members[self.member]])
         self.assertFalse(self.own()['photos'][0]['canReturn'], 'somebody has worked on it')
 
     def test_forgetting_a_person_stops_a_video_on_its_way(self):
