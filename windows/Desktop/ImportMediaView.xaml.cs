@@ -30,6 +30,7 @@ public partial class ImportMediaView : UserControl
     public event Action<bool>? IncludePetsToggled;
     public event Action<bool>? IncludeArchivedToggled;
     public event Action<bool>? LongVideosToggled;
+    public event Action<bool>? FamilySearchToggled;
     public event Action? EditPeopleRequested;
     public event Action? CheckSelectionRequested;
     public event Action? StopCheckRequested;
@@ -164,7 +165,8 @@ public partial class ImportMediaView : UserControl
         {
             int videoCount = state.VideoLibrary?.Photos.Count ?? 0;
             string prefix = videoCount > 0
-                ? T($"Videos found: {videoCount:N0}. ", $"Знайдено відео: {videoCount:N0}. ")
+                ? T($"Videos found: {ImportEntryState.FormatCount(videoCount, false)}. ",
+                    $"Знайдено відео: {ImportEntryState.FormatCount(videoCount, true)}. ")
                 : "";
             VideoInfoNote.Text = prefix + T(
                 "Photo rules don’t filter videos. The album checks videos privately before adding them.",
@@ -225,6 +227,49 @@ public partial class ImportMediaView : UserControl
         IncludeArchivedCheckBox.IsChecked = sel?.IncludeArchived ?? false;
         IncludeArchivedCheckBox.Visibility = sel?.Library.IsTakeout == true ? Visibility.Visible : Visibility.Collapsed;
         EditPeopleButton.Content = T("Edit people…", "Змінити людей…");
+
+        // Card 4: Find family in photos without names (/api/import/look)
+        if (state.CanOfferFamilySearch)
+        {
+            FamilySearchCard.Visibility = Visibility.Visible;
+            FamilySearchCheckBox.Visibility = Visibility.Visible;
+            FamilySearchCheckBox.Content = T("Find family in photos without names", "Знайти родину на фото без імен");
+            FamilySearchCheckBox.IsChecked = state.FamilySearchOn;
+            FamilySearchTitle.Visibility = Visibility.Collapsed;
+            FamilySearchSubtitle.Text = T(
+                "The album looks at small copies and keeps none. Only photos that show your family are sent.",
+                "Альбом переглядає малі копії й жодної не зберігає. Надсилаються лише фото з вашою родиною.");
+            string? searchNotice = state.FamilySearchNotice(uk);
+            FamilySearchStatusNote.Text = searchNotice ?? "";
+            FamilySearchStatusNote.Visibility = !string.IsNullOrWhiteSpace(searchNotice) ? Visibility.Visible : Visibility.Collapsed;
+        }
+        else if (state.ShowFamilySearchLearningNote)
+        {
+            FamilySearchCard.Visibility = Visibility.Visible;
+            FamilySearchCheckBox.Visibility = Visibility.Collapsed;
+            FamilySearchTitle.Text = T("Photos without names", "Фото без імен");
+            FamilySearchTitle.Visibility = Visibility.Visible;
+            FamilySearchSubtitle.Text = FamilyLookRunner.EndSentence(LookEnd.Learning, null, uk);
+            FamilySearchStatusNote.Visibility = Visibility.Collapsed;
+        }
+        else if (state.ShowFamilySearchNeedsCodeNote)
+        {
+            FamilySearchCard.Visibility = Visibility.Visible;
+            FamilySearchCheckBox.Visibility = Visibility.Collapsed;
+            FamilySearchTitle.Text = T("Photos without names", "Фото без імен");
+            FamilySearchTitle.Visibility = Visibility.Visible;
+            FamilySearchSubtitle.Text = T(
+                "Connect with a code to search photos without names.",
+                "Під’єднайтеся за кодом, щоб шукати родину на фото без імен.");
+            FamilySearchStatusNote.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            FamilySearchCard.Visibility = Visibility.Collapsed;
+            FamilySearchCheckBox.Visibility = Visibility.Collapsed;
+            FamilySearchTitle.Visibility = Visibility.Collapsed;
+            FamilySearchStatusNote.Visibility = Visibility.Collapsed;
+        }
         syncingInputs = false;
 
         // Warning card & privacy note
@@ -282,9 +327,10 @@ public partial class ImportMediaView : UserControl
         AutomationProperties.SetName(CheckProgressBar, statusTitle);
 
         WhyTimeTitle.Text = T("Why this takes time", "Чому це потребує часу");
-        WhyTimeDetail.Text = T(
-            "Reading large videos and compressed files can take several minutes.",
-            "Читання великих відео й стиснених файлів може потребувати кількох хвилин.");
+        WhyTimeDetail.Text = state.WhyTakesTimeDetail(uk);
+        WhyTimeIcon.Data = Geometry.Parse(state.CheckPhase == MediaCheckPhase.FamilySearch
+            ? "M10.5,4 A6.5,6.5 0 1 1 10.49,4 Z M15.5,15.5 L20,20"
+            : "M4,5 A2,2 0 0 1 6,3 L18,3 A2,2 0 0 1 20,5 L20,17 A2,2 0 0 1 18,19 L6,19 A2,2 0 0 1 4,17 Z M10,8 L16,11 L10,14 Z");
 
         bool showSearchNote = state.CheckPhase == MediaCheckPhase.FamilySearch;
         CheckingSearchNote.Text = state.CanReviewNow
@@ -351,6 +397,12 @@ public partial class ImportMediaView : UserControl
     {
         if (syncingInputs) return;
         LongVideosToggled?.Invoke(LongVideosCheckBox.IsChecked == true);
+    }
+
+    private void FamilySearchChanged(object sender, RoutedEventArgs e)
+    {
+        if (syncingInputs) return;
+        FamilySearchToggled?.Invoke(FamilySearchCheckBox.IsChecked == true);
     }
 
     private void ToggleDatesClick(object sender, RoutedEventArgs e)

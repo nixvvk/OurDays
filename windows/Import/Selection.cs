@@ -588,6 +588,9 @@ public sealed class Selection
         Place(photo, new Choice(photo, [], fallback, Recognize: true), []);
     }
 
+    public IReadOnlyCollection<string> UntickedRelatives =>
+        removedByUser.Select(p => p.Relative).ToArray();
+
     public void Remove(Photo photo)
     {
         ClearComparison();
@@ -663,6 +666,11 @@ public sealed class Selection
             ? new Dictionary<string, SavedReceipt>(existing.Receipts, StringComparer.Ordinal)
             : new Dictionary<string, SavedReceipt>(StringComparer.Ordinal);
         var knownFiles = Library.Photos.Select(p => p.Relative).ToArray();
+        var activeTicked = chosen.Keys.Concat(aloneOnly.Keys).Concat(tooFew.Keys).Select(p => p.Relative);
+        var searchMemory = SavedSearchMemory.SyncUnticked(
+            existing?.Search,
+            removedByUser.Select(p => p.Relative),
+            activeTicked);
         return new SavedAlbumState(
             SavedAlbumState.VersionFor(Minimum),
             Album.Address.AbsoluteUri,
@@ -695,7 +703,8 @@ public sealed class Selection
             existing?.HasOwnStartDate ?? false,
             existing?.Continued,
             existing?.LibraryAsked,
-            existing?.SendsFor);
+            existing?.SendsFor,
+            searchMemory);
     }
 
     public void RestoreFrom(SavedAlbumState saved)
@@ -783,6 +792,19 @@ public sealed class Selection
                 .ToArray();
             if (validMembers.Length == 0 || validMembers.Length != savedChoice.Members.Length) continue;
             Assign(photo, validMembers, fallback);
+        }
+        if (saved.Search?.Unticked != null)
+        {
+            foreach (var rel in saved.Search.Unticked)
+            {
+                if (photosByRelative.TryGetValue(rel, out var untickedPhoto))
+                {
+                    chosen.Remove(untickedPhoto);
+                    aloneOnly.Remove(untickedPhoto);
+                    tooFew.Remove(untickedPhoto);
+                    removedByUser.Add(untickedPhoto);
+                }
+            }
         }
         if (saved.IncludeUnlabelled && saved.KnownFiles != null)
         {

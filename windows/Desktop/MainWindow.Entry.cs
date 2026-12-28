@@ -216,14 +216,18 @@ public partial class MainWindow
             {
                 if (active == operation && entryState != null)
                 {
-                    entryState.StatusText = Strings.T($"Scanning · {n:N0} photos", $"Сканування · {n:N0} фото");
+                    entryState.StatusText = Strings.T(
+                        $"Scanning · {ImportEntryState.FormatCount(n, false)} photos",
+                        $"Сканування · {ImportEntryState.FormatCount(n, true)} фото");
                     entryView?.Sync();
                 }
             });
             library?.ReleaseArchives();
             familyState?.ClearForNewSource();
             mediaState?.Clear();
+            SyncReviewSearchNotice();
             autoVideoLookupStarted = false;
+            familyLookProbed = false;
             ForgetVideos();
             ResetLastImportState();
             libraryReadDay = LocalDay.Today();
