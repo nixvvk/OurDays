@@ -135,7 +135,7 @@ internal static partial class UiSelfCheck
                 if (path == "/api/import/runs/status")
                 {
                     using var doc = JsonDocument.Parse(await req.Content!.ReadAsStringAsync(ct));
-                    if (doc.RootElement.TryGetProperty("batch", out _))
+                    if (doc.RootElement.TryGetProperty("batch", out JsonElement _))
                         return JsonWire(new { accepted = queuedTotal });
                     int waiting = Math.Min(2, queuedTotal);
                     int added = Math.Max(0, queuedTotal - waiting);
