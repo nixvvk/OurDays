@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Repeatable Page 1 split of album/dist/admin.js and byte-exact pure-move verifier.
+"""Repeatable Page 1 / Page 2 split of album/dist/admin.js and byte-exact pure-move verifier.
 
-    python3 scripts/split-admin-page.py --apply            split admin.js into Page 1 files and update admin.html
-    python3 scripts/split-admin-page.py --verify REF       prove every moved definition is identical text and exists once
+    python3 scripts/split-admin-page.py --page 2 --apply        split admin.js into Page 2 files and update admin.html
+    python3 scripts/split-admin-page.py --page 2 --verify REF   prove every moved definition is identical text and exists once
 
 Designed to run again on the final Preview 6 album/dist/admin.js (matches by exact top-level markers,
 never fragile line numbers). Does not modify any moved code; only adds `'use strict';` to new files.
@@ -58,7 +58,39 @@ PAGE_1_CUTS: list[tuple[str, list[tuple[str, str | None]]]] = [
     ]),
 ]
 
-NEW_FILES = [name for name, _ in PAGE_1_CUTS]
+PAGE_2_CUTS: list[tuple[str, list[tuple[str, str | None]]]] = [
+    ('admin-people.js', [
+        ('// People review is a focused part of the signed-in admin page.',
+         "const widerReview = !eventReview || reviewParams.get('match') !== 'standard';"),
+        ('let petPanel=null,petOffset=0,petBusy=false;',
+         'async function loadMembers(){'),
+    ]),
+    ('admin-results.js', [
+        ('// One active admin page. Every async response belongs to a tab, a member',
+         'let reviewParams = new URLSearchParams(location.search);'),
+    ]),
+    ('admin-held.js', [
+        ('// "Held at upload": uploads that were held back when they were checked and that nobody has decided since.',
+         'async function decideReview(kind,photos,action){'),
+    ]),
+    ('admin-review.js', [
+        ("let hiddenReason='all';",
+         'function activityLink(action){'),
+        ('// "Needs review": proposals from the checks on the home server. Deciding one closes it for good.',
+         '// "Held at upload": uploads that were held back when they were checked and that nobody has decided since.'),
+        ('async function decideReview(kind,photos,action){',
+         '// "Similar frames": one series at a time.'),
+        ('function photoOf(id){',
+         "$('#admin-login').onsubmit="),
+        ('// Full-size view: any admin image with data-full opens here, with the decisions of its card.',
+         None),
+    ]),
+]
+
+PAGES: dict[int, list[tuple[str, list[tuple[str, str | None]]]]] = {
+    1: PAGE_1_CUTS,
+    2: PAGE_2_CUTS,
+}
 DEF_RE = re.compile(r'^(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(|^(?:const|let|var)\s+([A-Za-z_$][\w$]*)')
 
 
@@ -69,11 +101,12 @@ def _find_line(lines: list[str], prefix: str) -> int:
     return hits[0]
 
 
-def compute_split(source: str) -> dict[str, str]:
+def compute_split(source: str, page: int = 2) -> dict[str, str]:
+    cuts = PAGES[page]
     lines = source.splitlines(keepends=True)
     claimed = [False] * len(lines)
     outputs: dict[str, str] = {}
-    for target, slices in PAGE_1_CUTS:
+    for target, slices in cuts:
         chunks: list[str] = ["'use strict';\n"]
         for start_m, end_m in slices:
             s = _find_line(lines, start_m)
@@ -91,25 +124,26 @@ def compute_split(source: str) -> dict[str, str]:
     return outputs
 
 
-def update_admin_html(html: str) -> str:
-    # Ensure admin-base.js loads right before admin-setup.js and the other 4 right before admin.js.
-    for name in NEW_FILES:
+def update_admin_html(html: str, page: int = 2) -> str:
+    new_files = [name for name, _ in PAGES[page]]
+    for name in new_files:
         html = html.replace(f'<script defer src="/{name}"></script>', '')
-    base_tag = '<script defer src="/admin-base.js"></script>'
-    setup_tag = '<script defer src="/admin-setup.js"></script>'
-    if setup_tag not in html:
-        raise RuntimeError('admin.html: missing admin-setup.js tag')
-    html = html.replace(setup_tag, base_tag + setup_tag, 1)
+    if page == 1:
+        base_tag = '<script defer src="/admin-base.js"></script>'
+        setup_tag = '<script defer src="/admin-setup.js"></script>'
+        if setup_tag not in html:
+            raise RuntimeError('admin.html: missing admin-setup.js tag')
+        html = html.replace(setup_tag, base_tag + setup_tag, 1)
+        others = ''.join(f'<script defer src="/{name}"></script>' for name in new_files[1:])
+    else:
+        others = ''.join(f'<script defer src="/{name}"></script>' for name in new_files)
 
-    others = ''.join(f'<script defer src="/{name}"></script>' for name in NEW_FILES[1:])
     admin_tag = '<script defer src="/admin.js"></script>'
     if admin_tag not in html:
         raise RuntimeError('admin.html: missing admin.js tag')
     html = html.replace(admin_tag, others + admin_tag, 1)
 
-    # Keep admin.html under the 64 KB size limit by collapsing tag-boundary whitespace in one
-    # contiguous block (people-round through people-footer) rather than reformatting the whole file.
-    if len(html.encode('utf-8')) > 64 * 1024:
+    if page == 1 and len(html.encode('utf-8')) > 64 * 1024:
         start_marker = ' <section id="people-round"'
         end_marker = '\n <p id="people-note"'
         if start_marker in html and end_marker in html:
@@ -119,24 +153,26 @@ def update_admin_html(html: str) -> str:
     return html
 
 
-def apply_split(root: Path) -> None:
+def apply_split(root: Path, page: int = 2) -> None:
+    new_files = [name for name, _ in PAGES[page]]
     dist = root / 'album' / 'dist'
     admin_js = (dist / 'admin.js').read_text(encoding='utf-8')
-    outputs = compute_split(admin_js)
+    outputs = compute_split(admin_js, page=page)
     for name, content in outputs.items():
         (dist / name).write_text(content, encoding='utf-8')
     html_path = dist / 'admin.html'
-    html_path.write_text(update_admin_html(html_path.read_text(encoding='utf-8')), encoding='utf-8')
-    for name in [*NEW_FILES, 'admin.js']:
+    html_path.write_text(update_admin_html(html_path.read_text(encoding='utf-8'), page=page), encoding='utf-8')
+    for name in [*new_files, 'admin.js']:
         data = (dist / name).read_bytes()
         lines = data.count(b'\n') + (not data.endswith(b'\n') and bool(data))
         print(f'  wrote album/dist/{name:20s}: {lines:4d} lines, {-(-len(data) // 1024):3d} KB')
     h_bytes = html_path.read_bytes()
-    print(f'  wrote album/dist/admin.html          : {h_bytes.count(b"\\n"):4d} lines, {-(-len(h_bytes) // 1024):3d} KB ({len(h_bytes)} bytes)')
+    h_lines = h_bytes.count(b'\n')
+    print(f'  wrote album/dist/admin.html          : {h_lines:4d} lines, {-(-len(h_bytes) // 1024):3d} KB ({len(h_bytes)} bytes)')
 
 
-def _strip_added_header(name: str, text: str) -> str:
-    if name in NEW_FILES and text.startswith("'use strict';\n"):
+def _strip_added_header(name: str, text: str, new_files: list[str]) -> str:
+    if name in new_files and text.startswith("'use strict';\n"):
         return text[len("'use strict';\n"):]
     return text
 
@@ -150,17 +186,18 @@ def _top_level_defs(text: str) -> list[str]:
     return names
 
 
-def verify_split(root: Path, base_ref: str) -> int:
+def verify_split(root: Path, base_ref: str, page: int = 2) -> int:
+    new_files = [name for name, _ in PAGES[page]]
     before = subprocess.check_output(
         ['git', '-C', str(root), 'show', f'{base_ref}:album/dist/admin.js'],
         text=True, encoding='utf-8',
     )
     dist = root / 'album' / 'dist'
-    after_files = {name: (dist / name).read_text(encoding='utf-8') for name in [*NEW_FILES, 'admin.js']}
+    after_files = {name: (dist / name).read_text(encoding='utf-8') for name in [*new_files, 'admin.js']}
 
     # 1. Exact line-multiset equivalence (ignoring ONLY the single `'use strict';` added to each new file and blank lines).
     before_lines = Counter(line for line in before.splitlines() if line != '')
-    after_stripped = {name: _strip_added_header(name, text) for name, text in after_files.items()}
+    after_stripped = {name: _strip_added_header(name, text, new_files) for name, text in after_files.items()}
     after_lines: Counter[str] = Counter()
     for text in after_stripped.values():
         after_lines.update(line for line in text.splitlines() if line != '')
@@ -178,33 +215,31 @@ def verify_split(root: Path, base_ref: str) -> int:
     # 2. Every top-level definition appears the exact same number of times (once each) across the split files.
     before_defs = Counter(_top_level_defs(before))
     after_defs: Counter[str] = Counter()
-    def_locations: dict[str, list[str]] = {}
     for name, text in after_stripped.items():
         for sym in _top_level_defs(text):
             after_defs[sym] += 1
-            def_locations.setdefault(sym, []).append(name)
 
     if before_defs != after_defs:
         print(f'FAIL: top-level definitions differ: missing={before_defs - after_defs}, extra={after_defs - before_defs}', file=sys.stderr)
         return 1
 
     # 3. Verify compute_split(before) reproduces the exact working-tree files byte-for-byte!
-    expected = compute_split(before)
+    expected = compute_split(before, page=page)
     for name, exp_text in expected.items():
         if after_files[name] != exp_text:
             print(f'FAIL: album/dist/{name} does not match deterministic pure-move output from {base_ref}', file=sys.stderr)
             return 1
 
     # 4. Syntax check every file with `node --check`.
-    for name in [*NEW_FILES, 'admin.js']:
+    for name in [*new_files, 'admin.js']:
         res = subprocess.run(['node', '--check', str(dist / name)], capture_output=True, text=True)
         if res.returncode != 0:
             print(f'FAIL: node --check {name}:\n{res.stderr}', file=sys.stderr)
             return 1
 
-    print(f'OK: pure move verified against {base_ref} ({sum(before_defs.values())} top-level definitions, {sum(before_lines.values())} non-empty lines identical and unique).')
+    print(f'OK: Page {page} pure move verified against {base_ref} ({sum(before_defs.values())} top-level definitions, {sum(before_lines.values())} non-empty lines identical and unique).')
     print('New files and added lines (only `\'use strict\';` per new file + <script> tags in admin.html):')
-    for name in [*NEW_FILES, 'admin.js']:
+    for name in [*new_files, 'admin.js']:
         data = (dist / name).read_bytes()
         lines = data.count(b'\n') + (not data.endswith(b'\n') and bool(data))
         defs = len(_top_level_defs(after_stripped[name]))
@@ -213,16 +248,17 @@ def verify_split(root: Path, base_ref: str) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description='Repeatable Page 1 split of album/dist/admin.js and pure-move verifier.')
-    ap.add_argument('--apply', action='store_true', help='apply Page 1 split to album/dist/admin.js and admin.html')
+    ap = argparse.ArgumentParser(description='Repeatable Page 1 / Page 2 split of album/dist/admin.js and pure-move verifier.')
+    ap.add_argument('--page', type=int, choices=sorted(PAGES), default=2, help='which split page to apply or verify (default: 2)')
+    ap.add_argument('--apply', action='store_true', help='apply split to album/dist/admin.js and admin.html')
     ap.add_argument('--verify', metavar='REF', help='verify split against admin.js at git REF')
     args = ap.parse_args(argv)
     if not args.apply and not args.verify:
         ap.error('choose --apply and/or --verify REF')
     if args.apply:
-        apply_split(ROOT)
+        apply_split(ROOT, page=args.page)
     if args.verify:
-        return verify_split(ROOT, args.verify)
+        return verify_split(ROOT, args.verify, page=args.page)
     return 0
 
 

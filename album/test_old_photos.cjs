@@ -1,7 +1,8 @@
 // Sort imports: which pictures an administrator can move to Old photos, and what the page sends for them.
 const fs=require('fs'),vm=require('vm'),assert=require('assert/strict'),test=require('node:test');
+const {readAdminSource}=require('./admin_scripts.cjs');
 for(const lang of ['en','uk'])test(lang+' a print that kept the day of its second photograph goes to Old photos with the others',async()=>{
- const page=fs.readFileSync(`dist/admin${lang==='uk'?'.uk':''}.js`,'utf8'),calls=[],asked=[];
+ const page=readAdminSource(lang),calls=[],asked=[];
  const take=(from,to)=>{const a=page.indexOf(from);assert.ok(a>=0,from);return page.slice(a,page.indexOf(to,a)+to.length)};
  const ctx={held:{},heldPeople:new Map([['g',new Set(['ben'])]]),heldSelected:new Set(),HeldNames:{sent:()=>({})},printLoaded:()=>true,
   askAdmin:async(...said)=>asked.push(said[3]),heldRun:work=>work(),heldAddResult:()=>'',toast(){},load:async()=>{},
@@ -17,7 +18,7 @@ for(const lang of ['en','uk'])test(lang+' a print that kept the day of its secon
  await ctx.addOldPhotos([guessed,{...dated,private:true}],true);assert.equal(calls.length,1);
 });
 for(const lang of ['en','uk'])test(lang+' a list that is out of date is shown anew and the ticks stay',async()=>{
- const page=fs.readFileSync(`dist/admin${lang==='uk'?'.uk':''}.js`,'utf8'),said=[];let loads=0;
+ const page=readAdminSource(lang),said=[];let loads=0;
  const a=page.indexOf('async function heldRun('),panel={inert:false,setAttribute(){},removeAttribute(){}};
  const ctx={$:()=>panel,toast:text=>said.push(text),load:async()=>{loads++},heldSelected:new Set(['p'])};
  const more=fs.readFileSync(`dist/admin-held-dates${lang==='uk'?'.uk':''}.js`,'utf8');
