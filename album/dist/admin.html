@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#213b32"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/favicon.ico" sizes="32x32"><title data-site-title="Admin page · {name}">Admin page · Our Days</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/admin.css"><link rel="stylesheet" href="/admin-overview.css"><link rel="stylesheet" href="/admin-family.css"><link rel="stylesheet" href="/admin-videos.css"><link rel="stylesheet" href="/theme-christmas.css"><link rel="stylesheet" href="/theme-dark.css"><script src="/api/settings.js"></script><script src="/site-settings.js"></script><script defer src="/locale-data.js"></script><script defer src="/locale.js"></script><link rel="stylesheet" href="/highlight-player.css"><script defer src="/highlight-film.js"></script><script defer src="/highlight-player.js"></script><script defer src="/admin-setup.js"></script><script defer src="/admin-welcome.js"></script><script defer src="/album-video.js"></script><script defer src="/admin-videos.js"></script><script defer src="/admin-video-people.js"></script><script defer src="/admin-space.js"></script><script defer src="/admin-counts.js"></script><script defer src="/admin-held-names.js"></script><script defer src="/admin-own-adds.js"></script><script defer src="/admin-short-home.js"></script><script defer src="/admin-held-dates.js"></script><script defer src="/admin-import-people.js"></script><script defer src="/admin-overview.js"></script><script defer src="/admin-family.js"></script><script defer src="/admin.js"></script><script defer src="/highlight-editor.js"></script></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#213b32"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/favicon.ico" sizes="32x32"><title data-site-title="Admin page · {name}">Admin page · Our Days</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/admin.css"><link rel="stylesheet" href="/admin-overview.css"><link rel="stylesheet" href="/admin-family.css"><link rel="stylesheet" href="/admin-videos.css"><link rel="stylesheet" href="/theme-christmas.css"><link rel="stylesheet" href="/theme-dark.css"><script src="/api/settings.js"></script><script src="/site-settings.js"></script><script defer src="/locale-data.js"></script><script defer src="/locale.js"></script><link rel="stylesheet" href="/highlight-player.css"><script defer src="/highlight-film.js"></script><script defer src="/highlight-player.js"></script><script defer src="/admin-base.js"></script><script defer src="/admin-setup.js"></script><script defer src="/admin-welcome.js"></script><script defer src="/album-video.js"></script><script defer src="/admin-videos.js"></script><script defer src="/admin-video-people.js"></script><script defer src="/admin-space.js"></script><script defer src="/admin-counts.js"></script><script defer src="/admin-held-names.js"></script><script defer src="/admin-own-adds.js"></script><script defer src="/admin-short-home.js"></script><script defer src="/admin-held-dates.js"></script><script defer src="/admin-import-people.js"></script><script defer src="/admin-overview.js"></script><script defer src="/admin-family.js"></script><script defer src="/admin-training.js"></script><script defer src="/admin-face-names.js"></script><script defer src="/admin-filtered.js"></script><script defer src="/admin-covers.js"></script><script defer src="/admin.js"></script><script defer src="/highlight-editor.js"></script></head>
 <body class="admin-page"><header class="topbar">
 <a class="brand" href="/"><span class="album-mark"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 6h13a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM6 2h13q2 0 2 2v13M2 17l5-5 5 5 2-2 3 3 M12 10h.2"/></svg></span><span data-site="name">our days</span></a>
 <a class="private" href="/">← Back to album</a>
@@ -125,67 +125,7 @@
   <p class="muted" id="relative-count" hidden></p>
   <div class="relative-tools"><label>Follow up on one person <select id="relative-pick"></select></label><button type="button" class="text-button" id="relative-start">Review matches</button></div>
  </div>
- <section id="people-round" aria-labelledby="round-title" hidden>
-  <div class="round-top"><span id="round-number" class="eyebrow"></span><h2 id="round-title" aria-live="polite" tabindex="-1"></h2></div>
-  <progress id="round-meter" aria-label="Groups answered" value="0" max="10"></progress>
-  <details id="round-info" class="task-help"><summary>Round details</summary>
-   <p id="round-description"></p>
-   <p id="round-facts"></p>
-  </details>
-  <div id="check-report" hidden></div>
-  <div class="round-links"><button type="button" class="primary" id="round-verify" hidden>Accuracy test and automatic naming</button><button type="button" class="text-button" id="round-find" hidden>Find another relative</button><a class="text-button" id="round-documents" href="?sort=document#admin-held" hidden>Next · Check documents</a><a id="round-open" href="/" hidden>Open album</a><button type="button" class="primary" data-people-action="advance" id="round-advance" hidden></button></div>
- </section>
- <p id="people-saved" role="status"></p>
- <p id="people-retry" role="alert"></p>
- <div class="people-panel">
-  <p class="muted" id="people-position"></p>
-  <p id="people-source" class="eyebrow"></p>
-  <h2 id="people-question" tabindex="-1"></h2>
-  <p class="muted" id="people-help">Uncheck anyone who doesn’t belong. Open the full photo to check the highlighted face.</p>
-  <details class="task-help" id="people-compare" hidden>
-   <summary>Compare with a confirmed photo</summary>
-   <div id="people-example" role="status"></div>
-  </details>
-  <div id="people-grid"></div>
-  <div id="check-choices" hidden>
-   <div class="check-buttons">
-    <button type="button" class="primary" data-check="yes">Yes, confirm</button>
-    <button type="button" data-check="no">No</button>
-    <button type="button" data-check="unsure">Not sure</button>
-   </div>
-   <details id="check-correct"><summary>Choose a different person</summary>
-    <select id="check-name" aria-label="Correct name"></select>
-    <button type="button" data-check="correct">Save correct name</button>
-   </details>
-   <small>Choose No to rule out the proposed name. Choose Not sure to come back later.</small>
-  </div>
-  <div id="people-actions">
-   <p id="people-conflict" role="alert"></p>
-   <form id="relative-add" hidden>
-    <label>New relative’s name <input type="text" name="relative" maxlength="40" required autocomplete="off"></label>
-    <label>Group <select name="group"><option value="relatives" selected>Relatives</option><option value="family">Family</option><option value="friends">Friends</option></select></label>
-    <button class="text-button" type="submit">Add to family</button>
-    <small>Adding the name creates a family filter. Only Confirm selected will tag photos.</small>
-   </form>
-   <div class="people-confirm"><select id="people-name" aria-label="Name for selected faces"></select><button class="primary" data-people-action="confirm">Confirm selected</button></div>
-   <p id="people-pet-help" class="muted" hidden></p>
-   <div id="people-ruleout" hidden>
-    <button class="text-button" type="button" data-people-action="reject" aria-describedby="people-ruleout-help"></button>
-    <small id="people-ruleout-help">Rules out this name for the faces shown. Find them in People under Later.</small>
-   </div>
-   <div class="people-secondary"><span id="people-picked" role="status"></span>
-    <button type="button" class="text-button" id="people-all" hidden>Select all faces</button>
-    <button class="text-button" data-people-action="later">Review later</button>
-    <button class="text-button" data-people-action="dismiss">Not a family member</button>
-    <button class="text-button" data-people-action="reopen">Return to review</button>
-   </div>
-  </div>
- </div>
- <div class="people-footer">
-  <button class="text-button" id="people-refresh">Refresh groups</button>
-  <button class="text-button" data-people-action="undo" hidden>Undo last decision</button>
-  <div id="people-paging"><button id="people-prev" class="text-button">Previous group</button><button id="people-next" class="text-button">Next group</button></div>
- </div>
+ <section id="people-round" aria-labelledby="round-title" hidden><div class="round-top"><span id="round-number" class="eyebrow"></span><h2 id="round-title" aria-live="polite" tabindex="-1"></h2></div><progress id="round-meter" aria-label="Groups answered" value="0" max="10"></progress><details id="round-info" class="task-help"><summary>Round details</summary><p id="round-description"></p><p id="round-facts"></p></details><div id="check-report" hidden></div><div class="round-links"><button type="button" class="primary" id="round-verify" hidden>Accuracy test and automatic naming</button><button type="button" class="text-button" id="round-find" hidden>Find another relative</button><a class="text-button" id="round-documents" href="?sort=document#admin-held" hidden>Next · Check documents</a><a id="round-open" href="/" hidden>Open album</a><button type="button" class="primary" data-people-action="advance" id="round-advance" hidden></button></div></section><p id="people-saved" role="status"></p><p id="people-retry" role="alert"></p><div class="people-panel"><p class="muted" id="people-position"></p><p id="people-source" class="eyebrow"></p><h2 id="people-question" tabindex="-1"></h2><p class="muted" id="people-help">Uncheck anyone who doesn’t belong. Open the full photo to check the highlighted face.</p><details class="task-help" id="people-compare" hidden><summary>Compare with a confirmed photo</summary><div id="people-example" role="status"></div></details><div id="people-grid"></div><div id="check-choices" hidden><div class="check-buttons"><button type="button" class="primary" data-check="yes">Yes, confirm</button><button type="button" data-check="no">No</button><button type="button" data-check="unsure">Not sure</button></div><details id="check-correct"><summary>Choose a different person</summary><select id="check-name" aria-label="Correct name"></select><button type="button" data-check="correct">Save correct name</button></details><small>Choose No to rule out the proposed name. Choose Not sure to come back later.</small></div><div id="people-actions"><p id="people-conflict" role="alert"></p><form id="relative-add" hidden><label>New relative’s name <input type="text" name="relative" maxlength="40" required autocomplete="off"></label><label>Group <select name="group"><option value="relatives" selected>Relatives</option><option value="family">Family</option><option value="friends">Friends</option></select></label><button class="text-button" type="submit">Add to family</button><small>Adding the name creates a family filter. Only Confirm selected will tag photos.</small></form><div class="people-confirm"><select id="people-name" aria-label="Name for selected faces"></select><button class="primary" data-people-action="confirm">Confirm selected</button></div><p id="people-pet-help" class="muted" hidden></p><div id="people-ruleout" hidden><button class="text-button" type="button" data-people-action="reject" aria-describedby="people-ruleout-help"></button><small id="people-ruleout-help">Rules out this name for the faces shown. Find them in People under Later.</small></div><div class="people-secondary"><span id="people-picked" role="status"></span><button type="button" class="text-button" id="people-all" hidden>Select all faces</button><button class="text-button" data-people-action="later">Review later</button><button class="text-button" data-people-action="dismiss">Not a family member</button><button class="text-button" data-people-action="reopen">Return to review</button></div></div></div><div class="people-footer"><button class="text-button" id="people-refresh">Refresh groups</button><button class="text-button" data-people-action="undo" hidden>Undo last decision</button><div id="people-paging"><button id="people-prev" class="text-button">Previous group</button><button id="people-next" class="text-button">Next group</button></div></div>
  <p id="people-note" role="alert"></p>
  <p id="people-guidance" class="muted">Confirming adds a name to the family album and teaches future suggestions. Library tags stay in place. Setting faces aside never hides their photos.</p>
  </div>

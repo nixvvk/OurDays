@@ -1,8 +1,10 @@
 // The welcome page of a new album: when it is shown, what each step sends, and that every step can be skipped.
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),test=require('node:test');
+const {coreAdminScripts}=require('./admin_scripts.cjs');
 function adminPage(lang){
  const uk=lang==='uk',html=fs.readFileSync(uk?'dist/admin-uk.html':'dist/admin.html','utf8');
- const scripts=['admin-setup','admin-welcome','admin-videos','admin-family','admin'].map(name=>name+(uk?'.uk.js':'.js'));
+ const core=coreAdminScripts(lang);
+ const scripts=[core[0],...['admin-setup','admin-welcome','admin-videos','admin-family'].map(name=>name+(uk?'.uk.js':'.js')),...core.slice(1)];
  const at=scripts.map(name=>html.indexOf(`src="/${name}"`));
  assert.ok(at.every((n,i)=>n>(at[i-1]||0)),'the form scripts are loaded before the admin page script');
  const qNodes=new Map();
@@ -259,7 +261,8 @@ for(const lang of ['en','uk']){
    fetch:async()=>({ok:true,json:async()=>({configured:true})})};
   ctx.window=ctx;
   vm.createContext(ctx);
-  for(const f of ['locale-data.js','locale.js',uk?'admin-overview.uk.js':'admin-overview.js','admin-setup'+(uk?'.uk.js':'.js'),'admin-welcome'+(uk?'.uk.js':'.js'),'admin-videos'+(uk?'.uk.js':'.js'),'admin'+(uk?'.uk.js':'.js')])
+  const core=coreAdminScripts(lang);
+  for(const f of ['locale-data.js','locale.js',core[0],uk?'admin-overview.uk.js':'admin-overview.js','admin-setup'+(uk?'.uk.js':'.js'),'admin-welcome'+(uk?'.uk.js':'.js'),'admin-videos'+(uk?'.uk.js':'.js'),...core.slice(1)])
    vm.runInContext(fs.readFileSync('dist/'+f,'utf8'),ctx);
   await new Promise(r=>setImmediate(r));
   ctx.AlbumSettings={members:[

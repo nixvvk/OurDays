@@ -16,7 +16,7 @@ function page(lang,answer){
   return answer;
  };
  vm.createContext(ctx);
- const code=dist(lang==='uk'?'admin.uk.js':'admin.js'),from=code.indexOf('const tripQueuePath'),to=code.indexOf('async function loadHomes()');
+ const code=require('./admin_scripts.cjs').readAdminSource(lang),from=code.indexOf('const tripQueuePath'),to=code.indexOf('async function loadHomes()');
  assert.ok(from>0&&to>from);
  vm.runInContext(dist('locale-data.js')+dist('locale.js')+';var Locale=window.Locale;'+code.slice(from,to),ctx);
  return {ctx,alert,toasts};
