@@ -242,6 +242,3 @@ table-write video_match video_people.py
 table-write video_system video_people.py
 table-write video_system video_places.py
 table-write video_used video_people.py
-
-recognition-hosting album/recognition/build_index.py
-recognition-hosting album/recognition/prepare_checks.py

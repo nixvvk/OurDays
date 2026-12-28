@@ -15,8 +15,7 @@ import sqlite3
 
 import numpy as np
 
-from hosting.home_rules import primary_name
-from hosting.shared_edits import archive_key, archive_load, before_birth, family_file, person_key
+from .album_data import archive_key, archive_load, before_birth, family_file, person_key, primary_name
 from .checks import draw, screen
 from .evaluation import Case, split
 from .nearcopy import nearcopy_links
