@@ -93,7 +93,9 @@ public partial class MainWindow
         if (active != null || entryState == null || sendState == null || sendView == null || selection == null) return;
 
         int plannedPhotos = VideosOnly ? 0 : selection.Count;
-        int plannedVideos = VideosReady && videoPreview is { Ready: > 0 } ? videoPreview.Ready : 0;
+        int plannedVideos = VideosReady && videoPreview is { Ready: > 0 }
+            ? (reviewState != null ? reviewState.SelectedVideoCount : videoPreview.Ready)
+            : 0;
         sendState.BeginUpload(
             albumName: selection.Album.Info.Album,
             sourceDisplayName: SourceDisplayNameForNewUi(),
@@ -146,9 +148,6 @@ public partial class MainWindow
         {
             if (ex is OperationCanceledException && stop.IsCancellationRequested && handedOffDuringSend && sendState.CanCloseWindow)
             {
-                finished = true;
-                sendState.FinishHandedOffClosed();
-                sendView.Sync();
                 return;
             }
             if (RefusalFromError(ex) is { } refusedKind)
@@ -188,7 +187,7 @@ public partial class MainWindow
         if (saved.Delivery is not { Sealed: true, Sent.Length: > 0 } delivery) return;
 
         sendState.BeginFollowBackground(
-            albumName: saved.Address,
+            albumName: "",
             sourceDisplayName: saved.Source == "google-takeout"
                 ? Strings.T("Google Photos Takeout", "Google Photos Takeout")
                 : Strings.T("Photo folder on this PC", "Папка з фото на цьому ПК"),
@@ -206,6 +205,11 @@ public partial class MainWindow
             await OpenSavedForResumeAsync(saved, stop);
             if (activeAlbumAddress == null)
                 throw new ImportProblem("Saved import state could not be read. Review your choices again.");
+            if (!string.IsNullOrWhiteSpace(activeAlbumName))
+            {
+                sendState.SetAlbumName(activeAlbumName);
+                sendView.Sync();
+            }
             var progress = new Progress<string>(text =>
             {
                 if (active == operation && sendState != null && sendView != null)
@@ -243,9 +247,6 @@ public partial class MainWindow
         {
             if (ex is OperationCanceledException && stop.IsCancellationRequested && handedOffDuringSend)
             {
-                finished = true;
-                sendState.FinishHandedOffClosed();
-                sendView.Sync();
                 return;
             }
             if (RefusalFromError(ex) is { } refusedKind)
@@ -277,14 +278,9 @@ public partial class MainWindow
     private void OnSendCloseBackgroundRequested()
     {
         if (sendState == null || !sendState.CanCloseWindow) return;
-        if (active != null)
-        {
-            active.Cancel();
-            return;
-        }
-        finished = true;
-        sendState.FinishHandedOffClosed();
-        sendView?.Sync();
+        handedOffDuringSend = true;
+        active?.Cancel();
+        Close();
     }
 
     private void OnSendResumeRequested()
@@ -301,6 +297,8 @@ public partial class MainWindow
     private void OnSendBackToReviewRequested()
     {
         if (active != null || entryState == null || reviewState == null) return;
+        importRun = null;
+        finished = false;
         reviewState.UnfreezeAfterPause();
         entryState.EnterReview();
         SyncEntryHostVisibility();

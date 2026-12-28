@@ -351,6 +351,12 @@ public sealed class ImportEntryState
         Page = EntryPage.Classic;
     }
 
+    public void EnterFamily()
+    {
+        if (Busy) return;
+        Page = EntryPage.Family;
+    }
+
     public void EnterMedia()
     {
         if (Busy) return;

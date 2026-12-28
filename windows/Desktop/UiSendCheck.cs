@@ -81,10 +81,11 @@ internal static partial class UiSelfCheck
         int uploadedFiles = 0;
         var uploadedIds = new List<string>();
         int queuedTotal = 0;
-        bool allowFinishBg = false;
+        int bgStageMode = 0; // 0: processing with added=0, 1: processing with added>0, 2: complete
         var uploadMidpoint = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseUpload = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var bgHandoffSeen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var bgAddedSeen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var openedUrls = new List<string>();
         string batchId = "0123456789abcdef0123456789abcdef";
 
@@ -123,7 +124,7 @@ internal static partial class UiSelfCheck
                             status = idx < Math.Max(0, uploadedIds.Count - 2) ? "published" : "ready"
                         }).ToArray();
                     }
-                    return JsonWire(new { published = allowFinishBg, files });
+                    return JsonWire(new { published = bgStageMode >= 2, files });
                 }
                 if (req.Method == HttpMethod.Post && path == $"/api/uploads/batches/{batchId}/files")
                 {
@@ -152,9 +153,37 @@ internal static partial class UiSelfCheck
                         return JsonWire(new { accepted = queuedTotal });
                     int waiting = Math.Min(2, queuedTotal);
                     int added = Math.Max(0, queuedTotal - waiting);
-                    if (!allowFinishBg)
+                    if (bgStageMode == 0)
                     {
                         bgHandoffSeen.TrySetResult();
+                        return JsonWire(new
+                        {
+                            state = "processing",
+                            total = queuedTotal,
+                            @checked = queuedTotal,
+                            added = 0,
+                            alreadyInAlbum = 0,
+                            waiting = 0,
+                            failed = 0,
+                            blocked = 0,
+                            processing = new
+                            {
+                                state = "processing",
+                                secondsRemaining = 120,
+                                stages = new object[]
+                                {
+                                    new { module = "documents", done = queuedTotal, total = queuedTotal, active = false, failed = false },
+                                    new { module = "nudity", done = queuedTotal, total = queuedTotal, active = false, failed = false },
+                                    new { module = "faces", done = Math.Max(1, queuedTotal / 2), total = queuedTotal, active = true, failed = false },
+                                    new { module = "series", done = 0, total = queuedTotal, active = false, failed = false },
+                                    new { module = "covers", done = 0, total = queuedTotal, active = false, failed = false }
+                                }
+                            }
+                        });
+                    }
+                    if (bgStageMode == 1)
+                    {
+                        bgAddedSeen.TrySetResult();
                         return JsonWire(new
                         {
                             state = "processing",
@@ -168,12 +197,12 @@ internal static partial class UiSelfCheck
                             processing = new
                             {
                                 state = "processing",
-                                secondsRemaining = 120,
+                                secondsRemaining = 60,
                                 stages = new object[]
                                 {
                                     new { module = "documents", done = queuedTotal, total = queuedTotal, active = false, failed = false },
                                     new { module = "nudity", done = queuedTotal, total = queuedTotal, active = false, failed = false },
-                                    new { module = "faces", done = Math.Max(1, queuedTotal / 2), total = queuedTotal, active = true, failed = false },
+                                    new { module = "faces", done = queuedTotal - 1, total = queuedTotal, active = true, failed = false },
                                     new { module = "series", done = 0, total = queuedTotal, active = false, failed = false },
                                     new { module = "covers", done = 0, total = queuedTotal, active = false, failed = false }
                                 }
@@ -293,14 +322,15 @@ internal static partial class UiSelfCheck
                 "Sending entered Uploading phase with KeepOpenCard and StopSendingButton visible");
             await FlushRenderAsync(window);
 
-            // Card 150 rules: CanCloseWindow MUST be false while uploading, and Stop is NOT the AccentButtonStyle!
+            // Card 150 rules: CanCloseWindow MUST be false while uploading, Stop is NOT AccentButtonStyle,
+            // and "Your first photos are ready" MUST NOT appear while uploading (BgAdded == 0)!
             Check(!send.CanCloseWindow && !sendView.CanCloseCard.IsVisible,
                 "CanCloseWindow and 'You can close this window' must be FALSE/hidden while uploading");
             var accentStyle = sendView.TryFindResource("AccentButtonStyle");
             Check(sendView.StopSendingButton.Style == null || !ReferenceEquals(sendView.StopSendingButton.Style, accentStyle),
                 "StopSendingButton must NOT use AccentButtonStyle (Card 150: Stop is not the main button)");
-            Check(sendView.FirstPhotosCard.IsVisible,
-                "FirstPhotosCard should appear once initial photos have been uploaded");
+            Check(!send.ShowFirstPhotosReadyCard && !sendView.FirstPhotosCard.IsVisible,
+                "FirstPhotosCard must NOT appear while uploading before the album reports added > 0");
             Check(AutomationProperties.GetHeadingLevel(sendView.TitleText) == AutomationHeadingLevel.Level1,
                 "Send TitleText must expose HeadingLevel Level1");
             VerifySendBounds(sendView, $"sending-{themeTag}");
@@ -309,6 +339,7 @@ internal static partial class UiSelfCheck
             steps.Add("step12-uploading-verified");
 
             // 3. Release upload -> Background Handoff phase ("You can close this window" + stages)!
+            //    First with added=0 (card MUST stay hidden), then with added>0 (card appears)!
             releaseUpload.TrySetResult();
             await bgHandoffSeen.Task.WaitAsync(TimeSpan.FromSeconds(15));
             await WaitUntil(() => send.Phase == SendPhase.BackgroundHandoff && send.CanCloseWindow
@@ -316,15 +347,22 @@ internal static partial class UiSelfCheck
                 && sendView.CloseBackgroundButton.IsVisible,
                 "Sending transitioned to BackgroundHandoff with CanCloseWindow=true and processing stages");
             await FlushRenderAsync(window);
+            Check(!send.ShowFirstPhotosReadyCard && !sendView.BackgroundBrowseCard.IsVisible,
+                "BackgroundBrowseCard ('Your first photos are ready') must stay hidden while BgAdded == 0");
             VerifySendBounds(sendView, $"background-{themeTag}");
             if (themeTag == "hc")
                 await VerifySend200DpiAsync(window, sendView, shotsDir, steps);
             else
                 await TakeConnectShot(window, shotsDir, $"step12-background-{themeTag}");
+
+            bgStageMode = 1;
+            await bgAddedSeen.Task.WaitAsync(TimeSpan.FromSeconds(15));
+            await WaitUntil(() => send.BgAdded > 0 && sendView.BackgroundBrowseCard.IsVisible,
+                "BackgroundBrowseCard must appear once the album actually reports BgAdded > 0");
             steps.Add("step12-background-handoff-verified");
 
             // 4. Complete background processing -> Finished phase ("Your import is complete" + "2 need a look" + Review 2 + Open album + Done)!
-            allowFinishBg = true;
+            bgStageMode = 2;
             if (window.FluentSendTask is { } sendTask)
                 await sendTask.WaitAsync(TimeSpan.FromSeconds(15));
             await WaitUntil(() => send.Phase == SendPhase.Finished && sendView.FinishedPanel.IsVisible
@@ -349,31 +387,49 @@ internal static partial class UiSelfCheck
                 $"Expected Open album button to open album origin, got '{openedUrls[^1]}'");
             steps.Add("step12-finished-verified");
 
-            // 5. Done resets cleanly to Source!
-            Click(sendView.DoneButton);
+            // 5. Point 2: From Finished, open Settings -> click Change... -> must open Family with library loaded!
+            window.OpenNewSettings(EntryPage.Sending, SettingsMode.Main);
+            await WaitUntil(() => entry.Page == EntryPage.Settings && settingsView.ChangePeopleButton.IsVisible,
+                "Settings opened from Finished page");
+            Click(settingsView.ChangePeopleButton);
+            await WaitUntil(() => entry.Page == EntryPage.Family && ReferenceEquals(window.NewEntryHost.Content, famView),
+                "Change... from Finished Settings must open Family with library still loaded");
+            steps.Add("step12-change-from-finished-verified");
+
+            // Return to Source via Start over confirmation to verify clean reset.
+            window.OpenNewSettings(EntryPage.Family, SettingsMode.StartOverConfirm);
+            await WaitUntil(() => entry.Page == EntryPage.Settings && settings.Mode == SettingsMode.StartOverConfirm,
+                "Start over confirmation opened from Family");
+            Click(settingsView.PrimaryButton);
             await WaitUntil(() => entry.Page == EntryPage.Source && ReferenceEquals(window.NewEntryHost.Content, entryView),
-                "Done button must reset cleanly to EntryPage.Source");
+                "Start over must reset cleanly to EntryPage.Source");
             steps.Add("step12-done-reset-verified");
         }
         finally
         {
             releaseUpload.TrySetResult();
-            allowFinishBg = true;
+            bgStageMode = 2;
             window.Close();
         }
 
-        // Part B (light): Stop sending -> Paused -> Back to review unfreezes Review!
+        // Part B (light): Stop -> Paused -> Change... + Back to review, Close closes window + restart album name,
+        //                 and Stop during videos -> (a) Back to review + edit ticks vs (b) Resume import!
         if (themeTag == "light")
         {
-            await VerifyPauseAndBackToReviewAsync(url, folder, stateDir, secureInfo, limits, secret, json);
+            await VerifyPauseAndBackToReviewAsync(url, folder, stateDir, secureInfo, limits, secret, json, steps);
             steps.Add("step12-pause-back-verified");
+
+            await VerifyCloseAndRestartAlbumNameAsync(url, folder, stateDir, secureInfo, limits, secret, json);
+            steps.Add("step12-close-and-restart-verified");
+
+            await VerifyStopDuringVideosBackVsResumeAsync(url, stateDir, secureInfo, limits, secret, json, steps);
         }
 
         return $"Step 12 Part 1 ({themeTag}) verified";
     }
 
     private static async Task VerifyPauseAndBackToReviewAsync(
-        string url, string folder, string stateDir, AlbumInfo secureInfo, Limits limits, byte[] secret, JsonSerializerOptions json)
+        string url, string folder, string stateDir, AlbumInfo secureInfo, Limits limits, byte[] secret, JsonSerializerOptions json, List<string> steps)
     {
         string pauseDir = Path.Combine(stateDir, "step12-pause");
         Directory.CreateDirectory(pauseDir);
@@ -453,9 +509,21 @@ internal static partial class UiSelfCheck
             await WaitUntil(() => send.Phase == SendPhase.Paused && sendView.ResumeButton.IsVisible && sendView.BackToReviewButton.IsVisible,
                 "Stop sending must enter Paused phase with Resume import and Back to review");
 
-            Click(sendView.BackToReviewButton);
+            // Point 2: From Paused, open Settings -> click Change... -> must open Family!
+            window.OpenNewSettings(EntryPage.Sending, SettingsMode.Main);
+            await WaitUntil(() => entry.Page == EntryPage.Settings && window.SettingsView!.ChangePeopleButton.IsVisible,
+                "Settings opened from Paused page");
+            Click(window.SettingsView!.ChangePeopleButton);
+            await WaitUntil(() => entry.Page == EntryPage.Family && ReferenceEquals(window.NewEntryHost.Content, famView),
+                "Change... from Paused Settings must open Family with library still loaded");
+            steps.Add("step12-change-from-paused-verified");
+
+            // Return to Review and confirm Review is unfrozen!
+            Click(famView.ChooseMediaButton);
+            await WaitUntil(() => entry.Page == EntryPage.Media && !window.IsBusy, "Paused->Family->Media");
+            await window.CheckSelectionInMediaAsync();
             await WaitUntil(() => entry.Page == EntryPage.Review && !review.FrozenForSend,
-                "Back to review must return to EntryPage.Review and unfreeze editing");
+                "Review after Change... from Paused must be unfrozen for a new Send");
         }
         finally
         {

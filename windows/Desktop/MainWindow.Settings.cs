@@ -98,17 +98,10 @@ public partial class MainWindow
         ApplySettingsDraft();
         if (selection != null && library != null)
         {
-            entryState.CloseSettings();
-            if (entryState.Page != EntryPage.Family)
-            {
-                // Navigate directly to Family rules while keeping loaded library and album connection.
-                while (entryState.Page != EntryPage.Family && entryState.Page != EntryPage.Code && entryState.Page != EntryPage.Source)
-                {
-                    if (!entryState.GoBack(videosOnly: false)) break;
-                }
-                if (entryState.Page == EntryPage.Code && entryState.IsConnected)
-                    entryState.BeginConnect();
-            }
+            importRun = null;
+            finished = false;
+            reviewState?.UnfreezeAfterPause();
+            entryState.EnterFamily();
         }
         else
         {

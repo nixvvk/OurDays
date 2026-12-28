@@ -181,12 +181,18 @@ internal static partial class DesktopUiCheck
                 && rSend.Steps.Contains("step12-uploading-verified")
                 && rSend.Steps.Contains("step12-background-handoff-verified")
                 && rSend.Steps.Contains("step12-finished-verified")
+                && rSend.Steps.Contains("step12-change-from-finished-verified")
                 && rSend.Steps.Contains("step12-done-reset-verified"),
                 $"P4 run 13 (send-ui {tag}) failed: {rSend.Error}");
             if (tag == "hc")
                 Assert(rSend.Steps.Contains("step12-hc-200-verified"), $"Expected step12-hc-200-verified in {tag}");
             if (tag == "light")
-                Assert(rSend.Steps.Contains("step12-pause-back-verified"), "Expected step12-pause-back-verified in light");
+                Assert(rSend.Steps.Contains("step12-pause-back-verified")
+                    && rSend.Steps.Contains("step12-change-from-paused-verified")
+                    && rSend.Steps.Contains("step12-close-and-restart-verified")
+                    && rSend.Steps.Contains("step12-video-stop-back-verified")
+                    && rSend.Steps.Contains("step12-video-stop-resume-verified"),
+                    "Expected all Step 12 Part 1 edge checks verified in light");
         }
     }
 }

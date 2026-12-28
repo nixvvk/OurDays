@@ -291,9 +291,10 @@ public partial class MainWindow
         VideoAppList.IsEnabled = false;         // a run keeps to what was chosen before it began
         if (importRun == null)
         {
-            var videosToSend = videos ? VideosToSend() : null;
+            var rawVideos = videos ? VideosToSend() : null;
+            var videosToSend = rawVideos is { Count: > 0 } ? rawVideos : null;
             BeginLastImportRun(videosToSend ?? videoChoice?.Review);
-            importRun = new ImportRun(VideosOnly || (videos && selection!.Count == 0) ? null : selection, videosToSend, ProfileKey(), store);
+            importRun = new ImportRun(VideosOnly || (videosToSend != null && selection!.Count == 0) ? null : selection, videosToSend, ProfileKey(), store);
         }
         var videoProgress = new Progress<VideoProgress>(p => { if (active != null && !finished) ShowVideoProgress(p); });
         try { return await importRun.Send(client, progress, videoProgress, runProgress, stop, preMatched, disputed, pollInterval: SendPollIntervalOverride, onBytesUploaded: _ => NotifyFluentSendBytesUploaded()); }

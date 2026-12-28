@@ -26,6 +26,7 @@ public partial class MainWindow : Window
     private int step;
     private bool finished, rulesChanged, syncingStartDate, syncingSender, syncingScans, syncingArchived, syncingUnlabelled, handedOffDuringSend, anythingArrivedInSend;
     private Uri? activeAlbumAddress;
+    private string? activeAlbumName;
     private ExactCompareResult? exactCompare;
     private string? exactAdminCookie;
     private HashSet<string>? exactMatchedIds;
@@ -1334,6 +1335,7 @@ public partial class MainWindow : Window
         finished = false;
         handedOffDuringSend = false;
         activeAlbumAddress = null;
+        activeAlbumName = null;
         selection = null;
         ForgetVideos();
         ResetLastImportState();

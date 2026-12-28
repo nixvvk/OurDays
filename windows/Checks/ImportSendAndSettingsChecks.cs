@@ -32,11 +32,11 @@ static class ImportSendAndSettingsChecks
         Check(s.HeadingText(uk: true) == "Надсилання до альбому «Willow family»", $"Unexpected UK sending title: '{s.HeadingText(uk: true)}'");
         Check(s.SubtitleText(uk: false).Contains("3 items already in the album"), $"Expected already-known note in subtitle, got '{s.SubtitleText(uk: false)}'");
 
-        // 2. Photo progress updates counts, progress bar, and enables FirstPhotosReady card, but CanCloseWindow stays FALSE.
+        // 2. Photo progress updates counts and progress bar, but neither CanCloseWindow nor FirstPhotosReady is true yet.
         s.ApplyProgressText("Sending photo 4 of 10…", uk: false);
         Check(s.SentCount == 4 && s.TotalCount == 12 && !s.IsIndeterminate && s.ProgressPercent > 30,
             $"Expected determinate progress 4/12, got {s.SentCount}/{s.TotalCount} ({s.ProgressPercent:F1}%)");
-        Check(s.ShowFirstPhotosReadyCard, "First photos ready card should show once photos arrived");
+        Check(!s.ShowFirstPhotosReadyCard, "First photos ready card must stay FALSE until the album actually reports BgAdded > 0");
         Check(!s.CanCloseWindow, "CanCloseWindow must stay FALSE while photos are uploading");
 
         // 3. Retry notice sets and clears cleanly.
@@ -52,7 +52,8 @@ static class ImportSendAndSettingsChecks
         Check(Math.Abs(s.ProgressPercent - 25.0) < 0.5 && s.StatusHeadline.Contains("Video 1 of 2"),
             $"Unexpected video progress: {s.StatusHeadline} ({s.ProgressPercent:F1}%)");
 
-        // 5. Background handoff after all files reach the album -> CanCloseWindow becomes TRUE!
+        // 5. Background handoff after all files reach the album -> CanCloseWindow becomes TRUE,
+        //    and ShowFirstPhotosReadyCard stays FALSE while Added == 0, turning TRUE only once Added > 0!
         var stages = new ProcessingStage[]
         {
             new("documents", 10, 10, Active: false, Failed: false),
@@ -61,10 +62,17 @@ static class ImportSendAndSettingsChecks
         };
         s.ApplyBackgroundProgress(new BackgroundRunProgress(
             State: "processing", HandedOff: true, TrackingProcessing: true,
-            Total: 10, Checked: 10, Added: 6, AlreadyInAlbum: 2, Waiting: 2, Failed: 0, Blocked: 0,
+            Total: 10, Checked: 10, Added: 0, AlreadyInAlbum: 0, Waiting: 0, Failed: 0, Blocked: 0,
             SecondsRemaining: 120, Stages: stages));
         Check(s.Phase == SendPhase.BackgroundHandoff && s.CanCloseWindow && !s.HasRemainingVideos,
             "CanCloseWindow must become TRUE once all files have been handed off to the album");
+        Check(!s.ShowFirstPhotosReadyCard, "First photos ready card must stay FALSE while BgAdded == 0");
+
+        s.ApplyBackgroundProgress(new BackgroundRunProgress(
+            State: "processing", HandedOff: true, TrackingProcessing: true,
+            Total: 10, Checked: 10, Added: 6, AlreadyInAlbum: 2, Waiting: 2, Failed: 0, Blocked: 0,
+            SecondsRemaining: 120, Stages: stages));
+        Check(s.ShowFirstPhotosReadyCard, "First photos ready card becomes TRUE once BgAdded > 0");
         Check(s.HeadingText(uk: false) == "Your files have reached the album",
             $"Unexpected handoff title: '{s.HeadingText(uk: false)}'");
         Check(s.HeadingText(uk: true) == "Ваші файли надійшли до альбому",
@@ -103,14 +111,16 @@ static class ImportSendAndSettingsChecks
         Check(details.Contains("Could not add 2 items") && details.Contains("refused 1") && details.Contains("Disk nearly full"),
             $"Expected detailed attention note, got '{details}'");
 
-        // 9. HandedOffClosed after closing early during background handoff.
-        s.BeginFollowBackground("Willow family", "Google Photos Takeout", receivedCount: 12, uk: false);
-        Check(s.Phase == SendPhase.BackgroundHandoff && s.CanCloseWindow && s.ShowFirstPhotosReadyCard,
-            "BeginFollowBackground starts directly in BackgroundHandoff with CanCloseWindow=true");
-        s.FinishHandedOffClosed();
-        Check(s.Phase == SendPhase.HandedOffClosed && s.CanCloseWindow
-            && s.HeadingText(uk: false) == "Files handed off to the album",
-            "FinishHandedOffClosed heading mismatch");
+        // 9. BeginFollowBackground without known album name uses "Your album" (not URL) until SetAlbumName is called.
+        s.BeginFollowBackground("", "Google Photos Takeout", receivedCount: 12, uk: false);
+        Check(s.Phase == SendPhase.BackgroundHandoff && s.CanCloseWindow && !s.ShowFirstPhotosReadyCard,
+            "BeginFollowBackground starts in BackgroundHandoff with CanCloseWindow=true and ShowFirstPhotosReadyCard=false");
+        Check(s.SubtitleText(uk: false).StartsWith("Your album ·", StringComparison.Ordinal)
+            && s.SubtitleText(uk: true).StartsWith("Ваш альбом ·", StringComparison.Ordinal),
+            $"Expected friendly fallback before connect, got '{s.SubtitleText(uk: false)}'");
+        s.SetAlbumName("Willow family");
+        Check(s.SubtitleText(uk: false).StartsWith("Willow family ·", StringComparison.Ordinal),
+            $"Expected album name after SetAlbumName, got '{s.SubtitleText(uk: false)}'");
     }
 
     private static void CheckSettingsStateInvariants()
@@ -170,6 +180,10 @@ static class ImportSendAndSettingsChecks
             "CloseSettings must return to Review");
         entry.EnterSending();
         Check(entry.Page == EntryPage.Sending, "EnterSending must transition to EntryPage.Sending");
+        Check(entry.OpenSettings(EntryPage.Sending) && entry.Page == EntryPage.Settings,
+            "OpenSettings from Sending must open Settings");
+        entry.EnterFamily();
+        Check(entry.Page == EntryPage.Family, "EnterFamily from Settings must open Family even when opened from Sending");
         string status = entry.StatusLineWithoutStep("Our Days 0.1.0", uk: false);
         Check(status == "Sending for Mira · Our Days 0.1.0" && !status.Contains("Step "),
             $"StatusLineWithoutStep must omit Step prefix: '{status}'");

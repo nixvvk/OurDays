@@ -281,6 +281,7 @@ public partial class MainWindow
                 : new SendsForPerson(m, dest.Info.Members.FirstOrDefault(x => string.Equals(x.Id, m, StringComparison.Ordinal))?.Name ?? m);
             codeOffered = dest.Info.People == 1;
             activeAlbumAddress = dest.Address;
+            activeAlbumName = dest.Info.Album;
             return;
         }
 

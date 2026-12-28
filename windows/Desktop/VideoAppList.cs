@@ -51,6 +51,15 @@ public partial class MainWindow
     {
         var send = VideoChoice.Make(selection!, videoLibrary!, videoOffer!.Limits!, LongVideosCheck.IsChecked == true).Review;
         VideoAppChoice.Apply(send, leftOutApps);
+        if (newUiEnabled && reviewState != null)
+        {
+            foreach (var video in send.Library.Photos)
+            {
+                string key = ImportReviewState.VideoKey(video.Relative);
+                if (reviewState.TryGetItem(key) != null && !reviewState.IsTicked(key))
+                    send.Remove(video);
+            }
+        }
         return send;
     }
 

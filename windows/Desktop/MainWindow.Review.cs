@@ -55,7 +55,9 @@ public partial class MainWindow
         if (reviewState == null || reviewView == null || selection == null) return;
         var saved = LoadCurrentSavedAlbum();
         Photo[]? readyVideos = mediaState?.WantsVideos == true && videoChoice != null
-            ? videoChoice.Review.Library.Photos.Where(p => videoChoice.Review.Get(p) != null).ToArray()
+            ? (videoPreview is { Items.Length: > 0 }
+                ? videoPreview.Items
+                : videoChoice.Review.Library.Photos.Where(p => videoChoice.Review.Get(p) != null || videoChoice.Review.UntickedRelatives.Contains(p.Relative)).ToArray())
             : null;
 
         IReadOnlySet<string> sureIds = mediaState?.FamilySearchSureIds ?? (IReadOnlySet<string>)new HashSet<string>();

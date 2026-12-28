@@ -116,7 +116,7 @@ public partial class ImportSendView : UserControl
         UploadingPanel.Visibility = state.Phase == SendPhase.Uploading ? Visibility.Visible : Visibility.Collapsed;
         BackgroundPanel.Visibility = state.Phase == SendPhase.BackgroundHandoff ? Visibility.Visible : Visibility.Collapsed;
         PausedPanel.Visibility = state.Phase == SendPhase.Paused ? Visibility.Visible : Visibility.Collapsed;
-        FinishedPanel.Visibility = state.Phase is SendPhase.Finished or SendPhase.HandedOffClosed ? Visibility.Visible : Visibility.Collapsed;
+        FinishedPanel.Visibility = state.Phase == SendPhase.Finished ? Visibility.Visible : Visibility.Collapsed;
 
         // Footer reset
         BackToReviewButton.Visibility = Visibility.Collapsed;
@@ -141,7 +141,6 @@ public partial class ImportSendView : UserControl
                 SyncPaused(T);
                 break;
             case SendPhase.Finished:
-            case SendPhase.HandedOffClosed:
                 SyncFinished(T, uk);
                 break;
         }
@@ -274,45 +273,31 @@ public partial class ImportSendView : UserControl
 
     private void SyncFinished(Func<string, string, string> T, bool uk)
     {
-        if (state.Phase == SendPhase.HandedOffClosed)
+        AddedCard.Visibility = Visibility.Visible;
+        AddedCardTitle.Text = state.AddedCardTitle(uk);
+        AddedCardSubtitle.Text = state.AddedCardSubtitle(uk);
+
+        WaitingCard.Visibility = state.WaitingTotal > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (state.WaitingTotal > 0)
         {
-            AddedCard.Visibility = Visibility.Visible;
-            AddedCardTitle.Text = T("All selected files reached the album", "Усі вибрані файли надійшли до альбому");
-            AddedCardSubtitle.Text = T(
-                "You can close Our Days now, or reopen later to check the final counts.",
-                "Можна закрити Our Days зараз або відкрити пізніше, щоб перевірити підсумки.");
-            WaitingCard.Visibility = Visibility.Collapsed;
-            AlreadyCard.Visibility = Visibility.Collapsed;
-            AttentionCard.Visibility = Visibility.Collapsed;
+            WaitingCardTitle.Text = state.WaitingCardTitle(uk);
+            WaitingCardSubtitle.Text = state.WaitingCardSubtitle(uk);
+            ReviewWaitingButton.Content = state.ReviewWaitingButtonText(uk);
         }
-        else
+
+        AlreadyCard.Visibility = state.AlreadyTotal > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (state.AlreadyTotal > 0)
         {
-            AddedCard.Visibility = Visibility.Visible;
-            AddedCardTitle.Text = state.AddedCardTitle(uk);
-            AddedCardSubtitle.Text = state.AddedCardSubtitle(uk);
+            AlreadyCardTitle.Text = state.AlreadyCardTitle(uk);
+            AlreadyCardSubtitle.Text = state.AlreadyCardSubtitle(uk);
+        }
 
-            WaitingCard.Visibility = state.WaitingTotal > 0 ? Visibility.Visible : Visibility.Collapsed;
-            if (state.WaitingTotal > 0)
-            {
-                WaitingCardTitle.Text = state.WaitingCardTitle(uk);
-                WaitingCardSubtitle.Text = state.WaitingCardSubtitle(uk);
-                ReviewWaitingButton.Content = state.ReviewWaitingButtonText(uk);
-            }
-
-            AlreadyCard.Visibility = state.AlreadyTotal > 0 ? Visibility.Visible : Visibility.Collapsed;
-            if (state.AlreadyTotal > 0)
-            {
-                AlreadyCardTitle.Text = state.AlreadyCardTitle(uk);
-                AlreadyCardSubtitle.Text = state.AlreadyCardSubtitle(uk);
-            }
-
-            string attention = state.AttentionDetailsText(uk);
-            AttentionCard.Visibility = string.IsNullOrWhiteSpace(attention) ? Visibility.Collapsed : Visibility.Visible;
-            if (!string.IsNullOrWhiteSpace(attention))
-            {
-                AttentionCardTitle.Text = T("Notes from this import", "Примітки до цього імпорту");
-                AttentionCardBody.Text = attention;
-            }
+        string attention = state.AttentionDetailsText(uk);
+        AttentionCard.Visibility = string.IsNullOrWhiteSpace(attention) ? Visibility.Collapsed : Visibility.Visible;
+        if (!string.IsNullOrWhiteSpace(attention))
+        {
+            AttentionCardTitle.Text = T("Notes from this import", "Примітки до цього імпорту");
+            AttentionCardBody.Text = attention;
         }
 
         StartOverButton.Content = T("Start over", "Почати спочатку");

@@ -9,8 +9,7 @@ public enum SendPhase
     Uploading,
     BackgroundHandoff,
     Paused,
-    Finished,
-    HandedOffClosed
+    Finished
 }
 
 /// Pure-C# state machine for the Step 12 Fluent Sending, Background Handoff, Paused, and Finished pages.
@@ -83,14 +82,13 @@ public sealed partial class ImportSendState
     public int AccountedTotal => AddedTotal + WaitingTotal + AlreadyTotal + FailedTotal;
 
     /// Card 150 rule: "You can close this window" ONLY when all selected files have reached the album
-    /// and no videos remain to upload on this PC (or the import is already finished/handed off).
+    /// and no videos remain to upload on this PC (or the import is already finished).
     public bool CanCloseWindow =>
-        Phase is SendPhase.Finished or SendPhase.HandedOffClosed
+        Phase == SendPhase.Finished
         || (Phase == SendPhase.BackgroundHandoff && HandedOff && !HasRemainingVideos);
 
-    /// Show "Your first photos are ready" only once something has actually reached the album.
-    public bool ShowFirstPhotosReadyCard =>
-        AnyArrivedInAlbum || BgAdded > 0 || (HandedOff && BgTotal > 0);
+    /// Show "Your first photos are ready" ONLY when the album has genuinely added at least one item.
+    public bool ShowFirstPhotosReadyCard => BgAdded > 0;
 
     public bool NeedsAttention =>
         FailedTotal > 0
@@ -164,6 +162,11 @@ public sealed partial class ImportSendState
         StatusHeadline = ImportEntryState.T(uk, "Checking import progress…", "Перевіряємо стан імпорту…");
     }
 
+    public void SetAlbumName(string? albumName)
+    {
+        AlbumName = string.IsNullOrWhiteSpace(albumName) ? "" : albumName.Trim();
+    }
+
     public void MarkBytesUploaded()
     {
         AnyArrivedInAlbum = true;
@@ -172,7 +175,7 @@ public sealed partial class ImportSendState
     public void ApplyProgressText(string rawProgress, bool? uk = null, Func<string, string>? translate = null)
     {
         if (string.IsNullOrWhiteSpace(rawProgress)) return;
-        if (Phase is SendPhase.Finished or SendPhase.HandedOffClosed) return;
+        if (Phase == SendPhase.Finished) return;
 
         string Translate(string text) => translate != null ? translate(text) : TranslateKnownProgress(text, uk);
 
@@ -215,7 +218,7 @@ public sealed partial class ImportSendState
 
     public void ApplyVideoProgress(VideoProgress p, bool? uk = null)
     {
-        if (Phase is SendPhase.Finished or SendPhase.HandedOffClosed) return;
+        if (Phase == SendPhase.Finished) return;
 
         // Videos are still uploading on this PC — never claim the window can be closed yet.
         HasRemainingVideos = true;
@@ -267,7 +270,7 @@ public sealed partial class ImportSendState
 
     public void ApplyBackgroundProgress(BackgroundRunProgress bg)
     {
-        if (Phase is SendPhase.Finished or SendPhase.HandedOffClosed) return;
+        if (Phase == SendPhase.Finished) return;
         RetryNotice = null;
 
         // ImportRun only delivers BackgroundRunProgress on our caller channel once videos are done
@@ -298,14 +301,6 @@ public sealed partial class ImportSendState
         PauseMessage = message;
         IsProcessingOnAlbumResume = processingOnAlbum;
         CanReturnToReview = canReturnToReview && !processingOnAlbum;
-        RetryNotice = null;
-    }
-
-    public void FinishHandedOffClosed()
-    {
-        Phase = SendPhase.HandedOffClosed;
-        HandedOff = true;
-        HasRemainingVideos = false;
         RetryNotice = null;
     }
 
@@ -384,9 +379,6 @@ public sealed partial class ImportSendState
         SendPhase.BackgroundHandoff => ImportEntryState.T(uk,
             "Your files have reached the album",
             "Ваші файли надійшли до альбому"),
-        SendPhase.HandedOffClosed => ImportEntryState.T(uk,
-            "Files handed off to the album",
-            "Файли передано в альбом"),
         SendPhase.Paused => IsProcessingOnAlbumResume
             ? ImportEntryState.T(uk, "Check the album’s progress", "Перевірте стан імпорту в альбомі")
             : ImportEntryState.T(uk, "Your import paused", "Імпорт призупинено"),
@@ -415,8 +407,12 @@ public sealed partial class ImportSendState
             }
             case SendPhase.BackgroundHandoff:
             {
-                var parts = new List<string>();
-                if (!string.IsNullOrWhiteSpace(AlbumName)) parts.Add(AlbumName);
+                var parts = new List<string>
+                {
+                    string.IsNullOrWhiteSpace(AlbumName)
+                        ? ImportEntryState.T(uk, "Your album", "Ваш альбом")
+                        : AlbumName
+                };
                 if (BgTotal > 0)
                 {
                     parts.Add(ImportEntryState.T(uk,
@@ -431,10 +427,6 @@ public sealed partial class ImportSendState
                 }
                 return string.Join(" · ", parts);
             }
-            case SendPhase.HandedOffClosed:
-                return ImportEntryState.T(uk,
-                    "Safe to close — the album will finish organizing in the background.",
-                    "Можна закрити програму — альбом завершить упорядкування у фоновому режимі.");
             case SendPhase.Paused:
                 return PauseMessage ?? ImportEntryState.T(uk,
                     "Your choices are saved. You can resume where you left off.",
