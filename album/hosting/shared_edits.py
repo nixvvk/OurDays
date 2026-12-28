@@ -7,24 +7,24 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs,quote,urlsplit,unquote
 if __package__:
- from . import admin_cookies,document_scan,downloads,error_log,held_names,import_review,home_rules,photo_shoots,photo_turns,privacy_scan,private_answers,space,stills,unreadable_files
+ from . import admin_cookies,admin_routes,document_scan,downloads,error_log,held_names,import_review,home_rules,photo_turns,privacy_scan,private_answers,space,stills,unreadable_files
  from .database import _readonly_db,_writable_db,now,opened
  from .archive import archive_fold
  from .edit_rules import DESIGNS,PHOTO_ID,REVIEW_KINDS,SITE_TEXTS,apply_design,before_birth,birth_date,conflict_message,family_file,legacy_design,person_key
  from .face_positions import migrate_faces
- from .people_review import PeopleReview,UnavailableFace
+ from .people_review import PeopleReview
  from .store import Store,archive_key,archive_load,member_group
  from .versions import check_compatible
  from .backup import (
   Backup,BACKUP_DATABASES,BACKUP_EVERY,BACKUP_FOLDER,BACKUP_MARK,BACKUP_README,BACKUP_RETRY,BACKUP_SILENCE,BAD_CATALOG,CHANGED_CATALOG,MISSING_SOURCE,OUTSIDE_ASSETS,PENDING_UPLOADS,
   archive_digests,backup_directory,backup_opener,backup_write,catalog_file,check_archive_copy,file_sha256,media_entry,media_list,missing_originals,same_file,selected_catalog,tree)
 else:
- import admin_cookies,document_scan,downloads,error_log,held_names,import_review,home_rules,photo_shoots,photo_turns,privacy_scan,private_answers,space,stills,unreadable_files
+ import admin_cookies,admin_routes,document_scan,downloads,error_log,held_names,import_review,home_rules,photo_turns,privacy_scan,private_answers,space,stills,unreadable_files
  from database import _readonly_db,_writable_db,now,opened
  from archive import archive_fold
  from edit_rules import DESIGNS,PHOTO_ID,REVIEW_KINDS,SITE_TEXTS,apply_design,before_birth,birth_date,conflict_message,family_file,legacy_design,person_key
  from face_positions import migrate_faces
- from people_review import PeopleReview,UnavailableFace
+ from people_review import PeopleReview
  from store import Store,archive_key,archive_load,member_group
  from versions import check_compatible
  from backup import (
@@ -34,10 +34,7 @@ PUBLIC_CA=Path('/etc/family-album-public/ca.crt')
 # Admin password hashes, one per line (created by the administrator with `shared_edits.py hash-password`).
 ADMIN_PASSWORD_FILE=Path(os.environ.get('FAMILY_ALBUM_ADMIN_PASSWORD_FILE','/etc/family-album/admin-password'))
 ADMIN_COOKIE=admin_cookies.LEGACY;ADMIN_SESSION_SECONDS=12*3600;ADMIN_MAX_FAILURES=5;ADMIN_FAILURE_WINDOW=900;PBKDF2_ROUNDS=600000
-# Largest request body the admin routes accept; routes that carry a list of photo IDs need more than the default 4 KB.
-ADMIN_REQUEST_LIMITS={'/api/admin/import/suggestions':32768,'/api/admin/homes/preview':524288,'/api/admin/homes/place':65536,'/api/admin/homes/apply':524288,'/api/admin/turns':524288,'/api/admin/import/members':32768,'/api/admin/import/update/apply':2*1024*1024,'/api/admin/import/update/preview':2*1024*1024,'/api/admin/held/add-many':196608,'/api/admin/members':32768,'/api/admin/restore-many':131072,'/api/admin/delete-many':131072,'/api/admin/review/decide':131072,'/api/admin/held/decide':32768}
 REVIEW_PAGE=120
-ADMIN_REQUEST_LIMITS['/api/admin/pets']=32768  # Up to 200 photo IDs in one review.
 STACK_CHANCE=.15  # a group is stacked automatically when the chance that the family keeps more than one of its frames is at most this
 STACK_PAGE=24    # automatic stacks sent to the admin page at a time
 HELD_PAGE=24     # the same for held uploads of the unsure kind
@@ -2962,376 +2959,42 @@ class Handler(BaseHTTPRequestHandler):
   return self.send_jpeg(image,'private, no-store',use_etag=True)
  def admin_cookie_name(self):return getattr(self.server,'admin_cookie',ADMIN_COOKIE)
  def admin_token(self):return admin_cookies.read_token(self.headers.get('Cookie',''),self.admin_cookie_name())
+ ROBOTS=[('X-Robots-Tag','noindex, nofollow')]
+ def login_headers(self,token):
+  return admin_cookies.login_headers(self.admin_cookie_name(),token,ADMIN_SESSION_SECONDS,self.secure_request())
  def admin_request(self,method,path):
-  admin=self.server.admin;robots=[('X-Robots-Tag','noindex, nofollow')]
+  """All checks of a request of the admin page, in this order. admin_routes.TABLE says who may ask, how much, and who answers."""
+  admin=self.server.admin;robots=self.ROBOTS
   if not self.from_lan():return self.reply(403,{'error':'This page is available only from the home network'},robots)
-  token=self.admin_token();name=admin.who(token);signed_in=name is not None;admin.actor.name=name or ''
+  token=self.admin_token();name=admin.who(token);admin.actor.name=name or ''
   try:
-   name_route=path in ('/api/admin/import/update/preview','/api/admin/import/update/apply',
-                       '/api/admin/import/update/undo','/api/admin/import/update/history')
-   member_route=path=='/api/admin/import/members'
-   if name_route or member_route:
+   here=admin_routes.matching(path)
+   route,parts=next(((r,found) for r,found in here if r.method in (method,'ANY')),(None,()))
+   who=route.who if route else admin_routes.ADMIN
+   if any(r.who==admin_routes.HTTPS for r,_ in here):
     if not self.secure_request() or self.headers.get_all('Origin')!=['https://'+self.headers.get('Host','')]:
      return self.reply(403,{'error':'Invalid request origin'},robots)
-   if method=='GET' and path=='/api/admin/session':return self.reply(200,{'configured':admin.configured(),'authenticated':signed_in,'accounts':bool(admin.accounts()),'name':name or '',**({'setup':True} if admin.setup.open() else {}),**({'waiting':admin.inbox(session=True)['total']} if signed_in else {})},robots)
-   if method=='POST' and path=='/api/admin/music':
-    if not signed_in:return self.reply(401,{'error':'Sign-in needed: enter the administrator password'},robots)
+   payload={}
+   if who==admin_routes.FILE:
+    if name is None:return self.reply(401,{'error':'Sign-in needed: enter the administrator password'},robots)
     expected=('https://' if self.secure_request() else 'http://')+self.headers.get('Host','')
     if self.headers.get_all('Origin')!=[expected]:return self.reply(403,{'error':'Invalid request origin'},robots)
-    try:from . import music
-    except ImportError:import music
-    return self.reply(200,music.upload(admin.store,self),robots)
-   payload={}
-   if method=='POST':
+   elif method=='POST':
     if self.headers.get('Content-Type','').split(';')[0]!='application/json':return self.reply(415,{'error':'JSON required'})
     size=int(self.headers.get('Content-Length','0'))
-    limit=ADMIN_REQUEST_LIMITS.get(path,65536 if path.startswith('/api/admin/highlights') else 131072 if path.startswith('/api/admin/events/') else 4096)
-    if not 0<size<=limit:raise ValueError('Invalid request size')
+    if not 0<size<=max((r.kb for r,_ in here),default=4)*1024:raise ValueError('Invalid request size')
     payload=json.loads(self._read_body(size))
     if not isinstance(payload,dict):raise ValueError('Invalid request')
-   if method=='POST' and path in ('/api/admin/login','/api/admin/setup'):
-    token=admin.setup.sign_up(self,payload) if path=='/api/admin/setup' else admin.login(payload.get('password'),payload.get('name'))
-    return self.reply(200,{'ok':True},robots+admin_cookies.login_headers(self.admin_cookie_name(),token,ADMIN_SESSION_SECONDS,self.secure_request()))
-   if method=='POST' and path=='/api/admin/logout':
-    if signed_in:admin.logout(token)
-    return self.reply(200,{'ok':True},robots+admin_cookies.logout_headers(self.admin_cookie_name(),self.headers.get('Cookie',''),token if signed_in else ''))
-   if not signed_in:return self.reply(401,{'error':'Sign-in needed: enter the administrator password'},robots)
-   if path.startswith('/api/admin/import/people') and hasattr(self.server,'apps'):return self.reply(*self.server.apps.request(method,path,payload),robots)
-   if method=='GET' and path=='/api/admin/places':
-    # Type a place instead of coordinates: names come from the gazetteer that ships with the album.
-    try:from . import trip_places
-    except ImportError:import trip_places
-    q=parse_qs(urlsplit(self.path).query).get('q',[''])[0][:80]
-    up=getattr(self.server,'uploads',None)
-    country=(lambda lat,lon:up.country({'lat':lat,'lon':lon})) if up else (lambda lat,lon:'')
-    return self.reply(200,{'places':trip_places.search(q,country)},robots)
-   merge_route=re.fullmatch(r'/api/admin/events/([^/]{1,200})/(nearby|merge|separate|move-out)',path)
-   if merge_route:
-    up=getattr(self.server,'uploads',None)
-    if not up:return self.reply(404,{'error':'Merging needs the home album service'},robots)
-    code,body=photo_shoots.event_action(up,admin,method,unquote(merge_route[1]),merge_route[2],payload,now())
-    return self.reply(code,body,robots)
-   if method=='POST' and path.startswith('/api/admin/events/'):
-    # Only a signed-in administrator edits events from the album page: title, place, notes, removed photos.
-    answer=self.server.store.save(unquote(path[len('/api/admin/events/'):]),payload,allow_separate=True)
-    if answer.get('deleted'):answer={k:answer[k] for k in ('ok','id','deleted','revision','updatedAt')}
-    return self.reply(200,answer,robots)
-   if path=='/api/admin/pets/scan' and method in ('GET','POST'):
-    try:from . import pet_review
-    except ImportError:import pet_review
-    with admin.lock:
-     if not hasattr(admin,'pet_scan'):admin.pet_scan=pet_review.Backfill(admin)
-    return self.reply(200,admin.pet_scan.request(payload if method=='POST' else None),robots)
-   if path=='/api/admin/privacy-scan':
-    if method=='POST':admin.privacy_scan.change(payload)
-    return self.reply(200,admin.privacy_scan.state(),robots)
-   if path=='/api/admin/document-scan':
-    if method=='POST':admin.document_scan.change(payload)
-    return self.reply(200,admin.document_scan.state(),robots)
-   if method=='GET' and path=='/api/admin/photo-counts':
-    return self.reply(200,admin.photo_counts(),robots)
-   if path=='/api/admin/turns':
-    if method=='GET':
-     offsets=parse_qs(urlsplit(self.path).query,keep_blank_values=True).get('offset',['0'])
-     if len(offsets)!=1 or not re.fullmatch('[0-9]{1,9}',offsets[0]):raise ValueError('Invalid request')
-     return self.reply(200,admin.turns.state(int(offsets[0])),robots)
-    action=payload.get('action')
-    if action=='start':admin.turns.start()
-    elif action=='stop':admin.turns.stop()
-    elif action=='save':return self.reply(200,admin.turns.save(payload),robots)
-    elif action=='save-many':return self.reply(200,admin.turns.save_many(payload.get('changes')),robots)
-    else:raise ValueError('Invalid request')
-    return self.reply(200,admin.turns.state(),robots)
-   if method=='POST' and member_route and hasattr(self.server,'name_checks'):
-    try:return self.reply(200,self.server.name_checks.add_members(payload),robots)
-    except FileExistsError:return self.reply(409,{'refresh':True},robots)
-   if method=='POST' and name_route and hasattr(self.server,'name_checks'):
-    verb=path.rsplit('/',1)[1]
-    try:
-     checks=self.server.name_checks
-     answer=checks.preview(token,payload) if verb=='preview' else checks.change(token,verb,payload)
-    except PermissionError:return self.reply(401,{'error':'Sign-in needed: enter the administrator password'},robots)
-    except (ValueError,TypeError):return self.reply(400,{'error':'Invalid request'},robots)
-    return self.reply(200,answer,robots)
-   if method=='GET' and path=='/api/admin/uploads/batches' and getattr(self.server,'uploads',None):
-    return self.reply(200,{'batches':self.server.uploads.list_batches(unfinished=True)},robots)
-   discard=re.fullmatch('/api/admin/uploads/batches/([a-f0-9]{32})/discard',path)
-   if method=='POST' and discard and getattr(self.server,'uploads',None):
-    return self.reply(200,self.server.uploads.discard(discard[1],admin=True),robots)
-   held_media=re.fullmatch('/api/admin/held-media/([a-f0-9]{32})/(full|preview|thumb|print)',path)
-   if method=='GET' and held_media and getattr(self.server,'uploads',None):
-    return admin.previews.send(token,held_media[1],lambda:self.send_upload(*held_media.groups(),admin=True,held=True))
-   upload=re.fullmatch('/api/admin/upload-media/([a-f0-9]{32})/(full|preview|thumb|print)',path)
-   if method=='GET' and upload and getattr(self.server,'uploads',None):
-    return self.send_upload(*upload.groups(),admin=True)
-   watch=re.fullmatch('/api/admin/upload-media/([a-f0-9]{32})/play',path)
-   if method=='GET' and watch and getattr(self.server,'uploads',None):return self.server.uploads.videos.play(self,watch[1],admin=True)
-   if method in ('GET','POST') and path=='/api/admin/event-covers':
-    off=payload.get('offset',0) if method=='POST' else parse_qs(urlsplit(self.path).query).get('offset',['0'])[0]
-    if not re.fullmatch('[0-9]{1,7}',str(off)):raise ValueError('Invalid request')
-    return self.reply(200,admin.cover_review(payload if method=='POST' else None,int(off)),robots)
-   automatic=re.fullmatch(r'/api/admin/people/auto-name(?:/(audit|toggle|check|remove|label|forget|recover|added|back|seen))?',path)
-   if path.startswith('/api/admin/people') and getattr(admin.store,'recognition_block',None) and not automatic:
-    raise FileExistsError
-   if path=='/api/admin/people/videos' and method in ('GET','POST'):
-    try:from . import video_people
-    except ImportError:import video_people
-    return self.reply(200,video_people.request(admin,payload),robots)
-   if automatic:
-    try:from . import auto_name
-    except ImportError:import auto_name
-    action=automatic[1] or ''
-    if method=='GET' and action in ('','check','forget','added'):
-     query=parse_qs(urlsplit(self.path).query,keep_blank_values=True)
-     member=query.get('member',[''])[0]
-     offsets=query.get('offset',['0'])
-     if (len(offsets)!=1 or not re.fullmatch('[0-9]{1,9}',offsets[0]) or len(query.get('member',[]))>1
-         or ('offset' in query and action!='added' and (action or not member))):
-      raise ValueError('Invalid request')
-     return self.reply(200,auto_name.request(admin,action,member,offset=int(offsets[0])),robots)
-    if method=='POST' and action:
-     return self.reply(200,auto_name.request(admin,action,payload.get('member'),payload),robots)
-   if method=='POST' and path=='/api/admin/people/relative':return self.reply(200,admin.add_relative(payload),robots)
-   if path in ('/api/admin/people/other-faces','/api/admin/people/other-faces/decide'):
-    try:from . import other_faces
-    except ImportError:import other_faces
-    if method=='GET' and path.endswith('other-faces'):
-     return self.reply(200,other_faces.page(admin,parse_qs(urlsplit(self.path).query)),robots)
-    if method=='POST' and path.endswith('/decide'):
-     return self.reply(200,other_faces.decide(admin,payload),robots)
-   if method=='GET' and path=='/api/admin/people':
-    query=parse_qs(urlsplit(self.path).query)
-    offset=query.get('offset',['0'])[0]
-    if not offset.isascii() or not offset.isdigit() or len(offset)>8:raise ValueError('Invalid request')
-    return self.reply(200,admin.people.state(query.get('view',['next'])[0],query.get('person',[''])[0],int(offset)),robots)
-   if method=='POST' and path=='/api/admin/people/decide':
-    try:return self.reply(200,admin.people.change(payload),robots)
-    except UnavailableFace as e:return self.reply(409,{'unavailableFace':str(e)},robots)
-   face=re.fullmatch(r'/api/admin/people/([0-9]{1,19})/(crop|picture)',path)
-   if method=='GET' and face:
-    body=admin.people.picture(int(face[1]),face[2]=='picture')
-    self.send_response(200);self.send_header('Content-Type','image/jpeg');self.send_header('Content-Length',str(len(body)))
-    self.send_header('Cache-Control','private, no-store');self.send_header('X-Robots-Tag','noindex, nofollow')
-    self.send_header('X-Content-Type-Options','nosniff');self.end_headers();self._write_body(body);return
-   if method=='GET' and path=='/api/admin/settings':return self.reply(200,admin.settings(),robots)
-   if method=='POST' and path=='/api/admin/settings':return self.reply(200,admin.save_settings(payload),robots)
-   if method=='POST' and path=='/api/admin/settings/reset':return self.reply(200,admin.reset_settings(),robots)
-   if method=='GET' and path=='/api/admin/ready':
-    only=parse_qs(urlsplit(self.path).query).get('point',[''])[0]
-    if only and only!='secure':raise ValueError('Invalid request')
-    return self.reply(200,admin.readiness('done' if self.secure_request() else 'needs',only or None),robots)
-   if method=='POST' and path=='/api/admin/processing/retry':
-    try:from . import processing
-    except ImportError:import processing
-    with contextlib.closing(admin.store.connect()) as db,db:
-     try:result=processing.retry(db,admin.actor.name,payload)
-     except FileExistsError:return self.reply(409,{'refresh':True},robots)
-    return self.reply(200,result,robots)
-   if method=='GET' and path=='/api/admin/processing':
-    try:from . import processing
-    except ImportError:import processing
-    handlers=getattr(getattr(admin.store,'uploads',None),'processing_handlers',{})
-    with contextlib.closing(admin.store.connect()) as db,db:
-     db.execute('BEGIN')
-     result=processing.progress(db,handlers)
-    if getattr(getattr(admin.store,'uploads',None),'processing_error',False):result['retrying']=True
-    return self.reply(200,result,robots)
-   if method=='GET' and path=='/api/admin/backup':return self.reply(200,admin.backup_status(),robots)
-   if method=='POST' and path=='/api/admin/backup':return self.reply(200,admin.backup_set(payload),robots)
-   if method=='POST' and path=='/api/admin/backup/run':return self.reply(200,admin.backup_run(payload),robots)
-   extra=unreadable_files.route(admin,method,path,payload)
-   if extra is not None:return self.reply(200,extra,robots)
-   if method=='GET' and path=='/api/admin/accounts':return self.reply(200,admin.account_list(),robots)
-   if method=='POST' and path=='/api/admin/accounts/add':return self.reply(200,admin.add_account(payload.get('name'),payload.get('password'),payload.get('current')),robots)
-   if method=='POST' and path=='/api/admin/accounts/password':return self.reply(200,admin.change_password(payload.get('current'),payload.get('password'),token),robots)
-   if method=='POST' and path=='/api/admin/accounts/remove':return self.reply(200,admin.remove_account(payload.get('name'),payload.get('current')),robots)
-   if method=='GET' and path=='/api/admin/members':
-    result=admin.members()
-    if hasattr(self.server,'name_checks') and (pending:=self.server.name_checks.pending()):result['suggestions']=pending
-    return self.reply(200,result,robots)
-   if method=='POST' and path=='/api/admin/import/suggestions' and hasattr(self.server,'name_checks'):
-    try:return self.reply(200,self.server.name_checks.pending(payload),robots)
-    except FileExistsError:return self.reply(409,{'refresh':True},robots)
-   if method=='POST' and path=='/api/admin/members':return self.reply(200,admin.save_members(payload.get('members'),payload.get('revision')),robots)
-   if method=='GET' and path=='/api/admin/hidden':return self.reply(200,admin.listing(),robots)
-   if method=='GET' and path=='/api/admin/review':return self.reply(200,admin.review(),robots)
-   if method=='GET' and path=='/api/admin/optional-tools':return self.reply(200,admin.optional_tools(),robots)
-   if path=='/api/admin/training' or path.startswith('/api/admin/training/'):
-    try:from . import training
-    except ImportError:import training
-    route=path[len('/api/admin/training/'):]
-    # A rebuild can commit twice per photo. Reserve the interval from the
-    # catalogue snapshot through commit, in the same order as review_decide.
-    # Previews and sampling new cards do not need this priority.
-    decision=method=='POST' and route.endswith(('/answer','/restore','/undo','/return','/audit','/toggle'))
-    guard=admin.import_review_lock if decision else contextlib.nullcontext()
-    with guard,opened(admin.store.db,timeout=10) as db:
-     match=re.fullmatch(r'photo/([A-Za-z0-9_-]{1,160})/preview',route)
-     if method=='GET' and match:return self.send_jpeg(training.preview(admin,db,match[1]),'private, no-store')
-     if route=='hidden' and method=='GET':
-      return self.reply(200,training.filter_holds.page(admin,db,parse_qs(urlsplit(self.path).query)),robots)
-     status,result=training.request(admin,db,route,method=='POST',payload)
-    return self.reply(status,result,robots)
-   if method=='GET' and path=='/api/admin/inbox':return self.reply(200,admin.inbox(),robots)
-   if (method=='GET' and path=='/api/admin/dates') or (method=='POST' and path in ('/api/admin/dates/preview','/api/admin/dates/apply','/api/admin/dates/undo')):
-    try:from . import date_edits
-    except ImportError:import date_edits
-    with opened(admin.store.db,timeout=10) as db:
-     result=date_edits.change(admin,db,'get' if method=='GET' else path.rsplit('/',1)[1],payload,now())
-    return self.reply(200,result,robots)
-   if path=='/api/admin/pets' and method in ('GET','POST'):
-    try:from . import pet_review
-    except ImportError:import pet_review
-    with contextlib.ExitStack() as stack:
-     if method=='POST':
-      for guard in (admin.import_review_lock,admin.people.lock):stack.enter_context(guard)
-     with opened(admin.store.db,timeout=10) as db:
-      result=pet_review.review(admin,db,payload if method=='POST' else None,now())
-    return self.reply(200,result,robots)
-   track=re.fullmatch('/api/admin/music(?:/([a-f0-9]{32})(?:/(audio|delete))?)?',path)
-   if track:
-    try:from . import music
-    except ImportError:import music
-    if track[2]=='audio':
-     if method!='GET':raise LookupError('Track not found')
-     return music.stream(self,track[1])
-    result=music.request(admin.store,method,track[1],track[2]=='delete',payload)
-    return self.reply(409 if 'usedBy' in result else 200,result,robots)
-   if path=='/api/admin/highlights' or path.startswith('/api/admin/highlights/'):
-    try:from . import highlights
-    except ImportError:import highlights
-    rest=[p for p in path[len('/api/admin/highlights'):].split('/') if p]
-    if method=='GET' and len(rest)==2 and rest[1]=='video' and re.fullmatch('[a-f0-9]{16}',rest[0]):
-     file,name=highlights._video().video_file(admin,rest[0],False)
-     return self.stream_file(file,'video/mp4','private, no-store',headers=robots+[('Content-Disposition',f"attachment; filename=\"highlight.mp4\"; filename*=UTF-8''{quote(name)}")])
-    try:result=highlights.request(admin,method,rest,payload,parse_qs(urlsplit(self.path).query,keep_blank_values=True))
-    except highlights.Stale as e:return self.reply(409,{'error':str(e),'highlight':e.current},robots)
-    except highlights._video().Busy as e:return self.reply(409,{'error':str(e),'busy':e.ident},robots)
-    return self.reply(200,result,robots)
-   if path.startswith('/api/admin/recognition/results'):
-    try:from . import recognition_results as results
-    except ImportError:import recognition_results as results
-    rest=path[len('/api/admin/recognition/results'):].strip('/').split('/') if path!='/api/admin/recognition/results' else []
-    query=parse_qs(urlsplit(self.path).query,keep_blank_values=True)
-    if method=='GET' and not rest:
-     return self.reply(200,results.results(admin,(query.get('kind') or ['people'])[0]),robots)
-    if method=='GET' and len(rest)==1 and re.fullmatch('[a-z][a-z0-9-]{0,30}',rest[0]):
-     offset,limit=(query.get('offset') or ['0'])[0],(query.get('limit') or ['48'])[0]
-     if not re.fullmatch('[0-9]{1,9}',offset) or not re.fullmatch('[0-9]{1,3}',limit):raise ValueError('Invalid page')
-     return self.reply(200,results.detail(admin,rest[0],(query.get('view') or ['confirmed'])[0],int(offset),int(limit)),robots)
-    if method=='POST' and rest in (['undo'],) or method=='POST' and len(rest)==2 and rest[1]=='not' and re.fullmatch('[a-z][a-z0-9-]{0,30}',rest[0]):
-     # The same guards as People and Pets decisions: no checkpoint or index swap in between.
-     with admin.import_review_lock,admin.people.lock:
-      result=results.undo(admin,payload,now()) if rest==['undo'] else results.not_this(admin,rest[0],payload,now())
-     return self.reply(200,result,robots)
-    return self.reply(404,{'error':'Not found'},robots)
-   if (method=='GET' and path=='/api/admin/homes/questions') or (method=='POST' and path in (
-       '/api/admin/homes/questions/apply','/api/admin/homes/questions/undo')):
-    try:from . import trip_questions
-    except ImportError:import trip_questions
-    guard=admin.import_review_lock if method=='POST' else contextlib.nullcontext()
-    with guard,opened(admin.store.db,timeout=10) as db:
-     if method=='GET':
-      query=parse_qs(urlsplit(self.path).query,keep_blank_values=True)
-      offset=query.get('offset',['0'])
-      if len(offset)!=1 or not re.fullmatch('[0-9]{1,9}',offset[0]):raise ValueError('Invalid request')
-      result=trip_questions.questions(admin,db,int(offset[0]),query.get('count')==['1'])
-     else:
-      try:result=trip_questions.decide(admin,db,path.rsplit('/',1)[1],payload,now())
-      except (FileExistsError,ValueError) as e:
-       # The service journal shows why an answer was refused. Reasons only: never names, photos or places.
-       print(f'Trip answer refused ({type(e).__name__}): {e}'[:240],file=sys.stderr,flush=True);raise
-    return self.reply(200,result,robots)
-   if method=='POST' and path in ('/api/admin/homes/names/preview','/api/admin/homes/names/apply','/api/admin/homes/names/undo'):
-    try:from . import trip_places
-    except ImportError:import trip_places
-    guard=admin.import_review_lock if not path.endswith('/preview') else contextlib.nullcontext()
-    with guard,opened(admin.store.db,timeout=10) as db:
-     result=trip_places.rename(admin,db,path.rsplit('/',1)[1],payload,now())
-    return self.reply(200,result,robots)
-   if path=='/api/admin/homes' or path.startswith('/api/admin/homes/'):
-    try:from . import trip_questions
-    except ImportError:import trip_questions
-    if trip_questions.route(self,admin,method,path,payload,robots,opened,now()):return
-   if method=='GET' and path=='/api/admin/imports/progress':
-    uploads=getattr(self.server,'uploads',None)
-    with opened(admin.store.db,timeout=10) as db:
-     db.execute('BEGIN')
-     result={'background':uploads.dispatch.recent(db) if uploads else []}
-     if uploads:result['processing']=uploads.dispatch.processing_status(db,uploads)
-    return self.reply(200,result,robots)
-   if method=='GET' and path=='/api/admin/imports':
-    query=parse_qs(urlsplit(self.path).query,keep_blank_values=True)
-    if 'limit' not in query and 'offset' not in query:
-     return self.reply(200,admin.import_history(),robots)
-    raw_limit=query.get('limit',[''])
-    raw_offset=query.get('offset',['0'])
-    if (len(raw_limit)!=1 or len(raw_offset)!=1 or not raw_limit[0].isascii() or not raw_limit[0].isdigit()
-        or not raw_offset[0].isascii() or not raw_offset[0].isdigit()):
-     raise ValueError('Invalid request')
-    lim,off=int(raw_limit[0]),int(raw_offset[0])
-    if not (1<=lim<=200 and off>=0):raise ValueError('Invalid request')
-    return self.reply(200,admin.import_history(lim,off),robots)
-   if method=='POST' and path in ('/api/admin/imports/preview','/api/admin/imports/hide','/api/admin/imports/undo'):
-    return self.reply(200,admin.change_import(path.rsplit('/',1)[1],payload),robots)
-   if method=='POST' and path=='/api/admin/imports/dispatch':
-    uploads=getattr(self.server,'uploads',None)
-    if not uploads:raise ValueError('Uploaded photos are unavailable')
-    try:return self.reply(200,uploads.dispatch.resolve_blocked(admin,uploads,payload),robots)
-    except FileExistsError:return self.reply(409,{'error':'The blocked imports changed. Refresh the page and try again.'},robots)
-   if path.startswith('/api/admin/videos/'):
-    try:from . import video_review
-    except ImportError:import video_review
-    return video_review.route(self,admin,method,path,payload,robots)
-   if method=='GET' and path=='/api/admin/held':
-    offset=parse_qs(urlsplit(self.path).query).get('offset',['0'])[0]
-    limit=parse_qs(urlsplit(self.path).query).get('limit',[''])[0]
-    return self.reply(200,admin.held_list(int(offset) if offset.isdigit() and len(offset)<7 else 0,int(limit) if limit in ('24','48','96') else HELD_PAGE,parse_qs(urlsplit(self.path).query).get('category',['all'])[0]),robots)
-   if method=='POST' and path=='/api/admin/held/confirm':return self.reply(200,admin.held_confirm(token,payload),robots)
-   if method=='POST' and path=='/api/admin/held/resume-cleared':return self.reply(200,admin.resume_cleared(payload),robots)
-   if method=='POST' and path=='/api/admin/held/name-old':return self.reply(200,admin.name_old_photos(payload),robots)
-   if method=='POST' and path=='/api/admin/held/add-many':return self.reply(200,admin.held_add_many(payload,token),robots)
-   if method=='POST' and path=='/api/admin/held/decide':return self.reply(200,admin.held_decide(payload.get('action'),payload.get('photos'),payload.get('ticket')),robots)
-   if method=='POST' and path=='/api/admin/held/add':return self.reply(200,admin.held_add(payload.get('photo'),payload.get('members'),payload.get('privacyChecked'),payload.get('date'),payload.get('suggested')),robots)
-   if method=='POST' and path=='/api/admin/held/undo':return self.reply(200,admin.held_undo(payload.get('batch')),robots)
-   if method=='POST' and path=='/api/admin/review/decide':return self.reply(200,admin.review_decide(payload.get('kind'),payload.get('photos'),payload.get('action'),payload.get('scans')),robots)
-   event_review = re.fullmatch(r'/api/admin/event-series/([A-Za-z0-9_-]{1,160})(?:/(decide|undo))?', path)
-   if event_review:
-    event_id, action = event_review.groups()
-    query = parse_qs(urlsplit(self.path).query)
-    wider = query.get('match') == ['wider']
-    if method == 'GET' and action is None:
-     focus = query.get('focus', [''])[0]
-     return self.reply(200,admin.event_series_list(event_id,focus,wider=wider),robots)
-    if method == 'POST' and action in ('decide','undo'):
-     return self.reply(200,admin.event_series_change(event_id,payload,undo=action=='undo',wider=wider),robots)
-   if method=='GET' and path=='/api/admin/series/wider':
-    query = parse_qs(urlsplit(self.path).query)
-    return self.reply(200,admin.album_series_list(query.get('focus',[''])[0],refresh=query.get('refresh')==['1']),robots)
-   if method=='POST' and path in ('/api/admin/series/wider/decide','/api/admin/series/wider/undo'):
-    return self.reply(200,admin.event_series_change(payload.get('event'),payload,undo=path.endswith('/undo'),wider=True,album=True),robots)
-   if method=='POST' and path=='/api/admin/stacks/compact':return self.reply(200,admin.scene_start(),robots)
-   if method=='GET' and path=='/api/admin/stacks/compact':return self.reply(200,admin.scene_progress,robots)
-   if method=='GET' and path=='/api/admin/stacks':
-    query=parse_qs(urlsplit(self.path).query);offset=query.get('offset',['0'])[0]
-    return self.reply(200,admin.stack_list(int(offset) if offset.isdigit() and len(offset)<7 else 0,query.get('focus',[''])[0]),robots)
-   if method=='POST' and path=='/api/admin/stacks/decide':return self.reply(200,admin.stack_decide(payload.get('stack'),payload.get('action')),robots)
-   if method=='POST' and path=='/api/admin/stacks/run':return self.reply(200,admin.stack_run(payload.get('batch') or ''),robots)
-   if method=='POST' and path=='/api/admin/stacks/cover':return self.reply(200,admin.stack_cover(payload.get('stack'),payload.get('photo')),robots)
-   if method=='POST' and path=='/api/admin/stacks/undo':return self.reply(200,admin.stack_undo(payload.get('batch')),robots)
-   if method=='GET' and path=='/api/admin/series':return self.reply(200,admin.series_list(),robots)
-   if method=='POST' and path=='/api/admin/series/scan':return self.reply(200,admin.series_scan(),robots)
-   if method=='POST' and path=='/api/admin/series/decide':return self.reply(200,admin.series_decide(payload.get('series'),payload.get('keep'),payload.get('skip')),robots)
-   if method=='GET' and path=='/api/admin/album-deletions':return self.reply(200,admin.album_deletions(),robots+[('Content-Disposition','attachment; filename="album-deletions.json"')])
-   match=re.fullmatch('/api/admin/media/([A-Za-z0-9_-]{1,160})/(full|preview|thumb)',path)
-   if method=='GET' and match:return self.send_jpeg(admin.media(*match.groups()),'private, no-store')
-   if method=='POST' and path=='/api/admin/restore':return self.reply(200,admin.restore(payload.get('photo')),robots)
-   if method=='POST' and path=='/api/admin/restore-event':return self.reply(200,admin.restore_event(payload.get('event'),payload.get('confirm')),robots)
-   if method=='POST' and path=='/api/admin/restore-removed-event':return self.reply(200,admin.restore_removed_event(payload.get('event'),payload.get('confirm')),robots)
-   if method=='POST' and path=='/api/admin/restore-many':return self.reply(200,admin.restore_many(payload.get('photos')),robots)
-   if method=='POST' and path=='/api/admin/delete-many':return self.reply(200,admin.delete_many(payload.get('photos'),payload.get('confirm')),robots)
-   if method=='POST' and path=='/api/admin/delete':return self.reply(200,admin.delete(payload.get('photo'),payload.get('confirm')),robots)
-   return self.reply(404,{'error':'Not found'},robots)
+   if who!=admin_routes.ANYBODY:
+    if name is None:return self.reply(401,{'error':'Sign-in needed: enter the administrator password'},robots)
+    if (path.startswith('/api/admin/people') and getattr(admin.store,'recognition_block',None)
+        and not any(r.address.startswith('people/auto-name') for r,_ in here)):raise FileExistsError
+   if not route:return self.reply(404,{'error':'Not found'},robots)
+   call=admin_routes.Call(self,method,path,payload,token,name);call.parts=parts
+   answer=route.do(call)
+   if answer is admin_routes.SENT:return
+   status,body,headers=(*answer,())[:3] if isinstance(answer,tuple) else (200,answer,())
+   return self.reply(status,body,robots+list(headers))
   except RuntimeError as e:self.reply(503,{'error':str(e)},robots)
   except TimeoutError as e:self.reply(429,{'error':str(e)},robots)
   except PermissionError as e:self.reply(403,{'error':str(e)},robots)
