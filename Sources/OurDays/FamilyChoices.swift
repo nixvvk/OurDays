@@ -96,15 +96,33 @@ final class FamilyChoices: ObservableObject {
         return Rule.include.label
     }
 
+    enum Next: Equatable {
+        case send, refresh, match(String)
+        var title: String {
+            switch self {
+            case .send: previewText("Send the names to the album first.", "Спершу надішліть імена до альбому.")
+            case .refresh: previewText("Approve the names in Admin → Family, then Refresh.", "Схваліть імена в розділі «Керування → Родина», потім натисніть «Оновити».")
+            case .match(let name): previewText("Match \(name) or leave it for now.", "Зіставте ім’я «\(name)» або залиште на потім.")
+            }
+        }
+    }
+
+    func next(_ model: Wizard) -> Next? {
+        guard model.canSuggest, model.policy.conflicts.isEmpty, model.canAdvance,
+              let first = model.unlinked.first else { return nil }
+        if sent.isEmpty && model.album?.members.isEmpty == true { return .send }
+        if model.requested.contains(where: { sent[$0.id] != model.group(for: $0) }) { return .send }
+        if let card = model.undecided.first { return .match(card.name) }
+        if sent.keys.contains(where: { model.policy.aliases[$0] != nil }) { return .match(first.name) }
+        return .refresh
+    }
+
     func blocked(_ model: Wizard) -> String? {
         if model.connecting { return previewText("Waiting for the album…", "Очікуємо на альбом…") }
         if !model.policy.conflicts.isEmpty {
             return previewText("Give cards for the same person one rule.", "Виберіть одне правило для карток однієї людини.")
         }
         if !model.canAdvance { return previewText("Include someone to continue.", "Додайте когось, щоб продовжити.") }
-        if model.canSuggest && !model.unlinked.isEmpty {
-            return previewText("Match, refresh or leave unresolved names for later.", "Зіставте імена, оновіть список або залиште їх на потім.")
-        }
-        return nil
+        return next(model)?.title
     }
 }

@@ -76,13 +76,14 @@ struct MediaPicker: View {
 }
 
 struct VideoRules: View {
+    var compact = false
     @ObservedObject var model: Wizard
 
     var body: some View {
         if model.wantsVideos {
             if !model.videoOnly { Text(previewText("Videos", "Відео")).font(.title2.bold()) }
             if model.videoOnly {
-                ImportDates(model: model)
+                if !compact { ImportDates(model: model) }
                 if model.fileSource == nil {
                     Toggle(previewText("Allow iCloud downloads after Start", "Дозволити завантаження з iCloud після початку"), isOn: $model.download)
                 }
@@ -93,7 +94,7 @@ struct VideoRules: View {
                     Text(previewText("At least one", "Принаймні одна")).tag(1)
                     Text(previewText("At least two", "Принаймні дві")).tag(2)
                 }.id("video-people")
-                AlbumConnection(model: model)
+                if !compact { AlbumConnection(model: model) }
             }
             if model.videoEnabled && !model.history.unfinished {
                 Toggle(previewText("Include videos longer than 10 minutes", "Додати відео довші за 10 хвилин"),

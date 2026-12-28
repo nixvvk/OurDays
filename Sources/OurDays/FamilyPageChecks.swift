@@ -3,7 +3,7 @@ import AlbumCore
 import Foundation
 
 extension WizardChecks {
-    @MainActor static func checkFamilyPage(_ root: URL) throws {
+    @MainActor static func checkFamilyPage(_ root: URL) async throws {
         func info(_ members: String) throws -> AlbumInfo {
             try JSONDecoder().decode(AlbumInfo.self, from: Data(#"{"contract":2,"members":[\#(members)],"album":"Example","albumId":"one","generation":1,"suggestMembers":true}"#.utf8))
         }
@@ -27,11 +27,18 @@ extension WizardChecks {
         precondition(w.requested.count == 3 && w.group(for: pet) == "pets" && w.policy.rules[rare.id] == nil)
         edits.apply(.relative, to: [rare], in: w)
         precondition(w.group(for: rare) == "relatives" && edits.blocked(w) != nil)
+        precondition(edits.next(w) == .send)
+        edits.sent = Dictionary(uniqueKeysWithValues: w.requested.map { ($0.id, w.group(for: $0)) })
+        precondition(edits.next(w) == .refresh)
         let approved = try info(#"{"id":"person","name":"Person 7","kind":"person","aliases":["Person 3"]}"#)
         var policy = w.policy
         w.matchCards(in: approved, policy: &policy)
         w.policy = policy
         w.album = approved
+        precondition(edits.next(w) == .match(w.unlinked[0].name))
+        edits.apply(.later, to: [pet], in: w, individual: true)
+        precondition(edits.next(w) == .match(rare.name))
+        edits.apply(.family, to: [pet], in: w, individual: true)
         precondition(edits.isMatched(common, in: w) && edits.isMatched(other, in: w))
         precondition(w.policy.aliases[other.id] == "person" && w.requested.count == 2)
         precondition(w.group(for: rare) == "relatives")
@@ -50,6 +57,12 @@ extension WizardChecks {
         precondition(edits.cards(w) == [rare])
         edits.apply(.later, to: cards + [pet], in: w)
         precondition(w.policy.included.isEmpty && w.requested.isEmpty && w.policy.blocked.count == 2)
+        edits.apply(.family, to: [rare], in: w, individual: true)
+        w.policy.media = .photos
+        w.leavePeople()
+        await w.checkSelection()
+        precondition(w.stage == .preview && !w.guidedCheck && w.videoCheck == nil && !w.maySearchDuringCheck)
+        print("Photo-only check without a code opens preview directly")
         print("Family page passed large list, partial approval, aliases, Keep out and approval limits")
     }
 }

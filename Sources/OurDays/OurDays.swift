@@ -142,7 +142,7 @@ struct ClassicWizardView: View {
                             VStack(alignment: .leading, spacing: 16) {
                                 if model.videoOnly || (guided && model.mediaImport) { MediaPicker(model: model) }
                                 if model.mediaImport { VideoRules(model: model) }
-                                if !model.videoOnly { rules }
+                                if !model.videoOnly { rules() }
                             }
                         }.onChange(of: model.videoPlace) { _, place in
                             guard let place else { return }
@@ -500,9 +500,9 @@ struct ClassicWizardView: View {
         return Text(missed + " " + how).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
     }
 
-    private var rules: some View {
+    func rules(compact: Bool = false) -> some View {
         Group {
-            title(previewText("Choose your rules.", "Виберіть правила."), previewText("Apply these settings to this run. Hidden photos stay out.", "Ці параметри діють для поточного імпорту. Приховані фото пропускаються."))
+            if !compact { title(previewText("Choose your rules.", "Виберіть правила."), previewText("Apply these settings to this run. Hidden photos stay out.", "Ці параметри діють для поточного імпорту. Приховані фото пропускаються.")) }
             Picker(previewText("Included people per photo", "Скільки вибраних людей має бути на фото"), selection: $model.policy.minimum) {
                 Text(cardText("At least one", "Принаймні одна")).tag(1)
                 Text(cardText("At least two", "Принаймні дві")).tag(2).disabled(model.participantCount < 2 && !model.wantsUnlabelled)
@@ -517,7 +517,7 @@ struct ClassicWizardView: View {
                 note(cardText("You chose at least two people. Choose At least one here or go back to include another person.",
                               "Ви вибрали щонайменше двох людей. Виберіть «Принаймні одна» або поверніться й додайте ще одну людину."), warning: true)
             }
-            if !model.demo {
+            if !model.demo && !compact {
                 ImportDates(model: model)
             }
             if model.policy.minimum > 1 {
@@ -535,7 +535,7 @@ struct ClassicWizardView: View {
                                    "Дозволити завантаження з iCloud для додаткового пошуку, локальних копій і надсилання"), isOn: $model.download)
                 Text(previewText("If off, any unavailable images are skipped and counted.", "Якщо вимкнено, недоступні фото буде пропущено й пораховано.")).foregroundStyle(muted)
             }
-            if !model.demo { Divider(); AlbumConnection(model: model) }
+            if !model.demo && !compact { Divider(); AlbumConnection(model: model) }
             if model.acceptsUnlabelled || model.sendsNameless, let album = model.album, album.unlabelledImport == true, album.faceReader != true {
                 note(previewText("Automatic face checks are unavailable. Photos without names will wait for you in Sort imports.",
                                  "Автоматична перевірка облич недоступна. Фото без імен чекатимуть на вас у розділі «Розібрати імпорт»."), warning: true)
