@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-28 — The Windows check has time to finish
+
+- GitHub's Windows computers needed 25 to 27 minutes for all tests, and the check stops after 30. Two jobs now share the tests and run at the same time. Each test still runs once. Nothing changes in the album.
+
 ## 2026-12-28 — A running import no longer blocks Sort imports
 
 - Photos of an import that is still at work are not in Sort imports yet. Before, the list offered them too early, and adding one was refused with "Wait until all files have been checked". A note says that an import is running. If an app never comes back, its photos appear after a day.

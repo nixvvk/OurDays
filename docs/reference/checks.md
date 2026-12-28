@@ -62,7 +62,7 @@ The matrix expressions test `github.event_name == 'pull_request'` and pick one o
 
 | Job | On a pull request | On main and by hand |
 |---|---|---|
-| `test` (`album.yml`) | `ubuntu-latest` with Python 3.12 and 3.15; `windows-latest` with Python 3.15. (`windows-latest` with 3.12 is excluded.) 3 jobs. | `ubuntu-latest`, `macos-latest`, `windows-latest`, each with 3.12 and 3.15. 6 jobs. |
+| `test` (`album.yml`) | `ubuntu-latest` with Python 3.12 and 3.15; `windows-latest` with Python 3.15, in two parts. (`windows-latest` with 3.12 is excluded.) 4 jobs. | `ubuntu-latest`, `macos-latest`, `windows-latest`, each with 3.12 and 3.15. On Mac the installer tests are jobs of their own, on Windows two jobs share the tests. 10 jobs. |
 | `recognition` (`album.yml`) | `ubuntu-latest`, `windows-latest`, Python 3.12. | Those two and `macos-latest`. |
 | `docs` (`docs.yml`) | `ubuntu-latest`, Python 3.12 (`timeout-minutes: 5`, full git history `fetch-depth: 0`). | by hand (`workflow_dispatch`) |
 | `size` (`size.yml`) | `ubuntu-latest`, Python 3.12 (`timeout-minutes: 5`). | by hand (`workflow_dispatch`) |
@@ -173,7 +173,7 @@ A newer push to `main` replaces a pending or running check of the same workflow 
 | `scripts/check-readers.py` | Offline end-to-end verification of provisioned `~/.ourdays-readers` and Tesseract OCR against a loopback album (`readers.yml`). | `python3 scripts/check-readers.py` | `setup_readers.py` + `tesseract` |
 | `scripts/check-docker.py` | An album in Docker from the first start to a restore, with made-up photos: update from the previous version, backup, the ready image with `docker/compose.yaml` alone and its update, the demo, restore into an empty album, another port, HTTPS, and the network of a Linux computer. | `python3 scripts/check-docker.py` | Docker with Compose, Git, internet for the first start |
 | `scripts/test_check_private.py` | `check-private.py`: family words, general signs such as tokens and precise locations, commit messages, lines taken out again, new pictures, and that no word is printed. | `python3 scripts/test_check_private.py` | git |
-| `scripts/test_run_tests.py` | `run-tests.py`: every test runs once, failures and missing tests fail the run, a group that passes only alone is named. | `python3 scripts/test_run_tests.py` | nothing |
+| `scripts/test_run_tests.py` | `run-tests.py`: every test runs once, failures and missing tests fail the run, a group that passes only alone is named, and the parts of `--part` together are every test once. | `python3 scripts/test_run_tests.py` | nothing |
 | `scripts/test_check_size.py` | `check-size.py`: the limit for a new file, joined lines, the ceiling of a large file, that `--write` only lowers it, and generated pages. | `python3 scripts/test_check_size.py` | git |
 | `scripts/test_check_docs.py` | `check-docs.py` rules: route headings, `CREATE TABLE` coverage across `album/hosting/*.py`, `OURDAYS_*` env-var coverage, repo-wide Markdown links/anchors, `verified` revisions, front matter headers and `--for`. | `python3 scripts/test_check_docs.py` | git |
 | `scripts/test-stage-album.py` | The isolated test album: refuses a used state folder, starts, passes `check-install.py`, leaves nothing. | `python3 scripts/test-stage-album.py` | album environment |

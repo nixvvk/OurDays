@@ -134,7 +134,7 @@ class VideoAlbum(unittest.TestCase):
         self.until(lambda: video in self.store.videos.turns and self.file(video).stat().st_size > first)
         return connection
 
-    def until(self, ready, seconds=10):
+    def until(self, ready, seconds=30):            # a slow computer with four tests at once needs more than 10
         end = time.monotonic() + seconds
         while time.monotonic() < end:
             if ready():

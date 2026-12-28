@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location('run_tests', Path(__file__).resolve().parent / 'run-tests.py')
 runner = importlib.util.module_from_spec(spec)
@@ -36,6 +37,22 @@ class RunTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn('30 of 30 tests ran', out)
         self.assertIn('1 skipped, 0 groups failed', out)
+
+    def test_the_parts_together_are_every_test_once(self):
+        body = ('class T(unittest.TestCase):\n'
+                + ''.join(f' def test_{i}(self):pass\n' for i in range(40)))
+        ran = []
+        for part in ('1/2', '2/2'):
+            before = len(ran)
+            with patch.object(runner, 'run', side_effect=lambda tests, folder: (ran.extend(tests), (True, len(tests), 0, ''))[1]):
+                self.assertEqual(self.check(body, '--part', part)[0], 0)
+            self.assertGreaterEqual(len(ran) - before, 16)
+        self.assertEqual(sorted(name.split('.')[-1] for name in ran), sorted(f'test_{i}' for i in range(40)))
+
+    def test_a_part_that_does_not_exist_or_is_empty_stops_the_run(self):
+        for part in ('0/2', '3/2', '1', '1/x', '', '2/2'):     # the last one: a single test is one group
+            with self.subTest(part), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                self.check('class T(unittest.TestCase):\n def test_a(self):pass\n', '--part', part)
 
     def test_a_failure_is_shown_and_fails(self):
         code, out = self.check('class T(unittest.TestCase):\n def test_a(self):pass\n def test_b(self):self.fail("broken on purpose")\n')
