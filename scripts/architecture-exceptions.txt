@@ -1,0 +1,247 @@
+# Existing architecture exceptions when check-architecture.py began.
+# New violations fail the check. After fixing an exception, shorten this list with:
+#   python3 scripts/check-architecture.py --write
+# --write only removes fixed entries; it never adds new exceptions.
+#
+# Kinds:
+#   top-cycle <hosting-module>             top-level import loop in album/hosting/
+#   cycle <hosting-module>                 function-local import loop in album/hosting/
+#   table-owner <table> <owner-file>       canonical owner when >1 file defines CREATE TABLE
+#   table-write <table> <writer-file>      non-owner file writing to <table>
+#   recognition-hosting <relative-path>    non-test file in album/recognition/ importing hosting
+
+top-cycle video_groups
+top-cycle video_review
+
+cycle auto_name
+cycle backup
+cycle cover_evidence
+cycle cover_rounds
+cycle document_rounds
+cycle document_scan
+cycle document_scores
+cycle doubtful_names
+cycle face_audit
+cycle face_candidates
+cycle filter_audit
+cycle filter_holds
+cycle forget
+cycle forget_history
+cycle grown_up
+cycle guessed_dates
+cycle held_names
+cycle highlight_video
+cycle highlights
+cycle home_refs
+cycle home_rules
+cycle import_codes
+cycle import_history
+cycle import_queue
+cycle import_review
+cycle import_update
+cycle known
+cycle library_names
+cycle music
+cycle old_prints
+cycle on_this_day
+cycle other_faces
+cycle own_adds
+cycle people_generation
+cycle people_input
+cycle people_live
+cycle people_worker
+cycle pet_review
+cycle photo_shoots
+cycle photo_turns
+cycle privacy_limits
+cycle privacy_rounds
+cycle privacy_scan
+cycle private_answers
+cycle processing
+cycle processing_backup
+cycle recognition_results
+cycle scene_journal
+cycle screening
+cycle series_choices
+cycle series_rounds
+cycle shared_edits
+cycle tell_us
+cycle training
+cycle training_journal
+cycle trip_answers
+cycle trip_places
+cycle trip_questions
+cycle unreadable_files
+cycle uploads
+cycle video_again
+cycle video_album
+cycle video_backup
+cycle video_checks
+cycle video_frames
+cycle video_groups
+cycle video_matching
+cycle video_names
+cycle video_own
+cycle video_people
+cycle video_places
+cycle video_private
+cycle video_review
+cycle video_twins
+cycle videos
+
+table-owner person_grown_up grown_up.py
+table-owner settings shared_edits.py
+
+table-write admin_log auto_name.py
+table-write admin_log date_edits.py
+table-write admin_log document_rounds.py
+table-write admin_log doubtful_names.py
+table-write admin_log filter_audit.py
+table-write admin_log forget.py
+table-write admin_log forget_history.py
+table-write admin_log highlights.py
+table-write admin_log home_refs.py
+table-write admin_log home_rules.py
+table-write admin_log import_queue.py
+table-write admin_log other_faces.py
+table-write admin_log own_adds.py
+table-write admin_log pet_review.py
+table-write admin_log photo_shoots.py
+table-write admin_log recognition_results.py
+table-write admin_log scene_journal.py
+table-write admin_log trip_places.py
+table-write admin_log trip_questions.py
+table-write automatic_cover home_refs.py
+table-write automatic_cover shared_edits.py
+table-write cover_examples home_refs.py
+table-write cover_examples shared_edits.py
+table-write cover_tone shared_edits.py
+table-write cover_tone uploads.py
+table-write date_undo date_edits.py
+table-write edits date_edits.py
+table-write edits uploads.py
+table-write event_cover_vote cover_evidence.py
+table-write event_cover_vote home_refs.py
+table-write event_series_choices home_refs.py
+table-write event_series_choices series_rounds.py
+table-write face people_live.py
+table-write highlight highlight_video.py
+table-write home_undo home_rules.py
+table-write home_undo trip_questions.py
+table-write image people_live.py
+table-write image shared_edits.py
+table-write import_code import_connect.py
+table-write import_dispatch uploads.py
+table-write import_hidden import_review.py
+table-write import_hidden shared_edits.py
+table-write import_operations import_update.py
+table-write music_track music.py
+table-write people_generation forget.py
+table-write people_generation forget_history.py
+table-write people_generation grown_up.py
+table-write people_generation people_live.py
+table-write person_audit auto_name.py
+table-write person_audit forget_history.py
+table-write person_audit library_names.py
+table-write person_audit recognition_results.py
+table-write person_birthday grown_up.py
+table-write person_choice doubtful_names.py
+table-write person_choice other_faces.py
+table-write person_choice recognition_results.py
+table-write person_exclusion doubtful_names.py
+table-write person_exclusion recognition_results.py
+table-write person_forgotten shared_edits.py
+table-write person_grown_up shared_edits.py
+table-write person_other shared_edits.py
+table-write person_rejected recognition_results.py
+table-write person_request auto_name.py
+table-write person_request forget.py
+table-write person_request forget_history.py
+table-write person_system library_names.py
+table-write person_system own_adds.py
+table-write person_system recognition_results.py
+table-write pet_visual pet_review.py
+table-write photo_dates date_edits.py
+table-write photo_quality uploads.py
+table-write photo_stacks date_edits.py
+table-write photo_stacks home_refs.py
+table-write photo_stacks series_choices.py
+table-write photo_stacks uploads.py
+table-write photo_stacks video_twins.py
+table-write processing_job people_live.py
+table-write processing_job processing_backup.py
+table-write processing_job training_journal.py
+table-write processing_rebuild backup.py
+table-write processing_rebuild processing_backup.py
+table-write proposal people_live.py
+table-write readings people_live.py
+table-write review_items document_rounds.py
+table-write review_items document_scan.py
+table-write review_items filter_holds.py
+table-write review_items privacy_scan.py
+table-write scene_review scene_journal.py
+table-write series home_refs.py
+table-write settings apps_port.py
+table-write settings backup.py
+table-write settings forget_history.py
+table-write settings grown_up.py
+table-write settings home_refs.py
+table-write settings home_rules.py
+table-write settings import_update.py
+table-write settings other_faces.py
+table-write settings own_adds.py
+table-write settings people_live.py
+table-write settings pet_review.py
+table-write settings photo_turns.py
+table-write settings processing.py
+table-write settings setup_code.py
+table-write settings tell_us.py
+table-write settings unreadable_files.py
+table-write settings uploads.py
+table-write settings video_backup.py
+table-write settings video_checks.py
+table-write snapshot people_live.py
+table-write summary people_live.py
+table-write training_audit backup.py
+table-write training_audit filter_holds.py
+table-write training_audit training_journal.py
+table-write trip_name_undo trip_places.py
+table-write trip_question_state trip_questions.py
+table-write trip_questions trip_questions.py
+table-write upload_batches import_queue.py
+table-write upload_batches video_own.py
+table-write upload_batches video_places.py
+table-write upload_batches video_review.py
+table-write upload_batches videos.py
+table-write upload_events home_rules.py
+table-write upload_events photo_shoots.py
+table-write upload_events trip_places.py
+table-write upload_files backup.py
+table-write upload_files document_rounds.py
+table-write upload_files held_names.py
+table-write upload_files import_queue.py
+table-write upload_files own_adds.py
+table-write upload_files privacy_rounds.py
+table-write upload_files private_answers.py
+table-write upload_files shared_edits.py
+table-write upload_hints backup.py
+table-write upload_hints video_review.py
+table-write upload_hints videos.py
+table-write video_candidate video_checks.py
+table-write video_check video_people.py
+table-write video_draw video_people.py
+table-write video_files video_again.py
+table-write video_files video_album.py
+table-write video_files video_backup.py
+table-write video_files video_groups.py
+table-write video_files video_own.py
+table-write video_files video_people.py
+table-write video_files video_places.py
+table-write video_files video_review.py
+table-write video_match video_people.py
+table-write video_system video_people.py
+table-write video_system video_places.py
+table-write video_used video_people.py
+
+recognition-hosting album/recognition/build_index.py
+recognition-hosting album/recognition/prepare_checks.py
