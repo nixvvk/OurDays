@@ -34,6 +34,7 @@ public partial class ImportReviewView : UserControl
         int Index,
         string Id,
         Border Container,
+        Button ClickSurface,
         Border ImageHost,
         Image Image,
         CheckBox CheckBox,
@@ -60,6 +61,12 @@ public partial class ImportReviewView : UserControl
 
     internal Border? TryGetAliveTile(string id) =>
         activeById.TryGetValue(id, out var parts) ? parts.Container : null;
+
+    internal Button? TryGetAliveButton(string id) =>
+        activeById.TryGetValue(id, out var parts) ? parts.ClickSurface : null;
+
+    internal CheckBox? TryGetAliveCheckBox(string id) =>
+        activeById.TryGetValue(id, out var parts) ? parts.CheckBox : null;
 
     internal Border? TryGetAliveTileAt(int index) =>
         activeByIndex.TryGetValue(index, out var parts) ? parts.Container : null;
@@ -450,7 +457,7 @@ public partial class ImportReviewView : UserControl
         if (!item.IsVideo)
             _ = DecodeThumbnailAsync(item.Photo, image, placeholder, (int)Math.Ceiling(w * 1.5), decodeCts.Token);
 
-        return new TileParts(index, item.Id, container, imageHost, image, tickBox, badgeTextBlock, decodeCts);
+        return new TileParts(index, item.Id, container, clickSurface, imageHost, image, tickBox, badgeTextBlock, decodeCts);
     }
 
     private void SyncTileVisual(TileParts parts, ReviewItem item, bool uk)

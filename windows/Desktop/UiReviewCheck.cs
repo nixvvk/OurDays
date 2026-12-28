@@ -193,8 +193,7 @@ internal static partial class UiSelfCheck
                 await TakeConnectShot(window, shotsDir, $"step11-review-grid-{themeTag}");
 
             // 2. Point 2 verification: untick a named photo -> Back to Media -> forward to Review -> photo stays visible & unticked -> tick -> it goes!
-            var namedTile0 = reviewView.TryGetAliveTile(namedItem.Id)!;
-            var namedCheck0 = FindVisualDescendant<CheckBox>(namedTile0)!;
+            var namedCheck0 = reviewView.TryGetAliveCheckBox(namedItem.Id)!;
             namedCheck0.IsChecked = false;
             await WaitUntil(() => !review.IsTicked(namedItem.Id) && review.SelectedTotalCount == 13,
                 "Unticked named photo decremented SelectedTotalCount to 13");
@@ -203,13 +202,12 @@ internal static partial class UiSelfCheck
                 "Back returned from Review to Media");
             await window.CheckSelectionInMediaAsync();
             await WaitUntil(() => entry.Page == EntryPage.Review && ReferenceEquals(window.NewEntryHost.Content, reviewView)
-                && review.Items.Count == 16,
+                && review.Items.Count == 16 && reviewView.TryGetAliveCheckBox(namedItem.Id) != null,
                 "Forward from Media back to Review kept all 16 items including unticked named photo");
             await FlushRenderAsync(window);
             Check(review.TryGetItem(namedItem.Id) != null && !review.IsTicked(namedItem.Id) && review.SelectedTotalCount == 13,
                 "Unticked named photo must still be in Review grid unticked after Back + forward");
-            var returnedTile = reviewView.TryGetAliveTile(namedItem.Id)!;
-            var returnedCheck = FindVisualDescendant<CheckBox>(returnedTile)!;
+            var returnedCheck = reviewView.TryGetAliveCheckBox(namedItem.Id)!;
             returnedCheck.IsChecked = true;
             await WaitUntil(() => review.IsTicked(namedItem.Id) && review.SelectedTotalCount == 14,
                 "Re-ticking unticked named photo restored it to 14 selected");
@@ -229,9 +227,9 @@ internal static partial class UiSelfCheck
             // 3. Scroll down to realize the bottom unsure tile, toggle it, and click to open Large view!
             reviewView.BodyScroll.ScrollToEnd();
             await FlushRenderAsync(window);
-            await WaitUntil(() => reviewView.TryGetAliveTile(unsureItem.Id) != null, "Scrolled bottom unsure tile realized");
-            var unsureTile = reviewView.TryGetAliveTile(unsureItem.Id)!;
-            var unsureButton = FindVisualDescendant<Button>(unsureTile)!;
+            await WaitUntil(() => reviewView.TryGetAliveButton(unsureItem.Id) != null, "Scrolled bottom unsure tile realized");
+            await FlushRenderAsync(window);
+            var unsureButton = reviewView.TryGetAliveButton(unsureItem.Id)!;
             Click(unsureButton);
             await WaitUntil(() => review.IsLargeOpen && reviewView.LargeModePanel.Visibility == Visibility.Visible
                 && reviewView.GridModePanel.Visibility == Visibility.Collapsed && reviewView.LargeImage.Source != null,
