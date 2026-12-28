@@ -276,9 +276,10 @@ public partial class MainWindow
             _ => Strings.T("The album is checking the videos…", "Альбом перевіряє відео…")
         };
         bool sending = p.Step is VideoStep.Sending or VideoStep.Waiting && p.Bytes > 0;
-        if (p.Step == VideoStep.Sending && p.Sent > 0) anythingArrivedInSend = true;
+        if (p.Step == VideoStep.Sending && p.Sent > 0) NotifyFluentSendBytesUploaded();
         VideoBar.Visibility = sending ? Visibility.Visible : Visibility.Collapsed;
         if (sending) VideoBar.Value = 100.0 * p.Sent / p.Bytes;
+        NotifyFluentVideoProgress(p);
     }
 
     // Photos, videos or both. The same run goes on after "Resume import", so nothing is sent twice.
@@ -295,7 +296,7 @@ public partial class MainWindow
             importRun = new ImportRun(VideosOnly || (videos && selection!.Count == 0) ? null : selection, videosToSend, ProfileKey(), store);
         }
         var videoProgress = new Progress<VideoProgress>(p => { if (active != null && !finished) ShowVideoProgress(p); });
-        try { return await importRun.Send(client, progress, videoProgress, runProgress, stop, preMatched, disputed, onBytesUploaded: _ => anythingArrivedInSend = true); }
+        try { return await importRun.Send(client, progress, videoProgress, runProgress, stop, preMatched, disputed, pollInterval: SendPollIntervalOverride, onBytesUploaded: _ => NotifyFluentSendBytesUploaded()); }
         catch (OperationCanceledException) when (videos && stop.IsCancellationRequested && !handedOffDuringSend)
         {
             throw new ImportProblem(Strings.T(

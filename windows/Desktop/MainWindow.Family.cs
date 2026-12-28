@@ -32,6 +32,8 @@ public partial class MainWindow
         familyView.BackRequested += OnEntryBack;
         familyView.ChooseMediaRequested += OnFamilyChooseMedia;
         familyView.MoreOptionsRequested += OnFamilyMoreOptions;
+        familyView.OpenSettingsRequested += () => OpenNewSettings(EntryPage.Family, SettingsMode.Main);
+        familyView.StartOverRequested += () => OpenNewSettings(EntryPage.Family, SettingsMode.StartOverConfirm);
         familyView.UseClassicRequested += OnEntryUseClassic;
     }
 

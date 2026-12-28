@@ -27,6 +27,9 @@
                            Focusable="False" IsHitTestVisible="False"/>
                 <Button.ContextMenu>
                     <ContextMenu x:Name="OptionsMenu">
+                        <MenuItem x:Name="SettingsMenuItem" Click="OpenSettingsClick"/>
+                        <MenuItem x:Name="StartOverMenuItem" Click="StartOverClick"/>
+                        <Separator/>
                         <MenuItem x:Name="LargerTextMenuItem" Click="ToggleLargeTextClick"/>
                         <MenuItem x:Name="MoreOptionsMenuItem" Click="MoreOptionsClick"/>
                         <Separator/>

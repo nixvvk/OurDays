@@ -34,6 +34,8 @@ public partial class MainWindow
         reviewView.ItemTickChanged += OnReviewItemTickChanged;
         reviewView.SendRequested += OnReviewSendRequested;
         reviewView.BackRequested += OnReviewBackRequested;
+        reviewView.OpenSettingsRequested += () => OpenNewSettings(EntryPage.Review, SettingsMode.Main);
+        reviewView.StartOverRequested += () => OpenNewSettings(EntryPage.Review, SettingsMode.StartOverConfirm);
         reviewView.UseClassicRequested += OnEntryUseClassic;
 
         reviewSaveTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
@@ -269,10 +271,7 @@ public partial class MainWindow
         // 3. Flush any debounced tick saves synchronously before entering Sending.
         FlushReviewSaveSync();
 
-        // 4. Hand off to Step 4 Sending (replaced by Fluent Sending in Step 12).
-        entryState.SwitchToClassic(rememberPreference: false);
-        SyncEntryHostVisibility();
-        ShowStep(4);
-        Next.IsEnabled = CanSend();
+        // 4. Hand off directly to Step 12 Fluent Sending.
+        _ = StartFluentSendAsync();
     }
 }

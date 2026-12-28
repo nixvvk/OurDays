@@ -139,6 +139,7 @@ try
     ImportFamilyChecks.Run();
     ImportMediaChecks.Run();
     ImportReviewChecks.Run();
+    ImportSendAndSettingsChecks.Run();
     await FamilyLookChecks.Run(root.FullName);
     Console.WriteLine("Windows Fluent entry state checks (source, folder confirm, access denied, code, offline, same-library) passed.");
 

@@ -50,6 +50,8 @@ public partial class MainWindow
             if (entryState.GoBack(videosOnly: mediaState.VideosOnly))
                 SyncEntryHostVisibility();
         };
+        mediaView.OpenSettingsRequested += () => OpenNewSettings(EntryPage.Media, SettingsMode.Main);
+        mediaView.StartOverRequested += () => OpenNewSettings(EntryPage.Media, SettingsMode.StartOverConfirm);
         mediaView.UseClassicRequested += OnEntryUseClassic;
     }
 

@@ -47,6 +47,8 @@ public partial class ImportReviewView : UserControl
     public event Action<string, bool>? ItemTickChanged;
     public event Action? SendRequested;
     public event Action? BackRequested;
+    public event Action? OpenSettingsRequested;
+    public event Action? StartOverRequested;
     public event Action? UseClassicRequested;
 
     public ImportReviewView(ImportEntryState entryState, ImportReviewState state)
@@ -250,6 +252,10 @@ public partial class ImportReviewView : UserControl
 
         AutomationProperties.SetName(OptionsButton, T("Import options", "Параметри імпорту"));
         OptionsButton.ToolTip = T("Import options", "Параметри імпорту");
+        SettingsMenuItem.Header = T("Import settings…", "Параметри імпорту…");
+        SettingsMenuItem.IsEnabled = !state.LiveSearchRunning;
+        StartOverMenuItem.Header = T("Start over…", "Почати спочатку…");
+        StartOverMenuItem.IsEnabled = !state.LiveSearchRunning;
         LargerTextMenuItem.Header = entryState.LargeText ? T("Standard text", "Звичайний текст") : T("Larger text", "Більший текст");
         ClassicLayoutMenuItem.Header = T("Use previous layout", "Попередній вигляд");
 
@@ -694,6 +700,8 @@ public partial class ImportReviewView : UserControl
         Sync();
     }
 
+    private void OpenSettingsClick(object sender, RoutedEventArgs e) => OpenSettingsRequested?.Invoke();
+    private void StartOverClick(object sender, RoutedEventArgs e) => StartOverRequested?.Invoke();
     private void UseClassicClick(object sender, RoutedEventArgs e) => UseClassicRequested?.Invoke();
     private void BackClick(object sender, RoutedEventArgs e) => BackRequested?.Invoke();
     private void SendClick(object sender, RoutedEventArgs e) => SendRequested?.Invoke();

@@ -202,6 +202,12 @@ public sealed class ImportReviewState
         LiveSearchRunning = false;
     }
 
+    /// Re-enables review editing if the user paused sending and chose Back to review.
+    public void UnfreezeAfterPause()
+    {
+        FrozenForSend = false;
+    }
+
     /// Appends newly discovered matches from a background "Review selection now" search strictly at the end
     /// of the grid so existing indices, scroll position, and any open Large preview NEVER move.
     public IReadOnlyList<ReviewItem> AppendLiveMatches(

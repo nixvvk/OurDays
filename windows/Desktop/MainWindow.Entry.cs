@@ -35,6 +35,11 @@ public partial class MainWindow
         entryView.UseClassicRequested += OnEntryUseClassic;
         entryView.ResumeRequested += () =>
         {
+            if (pendingResume is { ProcessingOnAlbum: true } savedBg)
+            {
+                _ = FollowBackgroundInFluentAsync(savedBg);
+                return;
+            }
             entryState.SwitchToClassic();
             SyncEntryHostVisibility();
             ResumeSavedClick(this, new RoutedEventArgs());
@@ -48,6 +53,8 @@ public partial class MainWindow
         InitNewFamilyUi();
         InitNewMediaUi();
         InitNewReviewUi();
+        InitNewSendUi();
+        InitNewSettingsUi();
         SyncEntryHostVisibility();
         SyncEntryResumeBanner();
     }
@@ -58,6 +65,8 @@ public partial class MainWindow
         familyView?.ApplyFluentTheme();
         mediaView?.ApplyFluentTheme();
         reviewView?.ApplyFluentTheme();
+        sendView?.ApplyFluentTheme();
+        settingsView?.ApplyFluentTheme();
     }
 
     private void SyncEntryHostVisibility()
@@ -65,6 +74,20 @@ public partial class MainWindow
         if (!newUiEnabled || entryState == null || entryView == null)
         {
             NewEntryHost.Visibility = Visibility.Collapsed;
+            return;
+        }
+        if (entryState.Page == EntryPage.Settings && settingsView != null && demo == null)
+        {
+            NewEntryHost.Content = settingsView;
+            NewEntryHost.Visibility = Visibility.Visible;
+            settingsView.Sync();
+            return;
+        }
+        if (entryState.Page == EntryPage.Sending && sendView != null && demo == null)
+        {
+            NewEntryHost.Content = sendView;
+            NewEntryHost.Visibility = Visibility.Visible;
+            sendView.Sync();
             return;
         }
         if (entryState.Page == EntryPage.Review && reviewView != null && selection != null && library != null && demo == null)
@@ -122,6 +145,7 @@ public partial class MainWindow
         familyState?.ClearForNewSource();
         mediaState?.Clear();
         reviewState?.Clear();
+        sendState?.Clear();
         autoVideoLookupStarted = false;
         entryState.ResetToSource();
         SyncEntryResumeBanner();

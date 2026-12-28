@@ -40,6 +40,8 @@ public partial class ImportFamilyView : UserControl
     public event Action? ChooseMediaRequested;
     public event Action? BackRequested;
     public event Action? MoreOptionsRequested;
+    public event Action? OpenSettingsRequested;
+    public event Action? StartOverRequested;
     public event Action? UseClassicRequested;
 
     public ImportFamilyView(ImportEntryState entryState, ImportFamilyState state)
@@ -111,6 +113,10 @@ public partial class ImportFamilyView : UserControl
 
         AutomationProperties.SetName(OptionsButton, T("Family options", "Параметри родини"));
         OptionsButton.ToolTip = T("Family options", "Параметри родини");
+        SettingsMenuItem.Header = T("Import settings…", "Параметри імпорту…");
+        SettingsMenuItem.IsEnabled = !state.Busy;
+        StartOverMenuItem.Header = T("Start over…", "Почати спочатку…");
+        StartOverMenuItem.IsEnabled = !state.Busy;
         LargerTextMenuItem.Header = entryState.LargeText ? T("Standard text", "Звичайний текст") : T("Larger text", "Більший текст");
         MoreOptionsMenuItem.Header = T("More options in People", "Інші параметри в розділі «Люди»");
         ClassicLayoutMenuItem.Header = T("Use previous layout", "Попередній вигляд");
@@ -565,6 +571,8 @@ public partial class ImportFamilyView : UserControl
         Sync();
     }
 
+    private void OpenSettingsClick(object sender, RoutedEventArgs e) => OpenSettingsRequested?.Invoke();
+    private void StartOverClick(object sender, RoutedEventArgs e) => StartOverRequested?.Invoke();
     private void MoreOptionsClick(object sender, RoutedEventArgs e) => MoreOptionsRequested?.Invoke();
     private void UseClassicClick(object sender, RoutedEventArgs e) => UseClassicRequested?.Invoke();
 

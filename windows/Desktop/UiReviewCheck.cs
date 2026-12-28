@@ -565,8 +565,9 @@ internal static partial class UiSelfCheck
             int selectedAtSend = review.SelectedTotalCount;
             Click(reviewView.SendButton);
             await checkTask;
-            await WaitUntil(() => window.CurrentStep == 4 && window.NewEntryHost.Visibility == Visibility.Collapsed && !window.IsBusy,
-                "Send while searching must cancel search, clear active, and open Step 4 Sending");
+            if (window.FluentSendTask is { } sendTask) await sendTask;
+            await WaitUntil(() => entry.Page == EntryPage.Sending && ReferenceEquals(window.NewEntryHost.Content, window.SendView) && !window.IsBusy,
+                "Send while searching must cancel search, clear active, and enter Fluent Sending");
 
             Check(batch2Cancelled && review.FrozenForSend,
                 $"Send must cancel running search and freeze selection (cancelled={batch2Cancelled}, frozen={review.FrozenForSend})");
@@ -679,8 +680,9 @@ internal static partial class UiSelfCheck
             reviewView.TryGetAliveCheckBox(secondId)!.IsChecked = false;
             await WaitUntil(() => !review.IsTicked(secondId), "Ordered-save: second photo unticked");
             Click(reviewView.SendButton);
-            await WaitUntil(() => window.CurrentStep == 4 && window.NewEntryHost.Visibility == Visibility.Collapsed,
-                "Ordered-save: Send flushed and entered Step 4");
+            if (window.FluentSendTask is { } orderedSendTask) await orderedSendTask;
+            await WaitUntil(() => entry.Page == EntryPage.Sending && ReferenceEquals(window.NewEntryHost.Content, window.SendView),
+                "Ordered-save: Send flushed and entered Fluent Sending");
 
             // Simulate the running delivery being written right after Send starts.
             var stateStore = new StateStore(orderedDir);

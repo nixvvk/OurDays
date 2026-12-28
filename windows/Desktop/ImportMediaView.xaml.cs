@@ -36,6 +36,8 @@ public partial class ImportMediaView : UserControl
     public event Action? StopCheckRequested;
     public event Action? ReviewNowRequested;
     public event Action? BackRequested;
+    public event Action? OpenSettingsRequested;
+    public event Action? StartOverRequested;
     public event Action? UseClassicRequested;
 
     public ImportMediaView(ImportEntryState entryState, ImportMediaState state)
@@ -101,6 +103,10 @@ public partial class ImportMediaView : UserControl
 
         AutomationProperties.SetName(OptionsButton, T("Import options", "Параметри імпорту"));
         OptionsButton.ToolTip = T("Import options", "Параметри імпорту");
+        SettingsMenuItem.Header = T("Import settings…", "Параметри імпорту…");
+        SettingsMenuItem.IsEnabled = !state.IsChecking;
+        StartOverMenuItem.Header = T("Start over…", "Почати спочатку…");
+        StartOverMenuItem.IsEnabled = !state.IsChecking;
         LargerTextMenuItem.Header = entryState.LargeText ? T("Standard text", "Звичайний текст") : T("Larger text", "Більший текст");
         ClassicLayoutMenuItem.Header = T("Use previous layout", "Попередній вигляд");
         ClassicLayoutMenuItem.Visibility = state.IsChecking ? Visibility.Collapsed : Visibility.Visible;
@@ -385,6 +391,8 @@ public partial class ImportMediaView : UserControl
         Sync();
     }
 
+    private void OpenSettingsClick(object sender, RoutedEventArgs e) => OpenSettingsRequested?.Invoke();
+    private void StartOverClick(object sender, RoutedEventArgs e) => StartOverRequested?.Invoke();
     private void UseClassicClick(object sender, RoutedEventArgs e) => UseClassicRequested?.Invoke();
 
     private void MediaChoiceChanged(object sender, SelectionChangedEventArgs e)

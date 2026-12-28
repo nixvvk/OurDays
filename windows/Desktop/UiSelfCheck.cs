@@ -126,6 +126,16 @@ internal static partial class UiSelfCheck
                 return 0;
             }
 
+            if (mode == "send-ui")
+            {
+                string? shotsDir = opts.GetValueOrDefault("shots-dir");
+                string themeTag = opts.GetValueOrDefault("theme-tag") ?? "light";
+                string sendDetails = await VerifySendAndSettingsUiAsync(url, stateDir, shotsDir, themeTag, steps);
+                window.Close();
+                WriteResult(resultFile, new CheckResult(true, mode, [.. steps], sendDetails, null));
+                return 0;
+            }
+
             if (mode == "connect-mid-send")
             {
                 string midDetails = await VerifyConnectMidSendAsync(window, url, steps);

@@ -14,6 +14,8 @@ public enum EntryPage
     Family,
     Media,
     Review,
+    Sending,
+    Settings,
     Classic
 }
 
@@ -32,6 +34,7 @@ public sealed class ImportEntryState
     public const string NewUiEnvVar = "OURDAYS_NEW_UI";
 
     public EntryPage Page { get; private set; } = EntryPage.Source;
+    public EntryPage SettingsReturnPage { get; private set; } = EntryPage.Source;
     public EntrySourceKind SourceKind { get; private set; } = EntrySourceKind.Takeout;
     public string? FolderPath { get; private set; }
     public bool FolderChecked { get; set; }
@@ -120,6 +123,16 @@ public sealed class ImportEntryState
             return $"{progress} · {identity} · {buildLabel}";
         }
         return $"{progress} · {buildLabel}";
+    }
+
+    public string StatusLineWithoutStep(string buildLabel, bool? uk = null)
+    {
+        if (ConnectedPerson is { } person)
+        {
+            string identity = T(uk, $"Sending for {person.Name}", $"Від імені: {person.Name}");
+            return $"{identity} · {buildLabel}";
+        }
+        return buildLabel;
     }
 
     public string SourceSummaryLine(bool? uk = null)
@@ -348,6 +361,27 @@ public sealed class ImportEntryState
     {
         if (Busy) return;
         Page = EntryPage.Review;
+    }
+
+    public void EnterSending()
+    {
+        if (Busy) return;
+        Page = EntryPage.Sending;
+    }
+
+    public bool OpenSettings(EntryPage returnPage)
+    {
+        if (Busy) return false;
+        SettingsReturnPage = returnPage == EntryPage.Settings ? SettingsReturnPage : returnPage;
+        Page = EntryPage.Settings;
+        return true;
+    }
+
+    public bool CloseSettings()
+    {
+        if (Page != EntryPage.Settings) return false;
+        Page = SettingsReturnPage;
+        return true;
     }
 
     public bool GoBack(bool videosOnly = false)
