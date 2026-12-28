@@ -6,7 +6,7 @@ name: Album tests
 
 on:
   pull_request:
-    paths: ['album/**', 'scripts/*support-report.py', 'scripts/*album-service.py', 'scripts/test-service-*.py', 'scripts/home_service/**', 'scripts/*run-tests.py', 'scripts/test_run_tests.py', 'scripts/check-tv-browser.py', 'scripts/check-admin-browser.py', 'scripts/stage-tv.py', 'scripts/measure-names.py', 'tv/**', 'scripts/check-docs.py', 'scripts/test_check_docs.py', '.github/workflows/album.yml', '!**/*.md']
+    paths: ['album/**', 'scripts/*support-report.py', 'scripts/*album-service.py', 'scripts/test-service-*.py', 'scripts/home_service/**', 'scripts/*run-tests.py', 'scripts/test_run_tests.py', 'scripts/skips.py', 'scripts/check-tv-browser.py', 'scripts/check-admin-browser.py', 'scripts/stage-tv.py', 'scripts/measure-names.py', 'tv/**', 'scripts/check-docs.py', 'scripts/test_check_docs.py', '.github/workflows/album.yml', '!**/*.md']
   push:
     branches: [main]
   workflow_dispatch:
@@ -69,6 +69,11 @@ jobs:
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12' && matrix.suite != 'installer'
         timeout-minutes: 15     # a slow package server gets its time, a hanging one fails here and not after hours
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Install what recognition needs on the same job, so that no test there has a reason to skip itself
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12' && matrix.suite != 'installer'
+        run: |
+          python -m pip install numpy opencv-python-headless
+          echo "OURDAYS_SKIPS=none" >> "$GITHUB_ENV"
       - name: Check documentation and rehearse the restore guide
         if: runner.os == 'Linux'
         run: |
