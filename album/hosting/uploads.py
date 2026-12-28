@@ -3,7 +3,7 @@ import datetime as dt, hashlib, io, json, math, os, re, shutil, sqlite3
 import subprocess, threading, time, unicodedata, uuid, warnings
 from contextlib import closing, nullcontext, suppress
 from pathlib import Path
-from PIL import Image, ImageFilter, ImageOps, ImageStat, IptcImagePlugin
+from PIL import Image, ImageFilter, ImageOps, ImageStat
 from pillow_heif import register_heif_opener
 
 try:from .home_rules import MAX_AWAY_KM
@@ -12,6 +12,14 @@ try:from .family_rules import FamilyRules,clean_homes
 except ImportError:from family_rules import FamilyRules,clean_homes
 try:from .photo_place import _embedded_location,located
 except ImportError:from photo_place import _embedded_location,located
+try:from .photo_prints import MATCH_BITS,_BandHashDict,fingerprint,same_rendering,screen_rgb,sharpness,similarity
+except ImportError:from photo_prints import MATCH_BITS,_BandHashDict,fingerprint,same_rendering,screen_rgb,sharpness,similarity
+try:from .trip_rules import MONTHS,NO_LOCATION,PLACE_UNSET,TRIP_EVIDENCE,TripDoubt,_clone_events,_within_bbox,distance,edited_event,home_on,point_inside,regroup_fields,span,title_source,travellers,trip_doubts,whereabouts
+except ImportError:from trip_rules import MONTHS,NO_LOCATION,PLACE_UNSET,TRIP_EVIDENCE,TripDoubt,_clone_events,_within_bbox,distance,edited_event,home_on,point_inside,regroup_fields,span,title_source,travellers,trip_doubts,whereabouts
+try:from .upload_hints import capture_date,clean_hints,instant,metadata
+except ImportError:from upload_hints import capture_date,clean_hints,instant,metadata
+try:from .scenes import COPY_SCORE,FRAME_SECONDS,SCENE_EDGE,SERIES_LOOK_BACK,SERIES_SECONDS,SEVERAL_DEFAULT,SEVERAL_MIN_CHECK,SEVERAL_MIN_EACH,event_series,find_series,fit_several,group_features,scene_candidates,scene_change,scene_detail,scene_distance,scene_model,scene_partition,several_probability
+except ImportError:from scenes import COPY_SCORE,FRAME_SECONDS,SCENE_EDGE,SERIES_LOOK_BACK,SERIES_SECONDS,SEVERAL_DEFAULT,SEVERAL_MIN_CHECK,SEVERAL_MIN_EACH,event_series,find_series,fit_several,group_features,scene_candidates,scene_change,scene_detail,scene_distance,scene_model,scene_partition,several_probability
 if __package__:from . import error_log, guessed_dates, photo_shoots, stills, trip_evidence, trip_places
 else:import error_log, guessed_dates, photo_shoots, stills, trip_evidence, trip_places
 register_heif_opener()
@@ -28,147 +36,7 @@ PRIVACY_START = 120  # the first picture: the program starts and loads its model
 PRIVACY_SECONDS = 30
 REMOVED_REASON = 'This photo was deleted from the album for good and cannot be added again'
 REMOVED_SIMILARITY = 4  # similarity() score below which a new file is the same picture as a removed one (re-saved or resized copies score about 0-3.5; other frames usually 5+)
-TRIP_EVIDENCE = 5  # photos taken away from home with people in them, before the trip rule judges photos without coordinates
-
-# What the service writes when a photo has no location or an event has no place yet.
-NO_LOCATION='No location';PLACE_UNSET='Location not yet set'
-
 def person_key(name):return unicodedata.normalize('NFC',str(name)).strip().lower()
-def screen_rgb(im,profile):
- """Map tagged RGB samples to sRGB before making untagged display JPEGs."""
- if not isinstance(profile,bytes) or not profile:return im
- try:
-  from PIL import ImageCms
- except ImportError:
-  return im  # Pillow can be built without LittleCMS.
- try:
-  source=ImageCms.ImageCmsProfile(io.BytesIO(profile))
-  return ImageCms.profileToProfile(im,source,ImageCms.createProfile('sRGB'),outputMode='RGB')
- except (ImageCms.PyCMSError,ImportError,ValueError,TypeError,OSError,OverflowError):
-  # A malformed or incompatible profile must not reject a readable photo.
-  return im
-
-def fingerprint(im):
- rgb=im.resize((16,16)).convert('RGB');gray=im.resize((9,8)).convert('L')
- vals=list(gray.tobytes());bits=0
- for y in range(8):
-  for x in range(8):bits=(bits<<1)|int(vals[y*9+x]>vals[y*9+x+1])
- return {'hash':f'{bits:016x}','rgb':list(rgb.tobytes()),'ratio':im.width/im.height,
-  'pixels':hashlib.sha256(im.size.__repr__().encode()+im.tobytes()).hexdigest()}
-
-def same_rendering(left,right):
- """Global RGB difference is insufficient. Veto a small changed region too."""
- from PIL import ImageChops
- if min(*left.size,*right.size)<200:return False
- if abs(math.log((left.width/left.height)/(right.width/right.height)))>.002:return False
- # Compare at the smaller resolution. A mild blur removes block noise from a
- # re-encode. A concentrated change (eyes, mouth or hand) should stay apart.
- size=min((left.size,right.size),key=lambda d:d[0]*d[1])
- scale=min(1.,900/max(size))
- size=tuple(round(n*scale) for n in size)
- def normal(im):
-  return im.convert('RGB').resize(size,Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(1))
- delta=ImageChops.difference(normal(left),normal(right))
- if sum(ImageStat.Stat(delta).mean)/(3*255)>.015:return False
- if max(b for _,b in delta.getextrema())>30:return False
- grid=delta.resize(tuple(max(1,n//8) for n in size),Image.Resampling.BOX)
- return max(b for _,b in grid.getextrema())<=12
-
-MATCH_BITS=8
-def _hash_bands(bits,width=64):
- if width>64:
-  return ((0,bits&0xfffffff),(1,(bits>>28)&0xfffffff),(2,(bits>>56)&0xfffffff),(3,(bits>>84)&0xfffffff),
-   (4,(bits>>112)&0xfffffff),(5,(bits>>140)&0xfffffff),(6,(bits>>168)&0xfffffff),(7,(bits>>196)&0xfffffff),(8,bits>>224))
- return ((0,bits&0x7f),(1,(bits>>7)&0x7f),(2,(bits>>14)&0x7f),(3,(bits>>21)&0x7f),
-  (4,(bits>>28)&0x7f),(5,(bits>>35)&0x7f),(6,(bits>>42)&0x7f),(7,(bits>>49)&0x7f),(8,bits>>56))
-
-class _BandHashDict(dict):
- """Photo hash map synchronized with a 9-band pigeonhole LSH bucket index (exact for Hamming distance <= 8)."""
- def __init__(self,width=64):
-  super().__init__()
-  self._lock=threading.RLock()
-  self.width=256 if width>64 else 64
-  self.buckets={}
-  self.max_rowid=0
-  self.pending_rowids=set()
- def _reband(self,width):
-  with self._lock:
-   self.width=width;self.buckets.clear()
-   for key,bits in self.items():
-    for band in _hash_bands(bits,self.width):
-     self.buckets.setdefault(band,set()).add(key)
- def add_hex(self,key,hex_value):
-  with self._lock:
-   if len(hex_value)>16 and self.width==64:self._reband(256)
-   self[key]=int(hex_value,16)
- def __setitem__(self,key,bits):
-  with self._lock:
-   if bits>=(1<<64) and self.width==64:self._reband(256)
-   if key in self:
-    old=super().__getitem__(key)
-    if old==bits:return
-    for band in _hash_bands(old,self.width):
-     bucket=self.buckets.get(band)
-     if bucket is not None:
-      bucket.discard(key)
-      if not bucket:self.buckets.pop(band,None)
-   super().__setitem__(key,bits)
-   for band in _hash_bands(bits,self.width):
-    self.buckets.setdefault(band,set()).add(key)
- def pop(self,key,*default):
-  with self._lock:
-   if key in self:
-    old=super().pop(key)
-    for band in _hash_bands(old,self.width):
-     bucket=self.buckets.get(band)
-     if bucket is not None:
-      bucket.discard(key)
-      if not bucket:self.buckets.pop(band,None)
-    return old
-   if default:return default[0]
-   raise KeyError(key)
- def __delitem__(self,key):
-  self.pop(key)
- def clear(self):
-  with self._lock:
-   super().clear();self.buckets.clear();self.max_rowid=0;self.pending_rowids.clear()
- def candidates(self,bits,max_distance=MATCH_BITS):
-  with self._lock:
-   width=256 if bits>=(1<<64) or self.width>64 else 64
-   if width!=self.width:self._reband(256);width=256
-   seen=set();out=[];buckets=self.buckets
-   for band in _hash_bands(bits,width):
-    group=buckets.get(band)
-    if not group:continue
-    for key in group:
-     if key not in seen:
-      seen.add(key)
-      if (super().__getitem__(key)^bits).bit_count()<=max_distance:out.append(key)
-   return out
-
-def _within_bbox(plat,plon,qlat,qlon,limit_km):
- max_dlat=limit_km/110.0
- if abs(qlat-plat)>max_dlat:return False
- max_lat=abs(plat)+max_dlat
- if max_lat<85.0:
-  max_dlon=limit_km/(105.0*math.cos(math.radians(max_lat)))
-  if max_dlon<=60.0:
-   dlon=abs(qlon-plon)
-   if dlon>180.0:dlon=360.0-dlon
-   if dlon>max_dlon:return False
- return True
-
-def _clone_events(evs):
- out=[]
- for e in evs:
-  c=e.copy()
-  c['photos']=[{**p,'people':p['people'].copy(),**({'selections':p['selections'].copy()} if 'selections' in p else {})}
-               if 'people' in p else p.copy() for p in e['photos']]
-  if 'hiddenPhotos' in c:c['hiddenPhotos']=list(c['hiddenPhotos'])
-  if 'absorbed' in c:c['absorbed']=[a.copy() for a in c['absorbed']]
-  out.append(c)
- return out
-
 def ensure_upload_revision_triggers(con):
  tables={r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
  if 'settings' not in tables:return
@@ -191,292 +59,6 @@ def ensure_upload_revision_triggers(con):
  if seeded:
   con.executemany("INSERT OR IGNORE INTO settings(key,value,updated_at) VALUES(?,'1','')",[(k,) for k in sorted(seeded)])
 
-def similarity(a,b,*,max_hash_distance=MATCH_BITS,max_colour_rms=24):
- if abs(math.log(a['ratio']/b['ratio']))>.06:return None
- distance=(int(a['hash'],16)^int(b['hash'],16)).bit_count()
- if distance>max_hash_distance:return None
- rms=math.sqrt(sum((x-y)**2 for x,y in zip(a['rgb'],b['rgb']))/768)
- return distance+rms/8 if rms<max_colour_rms else None
-
-MONTHS=('January','February','March','April','May','June','July','August','September','October','November','December')
-COPY_SCORE=1.0     # similarity() below this: the same picture saved twice (another frame of the moment scores higher)
-FRAME_SECONDS=60   # a held upload taken this close in time to an album photo shows the same moment
-SERIES_SECONDS=60  # frames of one series are taken at most this far from the previous frame
-SERIES_LOOK_BACK=3  # a frame joins a series when it is close to one of this many frames before it
-def find_series(events,fingerprints,family,skip=frozenset()):
- """Runs of near-identical frames inside one event: the same tagged family members, each frame taken within a minute
- of the one before and close to one of the few frames before it. A long burst therefore stays one series even when
- its first and last frames have drifted apart (requiring every frame to be close to every other split bursts into
- several short series). Returns [{'event':id,'photos':[ids in time order]}]; it only reports, it changes nothing."""
- found={}
- def when(p):
-  try:return dt.datetime.fromisoformat(str(p.get('date'))[:19])
-  except ValueError:return None
- for e in events:
-  if e.get('deleted'):continue
-  frames=sorted(((when(p),p) for p in e['photos'] if p['id'] not in skip and p['id'] in fingerprints and when(p)),key=lambda x:(x[0],x[1]['id']));group=[]
-  for moment,p in frames+[(None,None)]:
-   if p and group and (moment-group[-1][0]).total_seconds()<=SERIES_SECONDS and family(p)==family(group[0][1]) and any(similarity(fingerprints[p['id']],fingerprints[q['id']]) is not None for _,q in group[-SERIES_LOOK_BACK:]):
-    group.append((moment,p));continue
-   if len(group)>1:
-    ids=[q['id'] for _,q in group];found.setdefault(tuple(sorted(ids)),{'event':e['id'],'photos':ids})
-   group=[(moment,p)] if p else []
- return list(found.values())
-def event_series(photos, fingerprints, reviewed, family, *, wider=False):
- """Event-only candidates. Every member must match a common frame. `family`: FamilyRules.family of the album.
- reviewed maps photo IDs to IDs already considered together (in either review)."""
- frames = []
- for photo in photos:
-  stamp = str(photo.get('date', ''))
-  if photo['id'] not in fingerprints or len(stamp) < 19:
-   continue
-  try:
-   moment = dt.datetime.fromisoformat(stamp[:19])
-  except ValueError:
-   continue
-  frames.append((moment, photo['id'], family(photo)))
- frames.sort()
- window = 60 if wider else 10
- neighbours = {photo_id: set() for _, photo_id, _ in frames}
- for i, (start, first, tags) in enumerate(frames):
-  for j in range(i + 1, len(frames)):
-   end, other, other_tags = frames[j]
-   seconds = (end - start).total_seconds()
-   if seconds > window:
-    break
-   if tags != other_tags or other in reviewed.get(first, ()):
-    continue
-   hash_limit, colour_limit = 12, 32
-   if wider:
-    # Allow more movement in a quick burst. Require a closer visual match farther apart.
-    hash_limit, colour_limit = (20, 48) if seconds <= 10 else (16, 40)
-   if similarity(fingerprints[first], fingerprints[other], max_hash_distance=hash_limit, max_colour_rms=colour_limit) is not None:
-    neighbours[first].add(other)
-    neighbours[other].add(first)
-
- # Start with the best connected frame. Its neighbours may include interleaved shots,
- # but a chain cannot grow beyond what matches that representative directly.
- order = {photo_id: i for i, (_, photo_id, _) in enumerate(frames)}
- assigned = set()
- groups = []
- for anchor in sorted(neighbours, key=lambda p: (-len(neighbours[p]), order[p])):
-  if anchor in assigned:
-   continue
-  group = {anchor}
-  for other in sorted(neighbours[anchor] - assigned, key=order.get):
-   if group.isdisjoint(reviewed.get(other, ())):
-    group.add(other)
-  if len(group) > 1:
-   groups.append(sorted(group, key=order.get))
-   assigned.update(group)
- return sorted(groups, key=lambda g: order[g[0]])
-
-def group_features(photos,fingerprints):
- """How alike the frames of one group are, as plain numbers: frame count, largest and mean hash distance, largest and mean
- colour difference, seconds from the first frame to the last, and the longest pause. None when a frame has no fingerprint or capture time."""
- stamps=[]
- for photo in photos:
-  try:stamps.append(dt.datetime.fromisoformat(str(photo.get('date',''))[:19]))
-  except ValueError:return None
- prints=[fingerprints.get(photo['id']) for photo in photos]
- if len(photos)<2 or not all(prints):return None
- distance=[];colour=[]
- for i,a in enumerate(prints):
-  for b in prints[i+1:]:
-   distance.append((int(a['hash'],16)^int(b['hash'],16)).bit_count());colour.append(math.sqrt(sum((x-y)**2 for x,y in zip(a['rgb'],b['rgb']))/768))
- stamps.sort();pauses=[(b-a).total_seconds() for a,b in zip(stamps,stamps[1:])]
- return [len(photos),max(distance),sum(distance)/len(distance),max(colour),sum(colour)/len(colour),sum(pauses),max(pauses)]
-
-# "Would this family keep more than one frame of the group?" A small logistic model over group_features.
-# Keep the original feature scales used for learning from local votes.
-# The refitted coefficients are expressed in those coordinates so learning
-# rates and regularization are unchanged. Only local answers count as votes.
-SEVERAL_DEFAULT={'mean':[2.6441,16.6948,14.7157,32.5715,29.6732,5.3765,4.1296],'scale':[1.0237,5.3042,3.6558,10.0807,8.1274,6.9363,5.2251],
- 'weights':[.6248659,.2621502,.1021023,.1593236,-.0262678,.0437989,.0594948],'bias':-1.8416699,'decisions':0}
-SEVERAL_MIN_EACH=8
-SEVERAL_MIN_CHECK=8
-
-def fit_several(rows,steps=80,rate=.18,penalty=.01):
- """Fit in the starter coordinates, then shrink toward the shipped parameters."""
- rows=[(f,bool(y)) for f,y in rows if f];positive=sum(y for _,y in rows)
- if min(positive,len(rows)-positive)<SEVERAL_MIN_EACH:return None
- base=SEVERAL_DEFAULT
- data=[([(v-m)/s for v,m,s in zip(f,base['mean'],base['scale'])],y) for f,y in rows]
- weights=base['weights'][:];bias=base['bias']
- for _ in range(steps):
-  slope=[0.]*len(weights);lift=0.
-  for x,y in data:
-   error=1/(1+math.exp(-max(-30,min(30,bias+sum(w*v for w,v in zip(weights,x))))))-y;lift+=error
-   for k,v in enumerate(x):slope[k]+=error*v
-  weights=[w-rate*(g/len(data)+penalty*(w-initial)) for w,g,initial in zip(weights,slope,base['weights'])]
-  bias-=rate*lift/len(data)
- starter=40/(40+len(rows))
- def mix(a,b):return starter*a+(1-starter)*b
- return {**base,'weights':list(map(mix,base['weights'],weights)),'bias':mix(base['bias'],bias),
-         'decisions':len(rows),'starter':starter}
-
-def several_probability(model,features):
- """Chance (0-1) that more than one frame of the group is worth keeping."""
- score=model['bias']+sum(w*(f-m)/s for w,f,m,s in zip(model['weights'],features,model['mean'],model['scale']))
- return 1/(1+math.exp(-max(-30,min(30,score))))
-
-# Scene compaction is independent of identity recognition. A face box, when
-# available, lets a change in a small face compete with a large background.
-def scene_distance(a,b):
- """Return whole-picture hash distance, colour RMS and mean edge change."""
- if abs(math.log(a['ratio']/b['ratio']))>.09:return None
- distance=(int(a['hash'],16)^int(b['hash'],16)).bit_count()
- squares=[(x-y)**2 for x,y in zip(a['rgb'],b['rgb'])]
- rms=math.sqrt(sum(squares)/768)
- edge=math.sqrt(sum(squares[i] for i in SCENE_EDGE)/len(SCENE_EDGE))
- return distance,rms,edge
-SCENE_EDGE=tuple(i for i in range(768) if min(i//48,15-i//48,i//3%16,15-i//3%16)<3)
-
-def scene_candidates(photos,prints,family):
- """Bounded bursts with one common reference, not a chain of adjacent matches."""
- rows=[];palette={}
- def colours(key):
-  if key not in palette:
-   bins=[0]*48
-   for i,v in enumerate(prints[key]['rgb']):bins[(i%3)*16+int(v)//16]+=1
-   palette[key]=[math.sqrt(v/768) for v in bins]
-  return palette[key]
- for p in photos:
-  key=p['id']
-  if key not in prints or len(str(p.get('date','')))<19:continue
-  try:t=dt.datetime.fromisoformat(p['date'][:19])
-  except ValueError:continue
-  rows.append((t,key,tuple(family(p)),p))
- rows.sort(key=lambda r:r[:2]);near={k:set() for t,k,f,p in rows};order={k:i for i,(t,k,f,p) in enumerate(rows)}
- bridges={k:set() for k in near}
- for i,(first,a,tags,p) in enumerate(rows):
-  for j in range(i+1,min(i+65,len(rows))):
-   later,b,other,q=rows[j];elapsed=(later-first).total_seconds()
-   if elapsed>150 or later.date()!=first.date():break
-   if tags!=other:continue
-   if not tags and elapsed>4:continue
-   if all(k in r for r in (p,q) for k in ('lat','lon')) and distance(p,q)>.18:continue
-   metrics=scene_distance(prints[a],prints[b])
-   # Camera motion can change the spatial hash without changing the scene.
-   # Only use this weaker test in a burst of at least four compatible covers.
-   if tags and (metrics or elapsed<=15):
-    affinity=sum(x*y for x,y in zip(colours(a),colours(b)))
-    if affinity>=(.94 if elapsed<=25 else .945 if elapsed<=75 else .96):
-     bridges[a].add(b);bridges[b].add(a)
-   if not metrics:continue
-   bits,rms,edge=metrics
-   # Two independent signals. Movement near the centre is less important
-   # than a changed setting. Beyond a minute require a stable background.
-   close=(bits<=20 and rms<=48) if elapsed<=10 else (bits<=16 and rms<=40 and elapsed<=60)
-   scene=tags and bits<=28 and rms<=57 and edge<=(43 if elapsed<=20 else 35 if elapsed<=60 else 26)
-   if close or scene:
-    near[a].add(b);near[b].add(a)
- direct={k:set(v) for k,v in near.items()}
- for anchor,others in bridges.items():
-  if len(others)>=3:near[anchor].update(others)
- used=set()
- for anchor in sorted(near,key=lambda k:(-len(near[k]),order[k])):
-  if anchor in used:continue
-  group=sorted(({anchor}|near[anchor])-used,key=order.get)
-  if len(group)<4:
-   group=[k for k in group if k==anchor or k in direct[anchor]]
-  if len(group)<2:continue
-  used.update(group)
-  yield group
-
-def scene_detail(path,box):
- """Transient local contrast near the mouth and eyes, plus framing. No stored crops."""
- if not box:return None
- x,y,w,h=box
- if min(w,h)<.035 or min(x,y)<0 or x+w>1 or y+h>1:return None
- try:
-  with Image.open(path) as raw:
-   im=ImageOps.exif_transpose(raw)
-   rect=(round(x*im.width),round(y*im.height),round((x+w)*im.width),round((y+h)*im.height))
-   if rect[2]-rect[0]<14:return None
-   patch=im.crop(rect).convert('L').resize((10,12),Image.Resampling.BILINEAR)
-   values=list(patch.tobytes());avg=sum(values)/len(values)
-   return (x+w/2,y+h/2,w,tuple(v-avg for v in values))
- except (OSError,ValueError):return None
-
-def scene_change(a,b,prints,details):
- metrics=scene_distance(prints[a],prints[b])
- if not metrics:return 3.
- bits,rms,edge=metrics
- change=.46*bits/20+.54*rms/43
- fa,fb=details.get(a),details.get(b)
- if fa and fb:
-  shift=math.hypot(fa[0]-fb[0],fa[1]-fb[1])+.35*abs(math.log(fa[2]/fb[2]))
-  # A high-contrast change in eyes or mouth may merit a second cover.
-  # This is visual diversity, not a classification of emotion.
-  local=max(math.sqrt(sum((fa[3][i]-fb[3][i])**2 for i in band)/len(band)) for band in (range(30,60),range(70,100)))
-  change=max(change,shift/.22,local/46)
- return change
-
-def scene_partition(ids,prints,details,quality,protected,probability,preference=(0.,0.,0.)):
- """Choose distinct representatives and assign each remaining frame to its closest one."""
- chosen=[k for k in ids if k in protected]
- if len(chosen)>3:return None
- peak=max(1,max(quality.get(k,0) for k in ids))
- def merit(k):
-  sharp=min(1.,quality.get(k,0)/peak);face=bool(details.get(k))
-  return sharp+.12*face+sum(w*x for w,x in zip(preference,(sharp,face,ids.index(k)/max(1,len(ids)-1))))
- if not chosen:chosen=[max(ids,key=merit)]
- while len(chosen)<min(3,len(ids)-1):
-  gap={k:min(scene_change(c,k,prints,details) for c in chosen) for k in ids}
-  candidates=[k for k in ids if k not in chosen]
-  if not candidates:break
-  extra=max(candidates,key=lambda k:min(gap[k],2)+.18*merit(k))
-  if gap[extra]<(.80 if probability>=.35 else 1.03):break
-  chosen.append(extra)
- if len(chosen)==len(ids):return None
- bins={c:[c] for c in chosen}
- for k in ids:
-  if k not in bins:
-   c=min(chosen,key=lambda j:scene_change(j,k,prints,details))
-   bins[c].append(k)
- return list(bins.values())
-
-def scene_model(rows,validation=None):
- """Early votes move only the intercept. Keep a whole event together for evaluation."""
- usable=[r for r in rows if r[0]]
- if not usable:return SEVERAL_DEFAULT
- train=usable
- if validation is None:
-  by_event={}
-  for row in usable:
-   if len(row)>2:by_event.setdefault(row[2],[]).append(row)
-  events=sorted(by_event,key=lambda k:hashlib.sha256(k.encode()).digest())
-  # One fifth is usually enough. For small rounds extend the fixed prefix
-  # to at most one third of events, never selecting on prediction quality.
-  reserved=set();checks=[]
-  for event in events[:len(events)//3]:
-   reserved.add(event);checks.extend(by_event[event])
-   if (len(reserved)>=len(events)//5 and len(checks)>=SEVERAL_MIN_CHECK
-       and len({bool(r[1]) for r in checks})==2):break
-  # A moved or reused photo can be present in more than one event.
-  shared={key for r in checks if len(r)>3 for key in r[3]}
-  train=[r for r in usable if len(r)>2 and r[2] not in reserved and (len(r)<4 or shared.isdisjoint(r[3]))]
-  validation=[r[:2] for r in checks]
- if len(validation)>=SEVERAL_MIN_CHECK and len({bool(y) for _,y in validation})==2:
-  # Small sets need enough steps to fit the boundary before shrinkage.
-  # Cap extra work so large histories retain the usual 80 passes.
-  steps=max(80,min(600,18000//max(1,len(train))))
-  model=fit_several([r[:2] for r in train],steps=steps)
-  if model:
-   def loss(m):return sum((several_probability(m,f)-float(y))**2 for f,y in validation)
-   if loss(model)>=loss(SEVERAL_DEFAULT):return {**SEVERAL_DEFAULT,'fallback':True}
-   return model
- # Insufficient support for a full model. Only the overall preference may move.
- residual=sum(float(r[1])-several_probability(SEVERAL_DEFAULT,r[0]) for r in usable)
- return {**SEVERAL_DEFAULT,'decisions':len(usable),
-         'bias':SEVERAL_DEFAULT['bias']+max(-1.,min(1.,4*residual/(40+len(usable))))}
-
-def sharpness(path):
- """How much fine detail a picture holds, measured on a copy reduced to 640 px so frames of different sizes compare. Higher is sharper."""
- with Image.open(path) as im:
-  gray=ImageOps.exif_transpose(im).convert('L');gray.thumbnail((640,640))
-  return round(ImageStat.Stat(gray.filter(ImageFilter.FIND_EDGES)).var[0],2)
 def ocr_terms(*expressions):
  """Alternatives within one document field count as a single piece of evidence."""
  return '|'.join(expressions)
@@ -605,44 +187,6 @@ def ocr(path,languages,*,features=None):
  result=subprocess.run(args,**options,capture_output=True,timeout=OCR_SECONDS,check=True,env={**os.environ,'OMP_THREAD_LIMIT':'1'})
  return read_document(result.stdout.decode('utf-8',errors='replace'),path,features=features)
 
-def capture_date(value):
- if not value:return ''
- value=str(value).strip()
- if re.match(r'^\d{4}:\d{2}:\d{2}',value):value=value[:10].replace(':','-')+value[10:]
- try:return dt.datetime.fromisoformat(value).replace(tzinfo=None).isoformat(timespec='seconds')
- except ValueError:return ''
-
-def distance(a,b):
- if not all(k in p for p in (a,b) for k in ('lat','lon')):return None
- x,y=map(math.radians,(a['lat'],b['lat']));dl=math.radians(b['lon']-a['lon'])
- return 6371*2*math.asin(min(1,math.sqrt(math.sin((y-x)/2)**2+math.cos(x)*math.cos(y)*math.sin(dl/2)**2)))
-
-# --- The trip rule: a trip holds only photos taken on the trip; photos taken at home stay at home. -----------------
-# With coordinates, the place decides: farther than `away_km` from the home of that day is "away". Without
-# coordinates, a name alone never places the photo on a trip.
-def home_on(day,homes):
- return next((h for h in homes if h['from']<=str(day)[:10]<=h['until']),None)
-def whereabouts(photo,homes,away_km):
- """'away' or 'home' for a photo with coordinates; '' when it has none or no home is known for its day."""
- home=home_on(photo.get('date',''),homes)
- if not home or not located(photo):return ''
- return 'away' if distance(photo,home)>away_km else 'home'
-def travellers(photos,homes,away_km,family):
- """Only located frames establish travellers. A shared tag cannot extend a journey."""
- away=[set(family(p)) for p in photos if whereabouts(p,homes,away_km)=='away']
- return set().union(*away),sum(bool(w) for w in away)
-
-def trip_doubts(event_photos,incoming,homes,away_km,family):
- """Require confirmation for home or unlocated frames in a GPS-backed trip."""
- everything=list(event_photos)+list(incoming)
- if not homes or not any(whereabouts(p,homes,away_km)=='away' for p in everything):return {}
- who,evidence=travellers(everything,homes,away_km,family);out={}
- for p in incoming:
-  people=set(family(p))
-  if whereabouts(p,homes,away_km)=='home':out[p['id']]='home'
-  elif not located(p) and not p.get('onTrip'):
-   out[p['id']]='nobody' if evidence>=TRIP_EVIDENCE and people and not people&who else 'unknown'
- return out
 def _writable_db(path):
  s=str(path)
  return bool(s and s!=':memory:' and 'mode=memory' not in s and 'mode=ro' not in s)
@@ -669,76 +213,11 @@ def save_homes(db,settings,*,startup=False):
   con.execute('INSERT OR REPLACE INTO settings VALUES(?,?,?)',('grouping.bridgeKm',json.dumps(bridge_km),stamp))
   con.execute('INSERT OR REPLACE INTO settings VALUES(?,?,?)',('grouping.weeklyHomeGroups',json.dumps(weekly),stamp))
  return len(homes)
-# --- What an import app may say about a file, next to its bytes. -----------------------------------------------------
-def instant(value):
- """An ISO 8601 time such as 2026-07-04T18:30:00Z, with or without fractions of a second and an offset."""
- m=re.fullmatch(r'(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:?\d{2})?',str(value).strip())
- if not m:raise ValueError('Expected a time such as 2026-07-04T18:30:00Z')
- zone=m[4] or '';zone='+00:00' if zone=='Z' else zone if ':' in zone or not zone else zone[:3]+':'+zone[3:]
- return dt.datetime.fromisoformat(m[1]+'T'+m[2]+'.'+(m[3] or '0')[:6].ljust(6,'0')+zone)
-def clean_hints(source_id=None,rev=None,taken=None,location=None):
- """Check what a sender says about a file: its id and edit time in the sender's library (X-Source-Id, X-Source-Rev),
- and the capture time and place the library records (X-Taken-At, X-Location). Returns only the values given, as
- {'asset','rev','taken','lat','lon'}. `rev` is kept in one fixed UTC form, so two of them compare as text. `taken`
- keeps the clock time as the sender wrote it; a time sent in UTC therefore stays in UTC."""
- out={}
- try:
-  if source_id:
-   if not re.fullmatch(r'[\x21-\x7e]{1,200}',source_id):raise ValueError
-   out['asset']=source_id
-  if rev:
-   t=instant(rev);out['rev']=(t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)).astimezone(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%fZ')
-  if taken:out['taken']=instant(taken).replace(tzinfo=None).isoformat(timespec='seconds')
-  if location:
-   lat,lon=(float(v) for v in location.split(','))
-   if not (math.isfinite(lat) and math.isfinite(lon) and abs(lat)<=90 and abs(lon)<=180):raise ValueError
-   if lat or lon:out.update(lat=lat,lon=lon)
- except (ValueError,TypeError,OverflowError):raise ValueError('Check the details sent with the file: its source id, edit time, capture time or location')
- if ('asset' in out)!=('rev' in out):raise ValueError('A source id and its edit time are sent together')
- return out
-def span(a,b):
- """A range of days in words, as event titles carry it: 7–13 December 2026."""
- if a==b:return f'{a.day} {MONTHS[a.month-1]} {a.year}'
- if a.year!=b.year:return f'{a.day} {MONTHS[a.month-1]} {a.year} — {b.day} {MONTHS[b.month-1]} {b.year}'
- if a.month==b.month:return f'{a.day}–{b.day} {MONTHS[a.month-1]} {a.year}'
- return f'{a.day} {MONTHS[a.month-1]} — {b.day} {MONTHS[b.month-1]} {b.year}'
-def title_source(event):
- """Keep every explicit or ambiguous title. Compare legacy text byte for byte."""
- if 'titleSource' in event:
-  return 'auto' if event['titleSource']=='auto' else 'person'
- try:
-  start,end=(dt.date.fromisoformat(event[k]) for k in ('start','end'))
- except (TypeError,KeyError,ValueError):
-  return 'person'
- if end<start:return 'person'
- place=event.get('place','')
- if place in ('',PLACE_UNSET,NO_LOCATION):place='Family day' if start==end else 'Family days'
- return 'auto' if event.get('title')==f'{place} · {span(start,end)}' else 'person'
-
-def regroup_fields(event,title,place,kind):
- # Never use a regrouping request to rename a manual destination. An
- # explicit rename goes through the versioned event editor.
- origin=title_source(event)
- event['titleSource']=origin
- before=(event.get('title'),event.get('place',''),event.get('kind'))
- if origin=='auto':event['title']=title.strip()[:200]
- event['place']=(place or event.get('place',''))[:200]
- if kind in ('day','trip'):event['kind']=kind
- # The Ukrainian title and the place-list mark describe the old name, so they go with it.
- if (event.get('title'),event.get('place',''),event.get('kind'))!=before:
-  event.pop('titleUk',None);event.pop('placeSource',None)
- return origin=='auto'
-
 # An import that is still at work: its files are being checked, or its app has not finished the batch. The album has not
 # chosen yet which of these photos need a person. A batch that an app left open for a day counts as given up.
 ARRIVING="""SELECT b.id FROM upload_batches b WHERE b.published=0 AND (json_type(b.payload,'$.import')='object' AND b.created>?
  OR EXISTS(SELECT 1 FROM upload_files q WHERE q.batch=b.id AND q.status IN ('queued','processing')))"""
 def day_ago():return (dt.datetime.now(dt.timezone.utc)-dt.timedelta(days=1)).isoformat()
-class TripDoubt(ValueError):
- """Photos were refused for a trip. `photos` is {photo id: 'home' | 'nobody'}; the caller may confirm them with onTrip."""
- message='Some photos do not look like part of this trip: they were taken at home or show nobody who travelled. Add them to another event, or confirm that they were taken on the trip'
- def __init__(self,photos):
-  super().__init__(self.message);self.photos=photos
 def stacks_follow(con,source,into,moved):
  """Keep stacks of similar photos with their photos when the photos `moved` leave the event `source` for `into`.
  A stack that moves whole goes along. A stack that is split stays with its shown photo and keeps the photos on
@@ -754,33 +233,6 @@ def stacks_follow(con,source,into,moved):
   if not others:con.execute('DELETE FROM photo_stacks WHERE id=?',(ident,))
   else:con.execute('UPDATE photo_stacks SET event=?,alternate=?,members=? WHERE id=?',(into if cover in moved else source,others[0],json.dumps([cover,*others]),ident))
  return touched
-
-def point_inside(x,y,ring):
- result=False;j=len(ring)-1
- for i,(xi,yi,*_) in enumerate(ring):
-  xj,yj=ring[j][:2]
-  if (yi>y)!=(yj>y) and x<(xj-xi)*(y-yi)/(yj-yi)+xi:result=not result
-  j=i
- return result
-
-def metadata(im,known):
- """Date, place and names inside a photo. `known`: FamilyRules.aliases of the album."""
- exif=im.getexif();nested=exif.get_ifd(34665) if 34665 in exif else {}
- date=capture_date(nested.get(36867) or exif.get(36867) or nested.get(36868))
- data={'date':date,'people':[],'selections':[]}
- # Only known labels are accepted; missing face metadata is never inferred.
- iptc=IptcImagePlugin.getiptcinfo(im) or {};keywords=iptc.get((2,25),[])
- if not isinstance(keywords,list):keywords=[keywords]
- for word in keywords:
-  name=word.decode('utf-8',errors='replace') if isinstance(word,bytes) else str(word)
-  if unicodedata.normalize('NFC',name).lower() in known:data['people'].append(name)
- data.update(_embedded_location(im,exif))
- return data
-
-def edited_event(event):
- """A trip that gains another photo or changes to a day is no longer a short trip."""
- if event.get('kind')!='trip' or len(event['photos'])!=1:event.pop('shortTrip',None)
- return json.dumps(event)
 
 def archive_readers():
  """The two functions of the album service that say where the first archive is read from (its files, or the database

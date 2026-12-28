@@ -312,9 +312,9 @@ GAZETTEER = 'gazetteer'
 
 def _modules():
     try:
-        from . import home_rules, uploads
+        from . import home_rules, trip_rules as uploads
     except ImportError:
-        import home_rules, uploads
+        import home_rules, trip_rules as uploads
     return home_rules, uploads
 
 

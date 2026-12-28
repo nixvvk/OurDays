@@ -38,7 +38,7 @@ struct FamilyRow: View {
                 if model.policy.conflicts.contains(card.id) {
                     Text(previewText("Check this rule", "Перевірте правило")).foregroundStyle(wizardWarning)
                 }
-                if let group = choices.sent[card.id], model.canSuggest && model.group(for: card) == group {
+                if model.policy.aliases[card.id] == nil, let group = model.sentNames[card], model.canSuggest && model.group(for: card) == group {
                     Text(previewText("Awaiting approval", "Очікує схвалення")).foregroundStyle(.secondary)
                 }
             }

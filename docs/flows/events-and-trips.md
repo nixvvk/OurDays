@@ -3,7 +3,7 @@ title: Events and trips flow
 summary: How uploaded photos become events, week groups and trips, how a late photo joins an event, how event names are made, how merge, move, absorb and rename work, and where home places and distances are set.
 type: flow
 audience: [family, developer, agent]
-sources: [album/hosting/uploads.py, album/hosting/shared_edits.py, album/hosting/event_names.py, album/plan_regroup.py, album/apply_regroup.py, album/regroup_home_places.py, album/regroup_trip_home.py, album/album_config.py, album/config/family.example.json, album/IMPORT.md, album/hosting/README.md, album/skills/album-organize-events/SKILL.md, album/test_import.py, album/test_uploads.py, album/test_admin.py, album/test_admin_review.py, album/hosting/home_rules.py, album/hosting/trip_places.py, album/hosting/trip_evidence.py, album/hosting/trip_answers.py, album/test_trip_answers.py]
+sources: [album/hosting/uploads.py, album/hosting/trip_rules.py, album/hosting/shared_edits.py, album/hosting/event_names.py, album/plan_regroup.py, album/apply_regroup.py, album/regroup_home_places.py, album/regroup_trip_home.py, album/album_config.py, album/config/family.example.json, album/IMPORT.md, album/hosting/README.md, album/skills/album-organize-events/SKILL.md, album/test_import.py, album/test_uploads.py, album/test_admin.py, album/test_admin_review.py, album/hosting/home_rules.py, album/hosting/trip_places.py, album/hosting/trip_evidence.py, album/hosting/trip_answers.py, album/test_trip_answers.py]
 verified: a408428
 ---
 
@@ -196,7 +196,7 @@ flowchart TD
 
 ## Code and routes involved
 
-- `album/hosting/uploads.py`: `auto_groups`, `plan`, `import_finish`, `_publish`, `_place_held`, `merge_event`, `move_photos`, `absorb_event`, `trip_review`, `trip_doubts`, `travellers`, `whereabouts`, `home_on`, `clean_homes`, `save_homes`, `span`, `title_source`, `regroup_fields`, `stacks_follow`, `trip_settings`, `group_settings`.
+- `album/hosting/uploads.py`: `auto_groups`, `plan`, `import_finish`, `_publish`, `_place_held`, `merge_event`, `move_photos`, `absorb_event`, `trip_review`, `save_homes`, `stacks_follow` (with `album/hosting/trip_rules.py`: `trip_doubts`, `travellers`, `whereabouts`, `home_on`, `span`, `title_source`, `regroup_fields`), `trip_settings`, `group_settings`.
 - `album/hosting/store.py`: `Store.save`, `store_suggestion`. `album/hosting/edit_rules.py`: `apply_title`. `album/hosting/shared_edits.py`: `Admin.stack_relink`, command `homes-set`.
 - `album/hosting/event_names.py`: `suggest`, `render`, `Facts`, `Person`.
 - Routes: `POST /api/admin/events/{id}`, `/api/uploads/events/{id}/merge`, `/absorb`, `/move`, `GET /api/uploads/trips/review`, `GET /api/uploads/events`, `/api/uploads/batches/{id}/plan`, `POST /api/import/batches/{id}/finish`.

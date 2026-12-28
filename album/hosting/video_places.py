@@ -8,10 +8,10 @@ from contextlib import closing
 import json
 
 try:
-    from . import error_log, uploads as photos, video_again, video_own, video_twins
+    from . import error_log, trip_rules as photos, video_again, video_own, video_twins
 except ImportError:
     import error_log
-    import uploads as photos
+    import trip_rules as photos
     import video_again
     import video_own
     import video_twins

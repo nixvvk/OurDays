@@ -143,7 +143,12 @@ class AdminPaths(AdminBase):
             headers.update({k: v for k, v in (('Cookie', cookie), ('Origin', origin)) if v})
             if method == 'POST':
                 headers.update({'Content-Type': kind, 'Content-Length': str(len(body) if size is None else size)})
+            # In one piece. A refusal closes the connection without reading the body, and a body that arrives after that
+            # makes Windows throw away the answer.
+            pieces, connection.send = [], lambda data: pieces.append(bytes(data))
             connection.request(method, '/api/admin/' + address, body if method == 'POST' and size is None else None, headers)
+            connection.connect()
+            connection.sock.sendall(b''.join(pieces))
             answer = connection.getresponse()
             return answer.status, answer.read()
         finally:

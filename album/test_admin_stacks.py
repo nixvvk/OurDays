@@ -65,14 +65,14 @@ class AllYearsSeriesTests(AdminBase):
    self.assertFalse(admin.hidden_ids())
 
  def test_first_import_question_survives_arrivals_and_the_answer_trains_the_rule(self):
-  from hosting import uploads,training_journal
+  from hosting import scenes,training_journal
   self.login()
   admin=self.server.admin
   self.server.uploads.close()
   api='/api/admin/training/series'
   with opened(admin.store.db) as db:
    # One doubtful burst and one confident one in the same import.
-   with patch.object(uploads,'several_probability',side_effect=[.42,.01]):
+   with patch.object(scenes,'several_probability',side_effect=[.42,.01]):
     self.first_series(db,['frame-2014-0','frame-2026-0'])
    self.assertEqual(len(admin.active_stacks(db)),1)
    row=self.request(api+'/round')[1]
@@ -94,16 +94,16 @@ class AllYearsSeriesTests(AdminBase):
    self.assertFalse(admin.hidden_ids())
 
  def test_ready_series_asks_only_about_doubtful_arrivals(self):
-  from hosting import processing, uploads
+  from hosting import processing, scenes
   admin,store=self.server.admin,self.server.uploads
   store.close()
   def pair(photos,prints,family):
    return [[p['id'] for p in photos[:2]]] if len(photos)>=2 else []
-  with opened(admin.store.db) as db,patch.object(uploads,'scene_candidates',pair), \
-       patch.object(uploads,'group_features',return_value=[1.]), \
-       patch.object(uploads,'several_probability',return_value=.42), \
-       patch.object(uploads,'scene_partition',side_effect=lambda group,*a:[group]), \
-       patch.object(uploads,'scene_change',return_value=.9):
+  with opened(admin.store.db) as db,patch.object(scenes,'scene_candidates',pair), \
+       patch.object(scenes,'group_features',return_value=[1.]), \
+       patch.object(scenes,'several_probability',return_value=.42), \
+       patch.object(scenes,'scene_partition',side_effect=lambda group,*a:[group]), \
+       patch.object(scenes,'scene_change',return_value=.9):
    with db:
     db.execute("UPDATE training_rule SET rule=? WHERE module='series'",(json.dumps({'rounds':3}),))
     processing.enqueue(db,'index-new','series','new-pair','1',['frame-2014-0'])
@@ -511,7 +511,7 @@ class AllYearsSeriesTests(AdminBase):
   from hosting.uploads import SEVERAL_DEFAULT
   self.login()
   admin=self.server.admin
-  with patch('hosting.uploads.scene_model',return_value=dict(SEVERAL_DEFAULT,fallback=True)):
+  with patch('hosting.scenes.scene_model',return_value=dict(SEVERAL_DEFAULT,fallback=True)):
    self.assertTrue(admin.scene_run()['fallback'])
    item=next(m for m in self.request('/api/admin/training')[1]['modules'] if m['module']=='series')
    self.assertTrue(item['fallback'])
@@ -530,7 +530,7 @@ class AllYearsSeriesTests(AdminBase):
 
  def test_different_moments_stay_decided_without_teaching_frame_count(self):
   self.login();admin=self.server.admin
-  with patch('hosting.uploads.several_probability',return_value=.55):
+  with patch('hosting.scenes.several_probability',return_value=.55):
    r=admin.scene_run()
   self.assertEqual((r['pending'],r['settled']),(2,0))
   q=self.request(self.queue)[1];g=q['series'][0]

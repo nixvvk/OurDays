@@ -1238,7 +1238,7 @@ class SeveralModelTests(unittest.TestCase):
     self.assertNotEqual(rule['bias'],SEVERAL_DEFAULT['bias'])
     self.assertNotIn('starter',rule)
   self.assertEqual(scene_model(training+reserve)['decisions'],16)
-  with patch('hosting.uploads.several_probability',return_value=.5):
+  with patch('hosting.scenes.several_probability',return_value=.5):
    self.assertTrue(scene_model(training+reserve)['fallback'])
 
  def test_series_prior_reacts_to_variation_without_borrowing_local_votes(self):

@@ -319,9 +319,9 @@ class Videos:
     def checked(payload):
         """The fields of a new transfer as (row, hints for `upload_hints`)."""
         try:
-            from .uploads import clean_hints
+            from .upload_hints import clean_hints
         except ImportError:
-            from uploads import clean_hints
+            from upload_hints import clean_hints
         if not isinstance(payload, dict) or set(payload) - FIELDS:
             raise ValueError('Unknown fields')
         client, name, size, sha = (payload.get(key) for key in ('client', 'name', 'size', 'sha256'))

@@ -29,7 +29,6 @@ cycle filter_holds
 cycle forget
 cycle forget_history
 cycle grown_up
-cycle guessed_dates
 cycle held_names
 cycle highlight_video
 cycle highlights
@@ -46,7 +45,6 @@ cycle people_generation
 cycle people_input
 cycle people_live
 cycle people_worker
-cycle pet_review
 cycle photo_shoots
 cycle privacy_limits
 cycle privacy_rounds

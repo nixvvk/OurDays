@@ -7,9 +7,9 @@ from contextlib import closing
 import json
 
 try:
-    from . import uploads as photos, video_backup
+    from . import upload_hints as photos, video_backup
 except ImportError:
-    import uploads as photos
+    import upload_hints as photos
     import video_backup
 
 MOST = 2000                                 # items in one question

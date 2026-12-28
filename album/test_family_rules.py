@@ -117,7 +117,8 @@ class TwoFamilies(unittest.TestCase):
 
     def test_names_inside_a_photo_are_read_with_this_family(self):
         inside, found = {(2, 25): ['Anna'.encode(), 'Лея'.encode(), b'Stranger']}, []
-        with patch.object(rules.IptcImagePlugin, 'getiptcinfo', return_value=inside):
+        from hosting import upload_hints
+        with patch.object(upload_hints.IptcImagePlugin, 'getiptcinfo', return_value=inside):
             for store, who in ((self.lantern, 'ben'), (self.harbour, 'lea')):
                 self.send(store, 3, THERE if store is self.lantern else HERE, who)
                 with closing(store.connect()) as db:

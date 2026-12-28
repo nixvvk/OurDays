@@ -198,6 +198,88 @@ class LocalAlbumTests(unittest.TestCase):
   finally:
    con.close()
 
+ def test_public_text_assets_gzip_cached_etag_vary_range_and_scope(self):
+  import gzip,unittest.mock
+  server,_=self.start(empty=True,document_check=looks_like_paper)
+  web=self.folder/'web'
+  admin_html=(web/'admin.html').read_text(encoding='utf-8')
+  js_url=re.search(r'/assets/[a-f0-9]{24}\.js',admin_html).group(0)
+  css_url=re.search(r'/assets/[a-f0-9]{24}\.css',admin_html).group(0)
+  js_raw=(web/js_url.lstrip('/')).read_bytes()
+  css_raw=(web/css_url.lstrip('/')).read_bytes()
+  # Add a hashed public SVG (text) and a hashed public PNG (binary) under /assets/.
+  svg_raw=b'<svg xmlns="http://www.w3.org/2000/svg">'+(b'<rect width="10" height="10"/>'*40)+b'</svg>'
+  svg_url='/assets/111111112222222233333333.svg'
+  (web/svg_url.lstrip('/')).write_bytes(svg_raw)
+  png_raw=b'\x89PNG\r\n\x1a\n'+(b'\x00'*256)
+  png_url='/assets/444444445555555566666666.png'
+  (web/png_url.lstrip('/')).write_bytes(png_raw)
+
+  con=http.client.HTTPConnection('127.0.0.1',server.server_address[1],timeout=20)
+  try:
+   con.connect();sock=con.sock;self.assertIsNotNone(sock)
+
+   # 1. Public JS/CSS/SVG under /assets/ compress once, cache in memory, set Vary + own ETag.
+   with unittest.mock.patch('hosting.asset_gzip.gzip.compress',wraps=gzip.compress) as spy:
+    for url,raw in ((js_url,js_raw),(css_url,css_raw),(svg_url,svg_raw)):
+     con.request('GET',url,headers={'Accept-Encoding':'br, gzip;q=0.8'})
+     r=con.getresponse();body=r.read()
+     self.assertEqual((r.status,r.getheader('Content-Encoding'),r.getheader('Vary')),(200,'gzip','Accept-Encoding'))
+     self.assertEqual(r.getheader('Cache-Control'),'public, max-age=31536000, immutable')
+     self.assertEqual(int(r.getheader('Content-Length')),len(body))
+     self.assertLess(len(body),len(raw))
+     self.assertEqual(gzip.decompress(body),raw)
+     self.assertIs(con.sock,sock)
+    self.assertEqual(spy.call_count,3)
+
+    # Repeat fetches reuse cached gzip bytes without calling gzip.compress again.
+    con.request('GET',js_url,headers={'Accept-Encoding':'gzip'})
+    r=con.getresponse();body2=r.read()
+    self.assertEqual((r.status,r.getheader('Content-Encoding'),gzip.decompress(body2)),(200,'gzip',js_raw))
+    gz_etag=r.getheader('ETag')
+    self.assertTrue(gz_etag and gz_etag.endswith('-gzip"'),gz_etag)
+    self.assertEqual(spy.call_count,3)
+
+   # 2. Uncompressed fetch has its own distinct ETag and still sends Vary: Accept-Encoding.
+   con.request('GET',js_url)
+   r=con.getresponse();plain_body=r.read()
+   plain_etag=r.getheader('ETag')
+   self.assertEqual((r.status,r.getheader('Content-Encoding'),r.getheader('Vary'),plain_body),(200,None,'Accept-Encoding',js_raw))
+   self.assertNotEqual(gz_etag,plain_etag)
+
+   # Explicit gzip;q=0 must not compress.
+   con.request('GET',js_url,headers={'Accept-Encoding':'gzip;q=0'})
+   r=con.getresponse();q0_body=r.read()
+   self.assertEqual((r.status,r.getheader('Content-Encoding'),r.getheader('Vary'),q0_body),(200,None,'Accept-Encoding',js_raw))
+
+   # 3. ETag 304 matches only its own representation (never crosses gzip/plain).
+   con.request('GET',js_url,headers={'Accept-Encoding':'gzip','If-None-Match':gz_etag})
+   r=con.getresponse();self.assertEqual((r.status,r.read(),r.getheader('ETag'),r.getheader('Vary')),(304,b'',gz_etag,'Accept-Encoding'))
+   self.assertIs(con.sock,sock)
+
+   con.request('GET',js_url,headers={'Accept-Encoding':'gzip','If-None-Match':plain_etag})
+   r=con.getresponse();body=r.read()
+   self.assertEqual((r.status,r.getheader('Content-Encoding'),r.getheader('ETag'),gzip.decompress(body)),(200,'gzip',gz_etag,js_raw))
+
+   con.request('GET',js_url,headers={'If-None-Match':gz_etag})
+   r=con.getresponse();body=r.read()
+   self.assertEqual((r.status,r.getheader('Content-Encoding'),r.getheader('ETag'),body),(200,None,plain_etag,js_raw))
+
+   # 4. Range requests are never compressed.
+   con.request('GET',js_url,headers={'Accept-Encoding':'gzip','Range':'bytes=0-99'})
+   r=con.getresponse();body=r.read()
+   self.assertEqual((r.status,r.getheader('Content-Encoding'),r.getheader('Vary'),body),(200,None,'Accept-Encoding',js_raw))
+   self.assertEqual(r.getheader('ETag'),plain_etag)
+
+   # 5. Never compress API answers, HTML pages, private /assets/*.json, or binary /assets/*.
+   for never_url in ('/api/settings.js','/api/health','/api/library','/admin.html','/index.html','/assets/manifest.json',png_url):
+    con.request('GET',never_url,headers={'Accept-Encoding':'gzip'})
+    r=con.getresponse();r.read()
+    self.assertEqual(r.status,200,never_url)
+    self.assertIsNone(r.getheader('Content-Encoding'),never_url)
+  finally:
+   con.close()
+
  def test_admin_member_quote_rejection_and_paginated_import_history(self):
   import io,time
   server,facts=self.start(empty=True,document_check=looks_like_paper)

@@ -11,6 +11,8 @@ private actor Counter {
 private final class LookingAlbum: @unchecked Sendable {
     private let lock = NSLock()
     private var knows = ["mia"], asked = 0, words = [String: String](), stops = Int.max, held = false
+    private var holdAfter = Int.max
+    func pause(after count: Int) { lock.withLock { holdAfter = count } }
     func set(knows: [String]? = nil, words: [String: String]? = nil, stopsAfter: Int? = nil, holds: Bool? = nil) {
         lock.withLock {
             self.knows = knows ?? self.knows
@@ -27,7 +29,7 @@ private final class LookingAlbum: @unchecked Sendable {
             precondition(request.url!.path == "/api/import/look", request.url!.path)
             if request.httpMethod != "POST" { return try (JSONSerialization.data(withJSONObject: ["members": lock.withLock { knows }, "left": 10_000]), 200) }
             let number = lock.withLock { asked += 1; return asked }
-            while lock.withLock({ held }) { try await Task.sleep(for: .milliseconds(5)) }
+            while lock.withLock({ held || number > holdAfter }) { try await Task.sleep(for: .milliseconds(5)) }
             if number > lock.withLock({ stops }) { throw TransferError.connection }
             let body = request.httpBody!, line = body.firstIndex(of: 10)!
             let head = try JSONSerialization.jsonObject(with: body[..<line]) as! [String: Any]
@@ -243,8 +245,36 @@ extension WizardChecks {
         let three = try example("middle")
         try three.imported(on: "2025-12-01")
         let twelve = (1...12).map { nameless(three, "m\($0)", String(format: "2025-12-%02d", $0 + 1)) } + [three.shot("named", ["mia"], "2025-12-02")]
+        // Stop with eight saved answers and four still in flight. A fresh
+        // check asks only one more batch and restores the earlier match.
+        let interrupted = try example("guided-stop")
+        try interrupted.imported(on: "2025-12-01")
+        let priorQuestions = looking.questions
+        looking.set(words: ["m12": "family"])
+        looking.pause(after: priorQuestions + 1)
+        w = try await open(interrupted, twelve)
+        w.guidedCheck = true
+        try await until("Second batch was not held") { looking.questions == priorQuestions + 2 && w.search?.progress.done == 8 }
+        precondition(w.canReviewNow && w.search?.sends == 1)
+        w.stopSelectionCheck()
+        precondition(w.stage == .rules && w.search == nil)
+        looking.pause(after: .max)
+        looking.set(words: [:], holds: true)
+        await w.checkSelection()
+        try await until("Saved batch was not reused") { w.search?.progress.done == 8 && looking.questions == priorQuestions + 3 }
+        w.reviewSelectionNow()
+        precondition(w.stage == .preview && !w.showMediaCheck && w.search?.isRunning == true)
+        looking.set(holds: false)
+        try await until("Stopped check did not resume") { w.search?.state == .finished }
+        precondition(looking.questions == priorQuestions + 3 && w.search?.progress.done == 12 && w.search?.sends == 1)
+
         looking.set(holds: true)
         w = try await open(three, twelve)
+        w.guidedCheck = true
+        precondition(w.canReviewNow)
+        w.reviewSelectionNow()
+        precondition(!w.showMediaCheck && w.stage == .preview && w.search?.isRunning == true)
+        print("Review keeps the search running and Stop reuses eight saved answers")
         precondition(w.search?.isRunning == true && w.hasTransfer)
         _ = try w.takeFound()
         looking.set(holds: false)
