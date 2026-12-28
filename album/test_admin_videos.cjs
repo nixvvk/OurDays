@@ -197,13 +197,15 @@ test('a video that is read while the page is open changes only the names on its 
  assert.equal(p.box.innerHTML,before,'the player is not drawn again');assert.match(p.drawn[ID],/1 face to name/);assert.equal(chips(p.drawn[ID])[1][1],true);
  assert.equal(p.timers.length,1,'nothing is left to wait for');
 });
-// The two groups that can be set aside many at once: no face found, and only people outside the family.
+// The three groups that can be allowed or set aside many at once: no face found, only strangers, and faces with nobody sure.
 const small=id=>({id:id.repeat(32),date:'2026-07-04T10:00:00',seconds:9,thumb:'/thumb/'+id,play:'/play/'+id});
-function grouped(lang,videos,total=videos.length){
+function grouped(lang,videos,total=videos.length,name='none'){
  const p=family(page(lang,[held({who:who({state:''})})])),api=p.ctx.api;
- p.answer.groups={none:total,outside:0};p.group={group:'none',total,offset:0,page:48,videos};
- p.ctx.api=async(path,body)=>path.startsWith('/api/admin/videos/group')&&!body?(p.asked.push(path),p.group):body?.videos?(p.sent.push([path,body]),{ok:true,batch:'held-1',videos:body.videos.length}):api(path,body);
- p.parts={'[data-group-all]':{},'[data-group-aside]':{}};p.box.querySelector=key=>p.parts[key];
+ p.answer.groups={none:name==='none'?total:0,outside:name==='outside'?total:0,faces:name==='faces'?total:0};
+ p.group={group:name,total,offset:0,page:48,videos};
+ p.groupReply=body=>({ok:true,batch:'held-1',videos:body.videos.length,skipped:0,reasons:{}});
+ p.ctx.api=async(path,body)=>path.startsWith('/api/admin/videos/group')&&!body?(p.asked.push(path),p.group):body?.videos?(p.sent.push([path,body]),p.groupReply(body)):api(path,body);
+ p.parts={'[data-group-all]':{},'[data-group-allow]':{},'[data-group-aside]':{}};p.box.querySelector=key=>p.parts[key];
  p.tick=id=>p.box.onchange({target:{dataset:{groupTick:''},closest:()=>({dataset:{video:id.repeat(32)}})}});
  return p;
 }
@@ -213,24 +215,55 @@ for(const lang of ['en','uk'])test(lang+' videos without a face are a group of t
  await press(p.box,{group:'none'});
  assert.equal(p.asked.at(-1),'/api/admin/videos/group?name=none&offset=0');
  assert.match(p.box.innerHTML,uk?/зі спини або здалеку/:/from behind or far away/);assert.match(p.box.innerHTML,uk?/протягом 30 днів/:/works for 30 days/);
- assert.doesNotMatch(p.box.innerHTML,/ checked/);assert.match(p.box.innerHTML,/data-group-aside disabled/);
+ assert.doesNotMatch(p.box.innerHTML,/ checked/);assert.match(p.box.innerHTML,/data-group-allow disabled/);assert.match(p.box.innerHTML,/data-group-aside disabled/);
  assert.match(p.box.innerHTML,uk?/1–3 з 50/:/1–3 of 50/);assert.doesNotMatch(p.box.innerHTML,/<video/,'only small pictures');
  if(uk)assert.doesNotMatch(p.box.innerHTML.replace(/<[^>]*>/g,' '),/[A-Za-z]{3}/,'no English is left');
- p.tick('c');assert.match(p.parts['[data-group-aside]'].textContent,/\(1\)$/);assert.equal(p.parts['[data-group-aside]'].disabled,false);
- await press(p.box,{groupAll:''});assert.match(p.parts['[data-group-aside]'].textContent,/\(3\)$/);
- await press(p.box,{groupAll:''});assert.equal(p.parts['[data-group-aside]'].disabled,true,'and all of them off again');
+ p.tick('c');
+ assert.equal(p.parts['[data-group-allow]'].textContent,uk?'Додати 1 до альбому':'Add 1 to the album');
+ assert.equal(p.parts['[data-group-aside]'].textContent,uk?'Відкласти 1':'Set 1 aside');
+ assert.equal(p.parts['[data-group-allow]'].disabled,false);assert.equal(p.parts['[data-group-aside]'].disabled,false);
+ await press(p.box,{groupAll:''});
+ assert.equal(p.parts['[data-group-allow]'].textContent,uk?'Додати 3 до альбому':'Add 3 to the album');
+ assert.equal(p.parts['[data-group-aside]'].textContent,uk?'Відкласти 3':'Set 3 aside');
+ await press(p.box,{groupAll:''});
+ assert.equal(p.parts['[data-group-allow]'].disabled,true);assert.equal(p.parts['[data-group-aside]'].disabled,true,'and all of them off again');
  p.tick('b');p.tick('d');
- await press(p.box,{groupPage:'48'});assert.equal(p.asked.at(-1),'/api/admin/videos/group?name=none&offset=48');assert.match(p.box.innerHTML,/data-group-aside disabled/,'a tick never goes on to another page');
+ await press(p.box,{groupPage:'48'});assert.equal(p.asked.at(-1),'/api/admin/videos/group?name=none&offset=48');assert.match(p.box.innerHTML,/data-group-allow disabled/);assert.match(p.box.innerHTML,/data-group-aside disabled/,'a tick never goes on to another page');
 });
 test('the ticked videos are set aside in one step, which can be undone there',async()=>{
  const p=grouped('en',['b','c','d'].map(small));await p.ctx.HeldVideos.load();await press(p.box,{group:'none'});
  p.tick('b');p.tick('d');p.answer.last={step:'held-1',videos:2,allowed:0};p.group={...p.group,total:1,videos:[small('c')]};
  await press(p.box,{groupAside:''});
- assert.deepEqual(JSON.parse(JSON.stringify(p.sent)),[['/api/admin/videos/group',{name:'none',videos:['b'.repeat(32),'d'.repeat(32)]}]]);
+ assert.deepEqual(JSON.parse(JSON.stringify(p.sent)),[['/api/admin/videos/group',{name:'none',action:'dismiss',videos:['b'.repeat(32),'d'.repeat(32)]}]]);
  assert.match(p.said[0],/^Set aside: 2\./);assert.match(p.box.innerHTML,/No face found \(1\)/,'the group stays open');assert.match(p.box.innerHTML,/Last step: set aside\. Videos: 2\./);
  await press(p.box,{videoUndo:'held-1'});
  assert.deepEqual(JSON.parse(JSON.stringify(p.sent[1])),['/api/admin/held/undo',{batch:'held-1'}]);assert.match(p.said[1],/looks for faces in these videos again/);
  await press(p.box,{group:''});assert.match(p.box.innerHTML,/Videos to check \(1\)/);
+});
+for(const lang of ['en','uk'])test(lang+' faces group allows many videos at once, explains skipped ones, and undoes in one step',async()=>{
+ const uk=lang==='uk',p=grouped(lang,['b','c','d'].map(small),3,'faces');await p.ctx.HeldVideos.load();
+ assert.match(p.box.innerHTML,uk?/Обличчя є, але альбом ні в кому не впевнений: 3 /:/Faces, but nobody the album is sure of: 3 /);
+ await press(p.box,{group:'faces'});
+ assert.equal(p.asked.at(-1),'/api/admin/videos/group?name=faces&offset=0');
+ assert.match(p.box.innerHTML,uk?/Обличчя є, але альбом ні в кому не впевнений \(3\)/:/Faces, but nobody the album is sure of \(3\)/);
+ if(uk)assert.doesNotMatch(p.box.innerHTML.replace(/<[^>]*>/g,' '),/[A-Za-z]{3}/,'no English is left');
+ p.tick('b');p.tick('c');
+ p.answer.last={step:'held-2',videos:2,allowed:2};p.group={...p.group,total:1,videos:[small('d')]};
+ await press(p.box,{groupAllow:''});
+ assert.deepEqual(JSON.parse(JSON.stringify(p.sent[0])),['/api/admin/videos/group',{name:'faces',action:'allow',videos:['b'.repeat(32),'c'.repeat(32)]}]);
+ assert.match(p.said[0],uk?/Додано до альбому: 2\./:/Added to the album: 2\./);
+ if(uk)assert.doesNotMatch(p.said[0],/[A-Za-z]{3}/);
+ await press(p.box,{videoUndo:'held-2'});
+ assert.deepEqual(JSON.parse(JSON.stringify(p.sent[1])),['/api/admin/held/undo',{batch:'held-2'}]);
+ assert.match(p.said[1],uk?/Крок скасовано\. Відео знову чекають\./:/Step undone\. The videos wait again\./);
+ p.tick('d');p.groupReply=()=>({ok:true,batch:'held-3',videos:1,skipped:1,reasons:{date:1}});
+ await press(p.box,{groupAllow:''});
+ assert.match(p.said[2],uk?/Залишилися \(1\): немає дати зйомки: 1/:/Stayed out \(1\): no capture date: 1/);
+ if(uk)assert.doesNotMatch(p.said[2],/[A-Za-z]{3}/);
+ p.tick('d');p.groupReply=()=>({ok:true,batch:null,videos:0,skipped:1,reasons:{removed:1}});
+ await press(p.box,{groupAllow:''});
+ assert.match(p.said[3],uk?/Нічого не додано\. Залишилися \(1\): видалено назавжди: 1/:/None added\. Stayed out \(1\): deleted for good: 1/);
+ if(uk)assert.doesNotMatch(p.said[3],/[A-Za-z]{3}/);
 });
 test('an error in the middle of "add all" leaves the rest and says so',async()=>{
  const p=page('en',['b','c'].map(id=>held({id:id.repeat(32),private:false,found:[],unnamed:true})));await p.ctx.HeldVideos.load();

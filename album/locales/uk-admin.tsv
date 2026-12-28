@@ -1828,15 +1828,27 @@ Faces to name: 	Облич без імені:
 Check the names of the faces	Перевірити імена облич
 Only people outside the family	Лише люди не з родини
 No face found	Облич не знайдено
+Faces, but nobody the album is sure of	Обличчя є, але альбом ні в кому не впевнений
 The faces found here were deleted when a person was forgotten.	Знайдені тут обличчя видалено, коли альбом забув людину.
 The album found no face in these videos. Somebody seen from behind or far away can still be in them, so look at the pictures first.	Альбом не знайшов облич у цих відео. На них усе одно може бути хтось зі спини або здалеку, тому спершу перегляньте кадри.
 All faces in these videos were put aside as people outside the family. Somebody seen from behind can still be in them.	Усі обличчя в цих відео позначено як людей не з родини. На них усе одно може бути хтось зі спини.
+The album found faces in these videos, but it is not sure who is in them. Look at the pictures first, or name the faces in Faces in videos.	Альбом знайшов обличчя в цих відео, але не впевнений, хто на них. Спершу перегляньте кадри або назвіть обличчя в розділі «Обличчя у відео».
 Undo works for 30 days, the newest step first. After that the files of a video that was set aside are deleted.	Скасувати крок можна протягом 30 днів, починаючи з останнього. Потім файли відкладеного відео буде видалено.
 Back to all videos	Назад до всіх відео
 Look through them	Переглянути їх
 Tick all on this page	Позначити всі на цій сторінці
 Untick all	Зняти всі позначки
-Set aside those I ticked (	Відкласти позначені (
+Add {n} to the album	Додати {n} до альбому
+Set {n} aside	Відкласти {n}
+Added to the album: {n}. They appear in their events in a moment.	Додано до альбому: {n}. Вони з’являться у своїх подіях за мить.
+Added to the album: {n}. Stayed out ({skipped}): {why}.	Додано до альбому: {n}. Залишилися ({skipped}): {why}.
+None added. Stayed out ({skipped}): {why}.	Нічого не додано. Залишилися ({skipped}): {why}.
+no capture date	немає дати зйомки
+deleted for good	видалено назавжди
+needs a privacy check	потрібна перевірка приватності
+looks like a document	схоже на документ
+no longer waiting	більше не чекають
+Step undone. The videos wait again.	Крок скасовано. Відео знову чекають.
 Set aside: 	Відкладено: 
 . The files are deleted after 30 days.	. Файли буде видалено через 30 днів.
 No video is left here.	Тут більше немає відео.
