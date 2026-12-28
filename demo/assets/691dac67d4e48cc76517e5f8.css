@@ -1,0 +1,185 @@
+/* Christmas design template (X4): warm lights under the top bar, fir branch, gold accents,
+   and slow header snowflakes on the album and upload pages (no snow over admin work lists).
+   Printing always uses Light. Animations pause in background tabs and stop under prefers-reduced-motion. */
+.seasonal-sprig{display:none}
+@media not print{
+ html[data-design="christmas"],html[data-festive="christmas"]{
+  color-scheme:light;
+  --paper:#fcfaf5;
+  --ink:#1f2421;
+  --muted:#5c5e58;
+  --line:#e4dfd3;
+  --xmas-pine:#526c53;
+  --xmas-gold:#8a6a2a;
+  --xmas-gold-rim:#b69a62;
+  --xmas-gold-ornament:#b99a61;
+  --xmas-gold-line:#d6c6a5;
+  --xmas-berry:#92534a;
+  --xmas-light-warm:#f2c46d;
+  --xmas-light-amber:#e28d49;
+  --xmas-light-berry:#c2554c;
+  --xmas-light-pine:#4f8564;
+  --xmas-wire:#b8a88a;
+  --xmas-snow:#ffffff;
+  --xmas-snow-soft:rgba(255,255,255,.78);
+  --xmas-snow-halo:rgba(145,165,158,.28);
+ }
+ html[data-design="christmas"] .topbar,
+ html[data-festive="christmas"] .topbar{
+  position:relative;
+  border-bottom-color:var(--xmas-gold-line);
+ }
+ /* Row of small warm lights tucked directly below the top bar; never overlaps buttons or photos. */
+ html[data-design="christmas"] .topbar::after,
+ html[data-festive="christmas"] .topbar::after{
+  content:'';
+  position:absolute;
+  left:0;
+  right:0;
+  top:100%;
+  height:10px;
+  pointer-events:none;
+  z-index:1;
+  background-image:
+   linear-gradient(to bottom,var(--xmas-wire) 0,var(--xmas-wire) 1px,transparent 1px),
+   radial-gradient(circle 2.6px at 14px 5px,var(--xmas-light-warm) 0 65%,transparent 100%),
+   radial-gradient(circle 2.4px at 42px 6px,var(--xmas-light-amber) 0 65%,transparent 100%),
+   radial-gradient(circle 2.4px at 70px 5px,var(--xmas-light-berry) 0 65%,transparent 100%),
+   radial-gradient(circle 2.4px at 98px 6px,var(--xmas-light-pine) 0 65%,transparent 100%);
+  background-size:112px 10px;
+  background-repeat:repeat-x;
+  animation:xmas-twinkle 6s ease-in-out infinite alternate;
+ }
+ html[data-design="christmas"] .intro,
+ html[data-festive="christmas"] .intro{
+  position:relative;
+  overflow:hidden;
+ }
+ html[data-design="christmas"] .intro>*,
+ html[data-festive="christmas"] .intro>*{
+  position:relative;
+  z-index:1;
+ }
+ /* Slow snowflakes strictly inside the header band on album and upload pages (never on admin work lists). */
+ html[data-design="christmas"] .intro::before,
+ html[data-festive="christmas"] .intro::before{
+  content:'';
+  position:absolute;
+  inset:0;
+  pointer-events:none;
+  z-index:0;
+  background-image:
+   radial-gradient(circle 2.5px at 12% 18%,var(--xmas-snow) 0 55%,var(--xmas-snow-halo) 75%,transparent 100%),
+   radial-gradient(circle 2px at 34% 46%,var(--xmas-snow-soft) 0 55%,var(--xmas-snow-halo) 75%,transparent 100%),
+   radial-gradient(circle 2.8px at 58% 24%,var(--xmas-snow) 0 55%,var(--xmas-snow-halo) 75%,transparent 100%),
+   radial-gradient(circle 2px at 76% 62%,var(--xmas-snow-soft) 0 55%,var(--xmas-snow-halo) 75%,transparent 100%),
+   radial-gradient(circle 2.2px at 90% 34%,var(--xmas-snow) 0 55%,var(--xmas-snow-halo) 75%,transparent 100%);
+  background-size:320px 180px;
+  animation:xmas-snow 18s linear infinite;
+ }
+ html[data-design="christmas"] .upload-main,
+ html[data-festive="christmas"] .upload-main{
+  position:relative;
+ }
+ html[data-design="christmas"] .upload-main::before,
+ html[data-festive="christmas"] .upload-main::before{
+  content:'';
+  position:absolute;
+  left:0;
+  right:0;
+  top:0;
+  height:140px;
+  pointer-events:none;
+  z-index:0;
+  background-image:
+   radial-gradient(circle 2.4px at 18% 22%,var(--xmas-snow) 0 55%,var(--xmas-snow-halo) 75%,transparent 100%),
+   radial-gradient(circle 2px at 48% 54%,var(--xmas-snow-soft) 0 55%,var(--xmas-snow-halo) 75%,transparent 100%),
+   radial-gradient(circle 2.4px at 78% 28%,var(--xmas-snow) 0 55%,var(--xmas-snow-halo) 75%,transparent 100%);
+  background-size:300px 140px;
+  animation:xmas-snow 18s linear infinite;
+ }
+ html[data-design="christmas"] .upload-main>*,
+ html[data-festive="christmas"] .upload-main>*{
+  position:relative;
+  z-index:1;
+ }
+ html[data-design="christmas"] .seasonal-sprig,
+ html[data-festive="christmas"] .seasonal-sprig{
+  display:block;
+  pointer-events:none;
+  opacity:.85;
+ }
+ html[data-design="christmas"] .intro .seasonal-sprig,
+ html[data-festive="christmas"] .intro .seasonal-sprig{
+  position:absolute;
+  right:4px;
+  top:7px;
+  width:154px;
+  height:58px;
+  z-index:1;
+ }
+ html[data-design="christmas"] .upload-main .seasonal-sprig,
+ html[data-festive="christmas"] .upload-main .seasonal-sprig,
+ html[data-design="christmas"] .admin-main .seasonal-sprig,
+ html[data-festive="christmas"] .admin-main .seasonal-sprig{
+  width:132px;
+  height:48px;
+  margin:4px 0 4px auto;
+ }
+ html[data-design="christmas"] .seasonal-sprig svg,
+ html[data-festive="christmas"] .seasonal-sprig svg{
+  width:100%;
+  height:100%;
+ }
+ html[data-design="christmas"] .brand-icon,
+ html[data-festive="christmas"] .brand-icon{
+  box-shadow:0 0 0 3px var(--paper),0 0 0 4px var(--xmas-gold-rim);
+ }
+ html[data-design="christmas"] .eyebrow:after,
+ html[data-festive="christmas"] .eyebrow:after{
+  content:' ✧';
+  color:var(--xmas-gold);
+  font-size:17px;
+  margin-left:10px;
+  vertical-align:-1px;
+ }
+ html[data-design="christmas"] .brand-small:before,
+ html[data-festive="christmas"] .brand-small:before{
+  content:'✧';
+  font-size:20px;
+  color:var(--xmas-gold);
+  margin-right:12px;
+ }
+ html[data-page-hidden="true"] .topbar::after,
+ html[data-page-hidden="true"] .intro::before,
+ html[data-page-hidden="true"] .upload-main::before{
+  animation-play-state:paused!important;
+ }
+}
+@keyframes xmas-twinkle{
+ 0%{opacity:.78}
+ 100%{opacity:1}
+}
+@keyframes xmas-snow{
+ from{background-position:0 0}
+ to{background-position:0 180px}
+}
+@media (prefers-reduced-motion:reduce){
+ html[data-design="christmas"] .topbar::after,
+ html[data-festive="christmas"] .topbar::after{
+  animation:none!important;
+ }
+ html[data-design="christmas"] .intro::before,
+ html[data-festive="christmas"] .intro::before,
+ html[data-design="christmas"] .upload-main::before,
+ html[data-festive="christmas"] .upload-main::before{
+  display:none!important;
+  animation:none!important;
+ }
+}
+@media not print and (max-width:580px){
+ html[data-design="christmas"] .intro .seasonal-sprig,
+ html[data-festive="christmas"] .intro .seasonal-sprig{width:92px;height:39px;top:-3px;right:0}
+ html[data-design="christmas"] .eyebrow:after,
+ html[data-festive="christmas"] .eyebrow:after{font-size:12px;margin-left:5px}
+}

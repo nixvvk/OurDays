@@ -1,0 +1,631 @@
+<!doctype html>
+<html lang="uk"><head><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 32 32%27%3E%3Crect width=%2732%27 height=%2732%27 rx=%278%27 fill=%27%23213b32%27/%3E%3Ctext x=%2716%27 y=%2722%27 text-anchor=%27middle%27 fill=%27%23fff%27 font-size=%2717%27 font-family=%27Georgia,serif%27%3Eo.%3C/text%3E%3C/svg%3E"><script>window.__demoAudioMap={"demo-track-1":".m4a"};</script><script src="./demo-layer.js"></script><script src="./demo-admin-layer.js"></script><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#213b32"><link rel="icon" href="./favicon.svg" type="image/svg+xml"><link rel="icon" href="./favicon.ico" sizes="32x32"><title data-site-title="Сторінка адміністратора · {name}">Сторінка адміністратора · Наші дні</title><link rel="stylesheet" href="./assets/da4074b335d5de9e2574c2e2.css"><link rel="stylesheet" href="./assets/1522b5b698e388ae54bf5cf4.css"><link rel="stylesheet" href="./assets/ae79849f87c9499306cb8e1a.css"><link rel="stylesheet" href="./assets/de151f770a9a3f64ca1c5217.css"><link rel="stylesheet" href="./assets/fa9eb60dff0077a7e7cdeadb.css"><link rel="stylesheet" href="./assets/691dac67d4e48cc76517e5f8.css"><link rel="stylesheet" href="./assets/ab0ced38474be422275fee9b.css"><script src="./api/settings.js"></script><script src="./assets/68c900eca7d0b79eca3e9bd2.js"></script><script defer src="./assets/fe5d35b577b9b4e80b36a261.js"></script><script defer src="./assets/cf02ccba470ba1f3ad7e6632.js"></script><link rel="stylesheet" href="./assets/cd56db6c9809ded93fb281bf.css"><script defer src="./assets/b1d73408caae553192c7bf42.js"></script><script defer src="./assets/5ea9b8003590d81598062b7c.js"></script><script defer src="./assets/8abd37159a53863dd1949edf.js"></script><script defer src="./assets/415dd779df32584cd46b1440.js"></script><script defer src="./assets/20fd633e995a720b833948a6.js"></script><script defer src="./assets/74902cd7691ca656e13aea47.js"></script><script defer src="./assets/e01b22f1dd835e56caa227b9.js"></script><script defer src="./assets/e9cceddff257273d13a50b4b.js"></script><script defer src="./assets/72f94ce224069a7157badcd4.js"></script><script defer src="./assets/1dca6431e1291dd9c6f3558b.js"></script><script defer src="./assets/e7e4878ada95de4eca19f31b.js"></script><script defer src="./assets/31437e26be33d6800094f7c1.js"></script><script defer src="./assets/a0d42b475bb4b308180e8f6d.js"></script><script defer src="./assets/2d44490640f5022f99e743e3.js"></script><script defer src="./assets/41e8f5c09784672c774dd0f4.js"></script><script defer src="./assets/7a0c0b56104b6c2c15c5d346.js"></script><script defer src="./assets/8989d1567c9251eb93d7ae1e.js"></script><script defer src="./assets/b0a99bed142235e1089140d6.js"></script></head>
+<body class="admin-page"><header class="topbar">
+<a class="brand" href="./uk.html"><span class="album-mark"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 6h13a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM6 2h13q2 0 2 2v13M2 17l5-5 5 5 2-2 3 3 M12 10h.2"/></svg></span><span data-site="name">наші дні</span></a>
+<a class="private" href="./uk.html">← До альбому</a>
+<label class="language-picker"><span class="sr-only">Мова</span><select id="language" aria-label="Мова"><option value="en">English</option><option value="uk">Українська</option></select></label>
+<button id="admin-logout" class="text-button" hidden>Вийти</button></header>
+<main class="admin-main">
+<div class="seasonal-sprig" aria-hidden="true"><svg viewBox="0 0 180 68" fill="none"><g style="stroke:var(--xmas-pine)" stroke-width="1.7" stroke-linecap="round"><path d="M12 47Q80 13 168 21M40 35l-15-6m15 6-7 12m24-18-18-11m18 11-7 17m25-21-19-13m19 13-5 18m23-22-17-12m17 12-2 17m19-18-12-11m12 11 2 14m16-13-8-10m8 10 5 11"/></g><path d="M112 21v19M146 22v8" style="stroke:var(--xmas-gold-rim)" stroke-width="1"/><circle cx="112" cy="47" r="7" style="fill:var(--xmas-gold-ornament)"/><circle cx="146" cy="35" r="5" style="fill:var(--xmas-berry)"/><path d="m61 48 2.5 6 6 2.5-6 2.5-2.5 6-2.5-6-6-2.5 6-2.5Z" style="stroke:var(--xmas-gold-rim)" stroke-width="1"/></svg></div>
+<div class="admin-gate">
+<p class="eyebrow">Лише для адміністраторів</p><h1>Керуйте альбомом</h1>
+<p id="admin-status" role="status">Перевіряємо доступ…</p>
+<p id="insecure-login" hidden>Це з’єднання не зашифроване. Увійдіть на комп’ютері, де працює альбом, або спочатку відкрийте його довірену HTTPS-адресу.</p>
+<form id="admin-login" class="admin-login" hidden><label id="login-name" hidden>Ім’я адміністратора<input name="name" autocomplete="username" maxlength="30"></label><label>Пароль<input type="password" name="password" autocomplete="current-password" required maxlength="1000"></label><button class="primary" type="submit">Увійти</button><p id="login-error" role="alert"></p></form>
+<form id="admin-setup" class="admin-login" hidden><label>Код налаштування<input name="code" inputmode="numeric" autocomplete="off" required maxlength="20"></label><label>Ім’я адміністратора<input name="name" autocomplete="username" required maxlength="30"></label><label>Новий пароль (не коротший за 10 знаків)<input type="password" name="password" autocomplete="new-password" required minlength="10" maxlength="1000"></label><label>Новий пароль ще раз<input type="password" name="again" autocomplete="new-password" required minlength="10" maxlength="1000"></label><button class="primary" type="submit">Створити адміністратора</button><p id="setup-error" role="alert"></p></form>
+<details id="sign-in-hint"><summary>Про вхід</summary><p>Щоб захистити пароль, користуйтеся адресою з HTTPS. Після п’яти невдалих спроб за 15 хвилин вхід на всіх пристроях буде призупинено на час до 15 хвилин.</p></details>
+</div>
+<section id="admin-workspace" hidden>
+<section id="admin-welcome" hidden aria-labelledby="welcome-title"><p class="eyebrow" id="welcome-step" role="status"></p><h2 id="welcome-title">Вітаємо у вашому альбомі</h2>
+<p class="muted">Три короткі запитання. Кожне можна пропустити, а все змінити пізніше.</p>
+<form id="welcome-name" class="admin-login" hidden><h3>Як називається альбом?</h3><div id="welcome-names"></div><div class="welcome-actions"><button class="primary" type="submit">Зберегти й продовжити</button><button type="button" class="text-button" data-welcome-skip>Пропустити</button></div></form>
+<form id="welcome-people" class="admin-login" hidden><h3>Хто у вашій родині?</h3><p class="muted">Люди й улюбленці допомагають альбому підписувати й знаходити фото. Пізніше: «Родина».</p><div id="welcome-rows"></div><div class="welcome-actions"><button type="button" class="text-button" id="welcome-add-person">Додати людину</button><button type="button" class="text-button" id="welcome-add-pet">Додати улюбленця</button></div><div class="welcome-actions"><button class="primary" type="submit">Зберегти й продовжити</button><button type="button" class="text-button" data-welcome-skip>Пропустити</button></div></form>
+<form id="welcome-home" class="admin-login" autocomplete="off" hidden><h3>Де ваш дім?</h3><p class="muted">Фото, зроблені далеко від дому, стають поїздками. Місто бачать лише адміністратори. Пізніше: «Події та поїздки».</p><label>Місто, де ви живете<input id="welcome-town" maxlength="80"></label><p class="muted" id="welcome-found" role="status"></p><ul id="welcome-places"></ul><div class="welcome-actions"><button class="primary" type="submit">Зберегти й завершити</button><button type="button" class="text-button" data-welcome-skip>Пропустити</button></div></form>
+<p id="welcome-error" role="alert"></p></section>
+<div id="import-progress" role="status" aria-live="polite" hidden></div>
+<aside id="care-rail">
+ <div class="care-mobile"><a href="#admin-overview">Огляд</a><button type="button" aria-controls="care-tools" aria-expanded="false" id="care-menu"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 5h18M3 12h18M3 19h18"/></svg>Усі інструменти</button></div>
+ <nav id="care-tools" aria-label="Інструменти альбому">
+ <a href="#admin-overview" data-area="overview"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v6H3z M14 15h7v6h-7z"/></svg><span>Огляд</span><span id="nav-new-count" class="nav-badge" hidden></span></a>
+ <a href="#admin-members" data-area="family"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M15 20v-1a6 5 0 0 0-12 0v1M9 4a3.5 3.5 0 1 0 .1 0zM16 5a3 3 0 0 1 0 6M18 14q4 1 3 6"/></svg><span>Родина</span></a>
+ <a href="?people=1" data-area="recognition"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 9V5q0-2 2-2h4m6 0h4q2 0 2 2v4M3 15v4q0 2 2 2h4m6 0h4q2 0 2-2v-4M9 10v1m6-1v1m-6 4q3 3 6 0"/></svg><span>Розпізнавання</span></a>
+ <a href="#admin-homes" data-area="events"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Події та поїздки</span></a>
+ <a href="#admin-series" data-area="photos"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 6h5m5 0h8M3 12h10m5 0h3M3 18h3m5 0h10 M8 4h4v4H8zM14 10h4v4h-4zM6 16h4v4H6z"/></svg><span>Інструменти для фото</span></a>
+ <a href="#admin-highlights" data-area="shows"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9l5 3-5 3z"/></svg><span>Добірки</span></a>
+ <a href="#admin-settings" data-area="settings"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M4.9 4.9l2.1 2.1m10 10 2.1 2.1M2 12h3m14 0h3M4.9 19.1 7 17m10-10 2.1-2.1"/></svg><span>Налаштування</span></a>
+ </nav>
+</aside>
+<div id="care-content">
+ <nav class="tool-links" data-topics="overview" aria-label="Інструменти розділу" hidden>
+<a href="#admin-overview" data-tool="overview"><span>Огляд</span></a>
+<a href="#admin-held" data-tool="held"><span>Розібрати імпорт</span></a>
+ </nav>
+ <nav class="tool-links" data-topics="family" aria-label="Інструменти розділу" hidden>
+<a href="#admin-members" data-tool="members"><span>Родина</span></a>
+ </nav>
+ <nav class="tool-links" data-topics="recognition" aria-label="Інструменти розділу" hidden>
+<a href="?people=1" data-tool="people" hidden><span>Люди</span></a>
+<a href="#admin-pets" data-tool="pets">Тварини</a>
+<a href="#admin-training" data-tool="training"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M12 3 2 8l10 5 10-5-10-5z M6 10.5v5.5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5.5"/></svg><span>Навчання</span></a>
+<a href="#admin-review" data-tool="review"><span>Перевірка приватності</span></a>
+<a href="#admin-documents" data-tool="documents"><span>Документи</span></a>
+<a href="?people=discover" data-tool="discover" hidden><span>Люди</span></a>
+ </nav>
+ <nav class="tool-links" data-topics="events" aria-label="Інструменти розділу" hidden>
+<a href="#admin-homes" data-tool="homes"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Доми та поїздки</span></a>
+<a href="#admin-covers" data-tool="covers"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 4h18v16H3z M3 16l5-5 5 5 3-3 5 5 M15 8h1"/></svg><span>Обкладинки подій</span></a>
+<a href="#admin-removed" data-tool="removed"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg><span>Видалені події</span></a>
+ </nav>
+ <nav class="tool-links" data-topics="photos" aria-label="Інструменти розділу" hidden>
+<a href="#admin-series" data-tool="series"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 6h13a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM6 2h13q2 0 2 2v13M2 17l5-5 5 5 2-2 3 3 M12 10h.2"/></svg><span>Схожі фото</span></a>
+<a href="#admin-turns" data-tool="turns"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 8M9 10h7v7H9z"/></svg><span>Повернути фото</span></a>
+<a href="#admin-dates" data-tool="dates"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M4 6h16v14H4z M8 3v4M16 3v4M4 10h16"/></svg><span>Виправити дати</span></a>
+<a href="#admin-hidden" data-tool="hidden"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 3l18 18 M10 5q7-2 12 7l-3 4m-3 2q-8 4-14-6 2-4 5-5m2 2a4 4 0 0 0 6 6"/></svg><span>Приховані фото й відео</span></a>
+ </nav>
+ <nav class="tool-links" data-topics="shows" aria-label="Інструменти розділу" hidden>
+<a href="#admin-highlights" data-tool="highlights"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9l5 3-5 3z"/></svg><span>Добірки</span></a>
+<a href="#admin-music" data-tool="music"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M9 17V5l12-2v12M9 9l12-2"/><ellipse cx="6" cy="17" rx="3" ry="2.5"/><ellipse cx="18" cy="15" rx="3" ry="2.5"/></svg><span>Музика</span></a>
+ </nav>
+ <nav class="tool-links" data-topics="settings" aria-label="Інструменти розділу" hidden>
+<a href="#admin-settings" data-tool="settings"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 6h5m5 0h8M3 12h10m5 0h3M3 18h3m5 0h10 M8 4h4v4H8zM14 10h4v4h-4zM6 16h4v4H6z"/></svg><span>Налаштування альбому</span></a>
+<a href="#admin-backup" data-tool="backup"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M4 4h16l2 11v4q0 1-1 1H3q-1 0-1-1v-4zM2 14h20M6 17h1m3 0h1M12 6v6m-2-4 2-2 2 2"/></svg><span>Резервна копія</span></a>
+<a href="#admin-accounts" data-tool="accounts"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M6 10h12q2 0 2 2v7q0 2-2 2H6q-2 0-2-2v-7q0-2 2-2z M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg><span>Адміністратори</span></a>
+<a href="#admin-history" data-tool="history"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 5v5h5m-5 0a9 9 0 1 1 1 7M12 7v5l4 2"/></svg><span>Журнал дій</span></a>
+ <a href="./known-limits.txt" target="_blank" rel="noopener noreferrer">Обмеження версії</a>
+ </nav>
+ <div id="care-state" role="status" hidden><span></span><button type="button" class="text-button" hidden>Спробувати ще раз</button></div>
+ <div id="care-view" hidden>
+ <section id="admin-people" hidden>
+  <h2>Люди</h2>
+  <div id="care-scans" class="scan-summary" role="status" hidden></div>
+  <p id="people-unavailable" class="muted" hidden><span></span> <a href="#admin-settings">Налаштування альбому</a></p>
+ <section id="video-people" hidden></section>
+ <section id="people-work" hidden aria-label="Підтвердження людей">
+ <div id="people-recognition" class="recognition" hidden>
+  <div class="recognition-top">
+   <div class="people-tabs" role="group" aria-label="Розпізнавання">
+    <button type="button" data-rec-tab="teach" aria-pressed="true">Навчити</button>
+    <button type="button" data-rec-tab="results" aria-pressed="false">Результати</button>
+   </div>
+   <div role="status" id="people-scan-summary" class="scan-summary"></div>
+  </div>
+  <div id="people-report" hidden>
+   <div class="recognition-actions" id="people-answer" role="status"></div>
+   <div class="recognition-results" id="people-matches"></div>
+  </div>
+ </div>
+ <div id="people-teach">
+ <nav class="people-controls" aria-label="Перевірка облич">
+  <div class="people-tabs"><button data-queue="checks" hidden>Перевірка облич</button><button data-queue="guided">Швидке налаштування</button><button data-queue="people">Усі групи <b></b></button><button data-queue="done">Перевірено <b></b></button></div>
+  <label id="guided-person-field" hidden>Короткі раунди для <select id="guided-person"></select></label>
+  <select id="people-filter" aria-label="Фільтр за людиною або твариною"></select>
+ </nav>
+ <p class="muted" id="people-index" hidden></p>
+ <p class="muted" id="people-update" role="status" hidden><span></span> <a href="?#admin-training">Відкрити навчання</a></p>
+ <div id="pet-groups" hidden>
+  <strong>Тварини · підтверджені приклади</strong><span id="pet-links"></span>
+  <div id="pet-empty" hidden><span></span> <button type="button" class="text-button" id="pet-browse">Переглянути групи без імен</button></div>
+ </div>
+ <p class="muted" id="people-progress" role="status"></p>
+ <details class="task-help" id="queue-help"><summary>Як проходить цей раунд?</summary>
+ <p class="muted" id="people-manual" hidden>Перегляд за бажанням. Одна людина може бути в кількох групах. Для швидкого налаштування не потрібно перевіряти їх усі.</p>
+ </details>
+ <div id="find-relative" hidden>
+  <h2>Усі групи</h2>
+  <p>Спочатку групи з найбільшою кількістю фото, наприкінці — з одним фото. Схожі обличчя можуть належати різним людям.</p>
+  <div class="relative-heading"><strong id="relative-range" tabindex="-1" role="status"></strong>
+   <form id="relative-pages" hidden>
+    <button class="text-button" type="button" id="relative-prev">Попередня сторінка</button>
+    <label>Сторінка <input type="number" inputmode="numeric" min="1" required id="relative-page"> / <span id="relative-page-count"></span></label>
+    <button class="text-button" type="submit">Перейти</button>
+    <button class="text-button" type="button" id="relative-next">Наступна сторінка</button>
+   </form>
+  </div>
+  <div id="relative-grid"></div>
+  <p class="muted" id="relative-count" hidden></p>
+  <div class="relative-tools"><label>Уточнити збіги для однієї людини <select id="relative-pick"></select></label><button type="button" class="text-button" id="relative-start">Перевірити збіги</button></div>
+ </div>
+ <section id="people-round" aria-labelledby="round-title" hidden>
+  <div class="round-top"><span id="round-number" class="eyebrow"></span><h2 id="round-title" aria-live="polite" tabindex="-1"></h2></div>
+  <progress id="round-meter" aria-label="Перевірено груп" value="0" max="10"></progress>
+  <details id="round-info" class="task-help"><summary>Подробиці раунду</summary>
+   <p id="round-description"></p>
+   <p id="round-facts"></p>
+  </details>
+  <div id="check-report" hidden></div>
+  <div class="round-links"><button type="button" class="primary" id="round-verify" hidden>Тест точності й автоназивання</button><button type="button" class="text-button" id="round-find" hidden>Знайти іншого родича</button><a class="text-button" id="round-documents" href="?sort=document#admin-held" hidden>Далі · Перевірити документи</a><a id="round-open" href="./uk.html" hidden>Відкрити альбом</a><button type="button" class="primary" data-people-action="advance" id="round-advance" hidden></button></div>
+ </section>
+ <p id="people-saved" role="status"></p>
+ <p id="people-retry" role="alert"></p>
+ <div class="people-panel">
+  <p class="muted" id="people-position"></p>
+  <p id="people-source" class="eyebrow"></p>
+  <h2 id="people-question" tabindex="-1"></h2>
+  <p class="muted" id="people-help">Зніміть позначки з інших людей. Відкрийте ціле фото, щоб роздивитися виділене обличчя.</p>
+  <details class="task-help" id="people-compare" hidden>
+   <summary>Порівняти з підтвердженим фото</summary>
+   <div id="people-example" role="status"></div>
+  </details>
+  <div id="people-grid"></div>
+  <div id="check-choices" hidden>
+   <div class="check-buttons">
+    <button type="button" class="primary" data-check="yes">Так, підтвердити</button>
+    <button type="button" data-check="no">Ні</button>
+    <button type="button" data-check="unsure">Не знаю</button>
+   </div>
+   <details id="check-correct"><summary>Вибрати іншу людину</summary>
+    <select id="check-name" aria-label="Правильне ім’я"></select>
+    <button type="button" data-check="correct">Зберегти правильне ім’я</button>
+   </details>
+   <small>Виберіть «Ні», щоб відхилити запропоноване ім’я. Виберіть «Не знаю», щоб повернутися пізніше.</small>
+  </div>
+  <div id="people-actions">
+   <p id="people-conflict" role="alert"></p>
+   <form id="relative-add" hidden>
+    <label>Ім’я нового родича <input type="text" name="relative" maxlength="40" required autocomplete="off"></label>
+    <label>Група <select name="group"><option value="relatives" selected>Родичі</option><option value="family">Родина</option><option value="friends">Друзі</option></select></label>
+    <button class="text-button" type="submit">Додати до родини</button>
+    <small>Нове ім’я з’явиться у фільтрі родини. Щоб позначити його на фото, підтвердьте вибране.</small>
+   </form>
+   <div class="people-confirm"><select id="people-name" aria-label="Ім’я для вибраних облич"></select><button class="primary" data-people-action="confirm">Підтвердити вибрані</button></div>
+   <p id="people-pet-help" class="muted" hidden></p>
+   <div id="people-ruleout" hidden>
+    <button class="text-button" type="button" data-people-action="reject" aria-describedby="people-ruleout-help"></button>
+    <small id="people-ruleout-help">Відхиляє це ім’я для показаних облич. Ви знайдете їх у розділі «Люди» з фільтром «На потім».</small>
+   </div>
+   <div class="people-secondary"><span id="people-picked" role="status"></span>
+    <button type="button" class="text-button" id="people-all" hidden>Вибрати всі обличчя</button>
+    <button class="text-button" data-people-action="later">Переглянути пізніше</button>
+    <button class="text-button" data-people-action="dismiss">Не з родини</button>
+    <button class="text-button" data-people-action="reopen">Перевірити знову</button>
+   </div>
+  </div>
+ </div>
+ <div class="people-footer">
+  <button class="text-button" id="people-refresh">Оновити групи</button>
+  <button class="text-button" data-people-action="undo" hidden>Скасувати останнє рішення</button>
+  <div id="people-paging"><button id="people-prev" class="text-button">Попередня група</button><button id="people-next" class="text-button">Наступна група</button></div>
+ </div>
+ <p id="people-note" role="alert"></p>
+ <p id="people-guidance" class="muted">Після підтвердження ім’я з’явиться в родинному альбомі, а приклад допоможе точніше впізнавати людей. Позначки медіатеки збережуться. Відкладені фото залишаться в альбомі.</p>
+ </div>
+</section>
+ </section>
+ <section id="admin-tools" hidden>
+  <h2>Інші інструменти</h2>
+  <div id="tool-directory"></div>
+ </section>
+ <section id="admin-overview" hidden>
+  <div class="care-title"><div><h2>Огляд альбому</h2><p id="care-totals"></p></div><div class="ov-actions"><a class="ov-open" href="./uk.html">Відкрити альбом</a><a class="care-add" href="./upload-uk.html"><span aria-hidden="true">+</span> Додати фото</a></div></div>
+  <div class="care-feature">
+   <svg class="care-coast" viewBox="0 0 460 244" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+ <defs>
+  <linearGradient id="care-sky" x2="0" y2="1"><stop style="stop-color:var(--coast-sky-top)"/><stop offset="1" style="stop-color:var(--coast-sky-bottom)"/></linearGradient>
+  <linearGradient id="care-mist"><stop style="stop-color:var(--coast-sky-top)"/><stop offset=".42" style="stop-color:var(--coast-sky-top)" stop-opacity="0"/></linearGradient>
+  <linearGradient id="care-water" x2="0.3" y2="1"><stop style="stop-color:var(--coast-water-top)"/><stop offset="1" style="stop-color:var(--coast-water-bottom)"/></linearGradient>
+ </defs>
+ <path fill="url(#care-sky)" d="M0 0h460v244H0z"/>
+ <circle cx="267" cy="93" r="44" style="fill:var(--coast-sun)"/>
+ <g style="fill:var(--coast-cloud)" opacity=".8"><path d="M99 77q8-11 30-8 22-24 47-3 15-2 23 5l20 6z"/><path d="M304 56q9-5 25-6 15-15 33-4 9-3 20 4l21 6z"/></g>
+ <path style="fill:var(--coast-ridge-far)" d="M0 88q48-33 114 4t91 18q24-6 70 15l60-30 52 33 73-16v80H0z"/>
+ <path style="fill:var(--coast-ridge-mid)" d="M0 106q74-34 155 2t76 30H0z"/>
+ <path style="fill:var(--coast-ridge-near)" d="M159 149q25-12 76-18t100-35q51-27 125-24v79z"/>
+ <path fill="url(#care-water)" d="M0 138h460v106H0z"/>
+ <path style="fill:var(--coast-shimmer)" opacity=".82" d="M221 138h82l-51 4 41 3-32 3 21 3-37 5 24-7-31-1 16-4z"/>
+ <path style="fill:var(--coast-headland)" d="M258 139c62-16 82-21 124-48l78-30v106l-43-13-56-6-52-7z"/>
+ <path style="fill:var(--coast-sand)" d="M292 160q50-5 88-22l80-9v115H271l49-28q30-19 57-28-11-8-44-13z"/>
+ <path style="fill:var(--coast-cliff)" d="M322 162q66-23 138-24v106H290l72-53-20-10z"/>
+ <path style="fill:var(--coast-cliff-shade)" d="m349 168 41-9-18 17 10 18-21-6-7-3zm57 9 54-22v72l-69 17 23-38-11-9z"/>
+ <path style="fill:var(--coast-shrub)" d="M294 161l12-6q2-9 13-7 11-12 24-5l44-21 73-6v39l-65-5-26 8-29 1z"/>
+ <g style="stroke:var(--coast-ripple)" stroke-width="2" stroke-linecap="round" opacity=".85">
+  <path d="M171 159h25m-46 5h16m61 5h11m-71 21h22m42-10h8m22 13h16m-78 24h52m-32-14h7m68-20h15m-27 31h9m-106 9h12"/>
+ </g>
+ <g style="fill:var(--coast-wall-light)"><path d="m218 142-16 30 16-2zm3 6 8 21-8 1z"/></g>
+ <path style="fill:var(--coast-boat-hull)" d="m199 174 32-2-6 6h-20z"/>
+ <path style="fill:var(--coast-wall-side)" d="m378 114 19-9 34 8v29l-53-2z"/>
+ <path style="fill:var(--coast-wall-light)" d="m378 114 16-15 14 15v31h-30z"/>
+ <path style="fill:var(--coast-roof-main)" d="m374 115 19-20 27 3 15 16-27 1-15-14-14 14z"/>
+ <path style="fill:var(--coast-wall-warm)" d="M347 124h33v25h-33z"/>
+ <path style="fill:var(--coast-roof-small)" d="m342 126 9-11h23l6 11z"/>
+ <path style="fill:var(--coast-window)" d="M352 133h5v8h-5zm13 0h6v15h-6zm25-19h6v7h-6zm-4 19q5-10 11 0v12h-11zm30-10h5v8h-5z"/>
+ <g style="fill:var(--coast-cypress)">
+  <path d="M331 151q-8-6-1-45 2-17 5 0 8 33-1 45zm28-36q-6-26 2-46 7 9 5 46zm12 0q-4-28 2-34 6 15 3 34zM440 147q-11-26 0-84 5-24 8 0 15 88-8 84z"/>
+  <path d="M311 159q12-19 27-9 12-15 30-3 11-14 31-4 20-21 39-10l22-8v39l-69-7z"/>
+ </g>
+ <path style="fill:var(--coast-hill-light)" d="M0 142q41-41 116-14l60 31-85 4z"/>
+ <path style="fill:var(--coast-hill-mid)" d="M0 172q69-43 133-6t48 42l38 36H0z"/>
+ <path style="fill:var(--coast-hill-dark)" d="M0 170q32-34 85-9 21 13 43 12 23 2 32 19 20-8 32 12 19-4 27 14 20-9 40 14l19 12H0z"/>
+ <path style="fill:var(--coast-hill-deep)" d="M279 244q22-16 63-19 11-31 45-18 15-36 49-28 7-14 24-15v80z"/>
+ <g style="stroke:var(--coast-bird)" stroke-width="2" stroke-linecap="round"><path d="M184 47q7-2 12 5 0-7 10-10m4 18q5-1 9 3 2-5 8-6m-71-21q5-2 11 3 1-5 7-7"/></g>
+ <path d="M0 0h460v244H0z" fill="url(#care-mist)"/>
+</svg>
+
+   <div class="care-suggestion"><p class="eyebrow" id="care-kicker"></p><h3 id="care-action"></h3><p id="care-explain"></p><a id="care-go" class="primary"><span></span><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></a></div>
+  </div>
+  <div id="own-news" class="training-summary" role="status" hidden></div>
+  <div id="short-home-offer" class="training-summary" role="status" hidden></div>
+  <section id="album-processing" class="training-summary" hidden aria-labelledby="processing-title">
+   <div role="status"><h3 id="processing-title" class="training-summary-lead"></h3><p id="processing-note" class="muted"></p></div>
+   <p id="processing-scope" class="muted" hidden>Перевірено файли в незавершених пакетах. На кожному етапі файл враховується лише раз. Готові пакети зникають зі списку.</p>
+   <div id="processing-stages"></div>
+   <div class="task-links" id="processing-outcome" hidden></div>
+   <button id="processing-notify" type="button" class="text-button" hidden></button>
+  </section>
+  <div class="care-list-head" hidden><h3>Чекає на ваше рішення</h3><button class="text-button" type="button" id="care-refresh">Оновити</button></div>
+  <div id="care-tasks"></div><template id="care-upload-icon"><svg aria-hidden="true" focusable="false" class="care-icon" viewBox="0 0 24 24"><path d="M3 15v4q0 2 2 2h14q2 0 2-2v-4M12 16V3M7 8l5-5 5 5"/></svg></template>
+  <div id="care-calm" class="ov-calm" hidden><p>Усе в порядку. Альбом готовий до перегляду.</p></div>
+  <section id="care-unreadable" class="ov-block" hidden aria-labelledby="unreadable-heading">
+   <div class="err-head"><h3 id="unreadable-heading">Файли, які не вдалося прочитати <span id="unreadable-count" class="mock-badge"></span></h3><button type="button" class="text-button" id="unreadable-done-all">Позначити всі як готові</button></div>
+   <div id="unreadable-list" class="ov-list"></div>
+  </section>
+  <div id="care-notices" class="ov-notices" hidden></div>
+  <section id="care-numbers" class="ov-block" hidden aria-labelledby="numbers-heading">
+   <div class="err-head"><h3 id="numbers-heading">Альбом у цифрах</h3></div>
+   <div id="ov-stats" class="ov-stats"></div>
+   <div id="ov-people" class="ov-people" hidden></div>
+  </section>
+  <section id="care-imports" class="ov-block" hidden aria-labelledby="imports-heading">
+   <div class="err-head"><h3 id="imports-heading">Останні завантаження</h3><a class="text-button" href="#admin-history">Усі завантаження</a></div>
+   <div id="ov-imports-list" class="ov-list"></div>
+  </section>
+  <p id="care-backup-line" class="ov-backup-line" hidden></p>
+  <p id="care-optional" hidden>Альбом можна переглядати, навіть якщо залишилися справи.</p>
+  <div id="tell-us-report" class="training-summary" hidden></div><div id="tell-us" class="training-summary" hidden></div><script src="./assets/5e02de8ba3127cd4203d85f2.js"></script>
+ </section>
+ <section class="admin-settings" id="admin-training" hidden>
+  <h2>Навчання</h2>
+  <p class="muted" id="training-lead">Короткі раунди до 10 запитань навчають альбом правил вашої родини.</p>
+  <div id="training-summary" class="training-summary" hidden><p id="training-summary-lead" class="training-summary-lead"></p><p id="training-summary-detail" class="muted"></p><div class="training-summary-actions"><a class="primary" href="./uk.html">Відкрити альбом</a><button type="button" class="text-button" id="training-summary-review" hidden></button><button type="button" class="text-button" id="training-summary-retry" hidden>Повторити невдалі завдання</button></div></div>
+  <details class="task-help"><summary>Де переглядати фото?</summary>
+  <ol class="training-guide">
+   <li><a href="?people=1" id="guide-people">Люди</a><span>Підтвердьте кілька чітких прикладів для кращих пропозицій під час наступних імпортів.</span></li>
+   <li><a href="#admin-pets">Тварини</a><span>Окремо перегляньте тварин і фото, на яких ви їх назвали.</span></li>
+   <li><a href="?sort=document#admin-held">Документи й знімки екрана</a><span>Вирішіть, які відкладені знімки додати до альбому.</span></li>
+   <li><a href="?sort=sensitive#admin-held">Приватна перевірка</a><span>Перш ніж ділитися, окремо перегляньте позначені фото й знімки з незавершеною перевіркою.</span></li>
+   <li id="trip-guide-item" hidden><a id="guide-trips" href="#admin-homes"></a><span>Виберіть, куди додати фото, які можуть належати до подорожі.</span></li>
+  </ol></details>
+  <p id="training-error" role="alert"></p>
+  <button type="button" class="text-button" id="training-retry" hidden>Спробувати ще раз</button>
+  <button type="button" class="text-button" id="training-jobs-retry" hidden>Повторити невдалі завдання</button>
+  <div id="training-cards" class="training-cards"></div>
+  <div id="training-result" class="training-round" role="status" hidden></div>
+  <div id="training-round" class="training-round" hidden>
+   <div class="training-round-bar"><strong id="training-round-title"></strong><span id="training-round-progress" class="muted"></span><div class="training-round-nav"><button type="button" class="text-button" id="training-round-back" hidden>Назад</button><button type="button" class="text-button" id="training-round-later">На потім</button><button type="button" class="text-button" id="training-round-done">Завершити на сьогодні</button></div></div>
+   <p id="training-conflict" class="training-conflict" role="status" hidden></p>
+   <div id="training-stage" class="training-stage"></div>
+   <div id="training-choices" class="training-choices"></div>
+  </div>
+  <div id="training-runs" class="training-runs" hidden></div>
+  <div id="training-hidden" class="training-hidden" hidden>
+   <div class="training-hidden-head"><h3>Приховано фільтром</h3><div class="people-tabs" id="training-hidden-tabs"><button type="button" class="text-button" data-hidden-tab="all" aria-pressed="true">Усі</button><button type="button" class="text-button" data-hidden-tab="documents" aria-pressed="false">Документи й знімки екрана</button><button type="button" class="text-button" data-hidden-tab="nudity" aria-pressed="false">Приватний вміст</button></div><button type="button" class="admin-restore" id="training-hidden-return-many" hidden>Повернути вибрані</button></div>
+   <p id="training-hidden-status" class="muted" role="status"></p>
+   <div id="training-hidden-list" class="admin-grid"></div>
+   <button type="button" class="text-button" id="training-hidden-more" hidden>Показати ще</button>
+  </div>
+  <div id="training-other-faces" class="training-hidden" hidden>
+   <div class="training-hidden-head"><h3>Інші обличчя</h3><div class="people-tabs" id="other-faces-tabs"><button type="button" class="text-button" data-other-tab="open" aria-pressed="true">Очікують</button><button type="button" class="text-button" data-other-tab="later" aria-pressed="false">На потім</button><button type="button" class="text-button" data-other-tab="not_relative" aria-pressed="false">Не родич</button></div></div>
+   <p id="other-faces-status" class="muted" role="status"></p>
+   <div id="other-faces-list"></div>
+  </div>
+  <div id="training-autoname" class="training-hidden" hidden>
+   <div class="training-hidden-head"><h3>Автоназивання</h3></div>
+   <p id="autoname-status" class="muted" role="status"></p>
+   <div id="autoname-list"></div>
+   <div id="autoname-check" class="training-round" hidden></div>
+  </div>
+ </section>
+<section id="admin-documents" hidden><h2>Документи й знімки екрана</h2>
+<p class="muted">Фото, схожі на документи чи знімки екрана, не потрапляють до альбому, доки ви не вирішите. Тут нічого не видаляється, і будь-яке з них можна знову показати в альбомі.</p>
+<div class="documents-block"><h3>Чекають на рішення</h3><p id="documents-waiting-text" class="muted" role="status"></p><button type="button" class="primary" id="documents-waiting-open" hidden>Переглянути документи, що чекають</button></div>
+<div class="documents-block" id="documents-scan-panel"><h3>Перевірити всі фото знову</h3>
+<p class="muted" id="documents-scan-help">Ще раз перевірити всі фото в альбомі на документи й знімки екрана з урахуванням того, чого перевірка вже навчилася. Знайдене приховується як документи, доки ви не переглянете його нижче. Фото, щодо яких ви вже вирішили, не змінюються.</p>
+<div class="settings-actions"><button type="button" class="primary" id="documents-scan-start" disabled>Перевірити всі фото знову</button><button type="button" class="text-button" id="documents-scan-stop" hidden>Зупинити перевірку</button></div>
+<p id="documents-scan-status" role="status"></p><progress id="documents-scan-progress" hidden aria-labelledby="documents-scan-status"></progress>
+<p id="documents-scan-detail" class="muted"></p><p id="documents-scan-error" role="alert"></p></div>
+<div class="documents-block"><h3>Приховані як документи</h3><p id="documents-hidden-status" class="muted" role="status"></p><div class="admin-event-head"><button type="button" class="text-button" id="documents-select-all" hidden>Вибрати всі показані</button><button type="button" class="text-button" id="documents-clear" hidden>Зняти вибір</button><button type="button" class="admin-restore" id="documents-return-many" hidden>Показати вибрані в альбомі</button></div><p id="documents-error" class="error" role="alert"></p><div id="documents-hidden-list" class="admin-grid"></div><button type="button" class="text-button" id="documents-hidden-more" hidden>Показати ще</button></div>
+</section>
+<section class="admin-review" id="admin-review" hidden><h2>Перевірка приватності</h2>
+<div class="task-links"><a href="?sort=sensitive#admin-held">Переглянути приватні імпортовані фото</a><a href="#admin-hidden">Усі приховані фото</a></div>
+<div class="held-group" id="exposure-panel">
+<div><strong>Перевірити весь альбом</strong>
+<p class="muted" id="exposure-help">Повторно перевірте всі видимі фото, зокрема вже переглянуті та додані після відновлення імпорту. Підозрілі фото одразу приховуються до вашого рішення. Нижчий поріг виявляє слабші сигнали й може приховати більше звичайних фото. Перевірка все одно може пропустити оголеність.</p>
+<form class="settings-actions" id="exposure-form">
+<label>Поріг виявлення оголеності (0,01–1,00) <input type="number" step="0.01" min="0.01" max="1" value="0.25" required id="exposure-threshold" aria-describedby="exposure-help"></label>
+<button type="submit" class="primary" id="exposure-start" disabled>Перевірити весь альбом</button>
+<button type="button" class="text-button" id="exposure-stop" hidden>Зупинити перевірку</button>
+</form>
+<p id="exposure-status" role="status"></p>
+<progress id="exposure-progress" hidden aria-labelledby="exposure-status"></progress>
+<p id="exposure-detail" class="muted"></p><p id="exposure-error" role="alert"></p>
+<button type="button" id="exposure-refresh" class="text-button">Оновити результати</button>
+</div></div>
+<p class="muted" id="review-empty" hidden>Немає фото для перевірки приватності.</p>
+<p class="muted">Перевірте позначку видимості. «Залишити за цією перевіркою» повертає фото до альбому, лише якщо немає інших причин його приховувати.</p><div id="admin-review-list"></div></section>
+<section class="admin-review" id="admin-held" hidden><h2>Розібрати імпорт</h2><p class="muted">Відкрийте й перевірте кожне приватне фото. Підтверджені фото можна додати разом. Відкладені фото не потраплять в альбом. Для відео є окремий список нижче.</p>
+<details class="task-help"><summary>Де шукати фото?</summary>
+<p>Тут ви сортуєте нові фото. Щоб побачити позначені знімки, відкрийте приватний перегляд. Для вже перевірених фото з альбому відкрийте розділ <a href="#admin-hidden">Приховані фото й відео</a>.</p></details>
+<div class="task-links"><a href="#admin-overview">До огляду</a><a href="#admin-members">Зіставити імена з фототеки</a><a href="#admin-review">Перевірити приватність в альбомі</a><a href="./upload-uk.html">Додати відсутні дати</a><a id="name-old-photos" hidden href="#admin-old-photos">Імена й дати для старих фото</a></div>
+<a id="held-trips" href="#admin-homes" hidden></a>
+<p id="held-guidance" class="muted" hidden></p>
+<div id="held-tabs" class="people-tabs"></div><div id="held-groups"></div><p id="held-last" hidden></p><section id="held-own" hidden></section><div id="held-unsure"></div><section id="held-videos" hidden></section>
+<section id="held-drafts" class="held-drafts" hidden aria-labelledby="held-drafts-heading">
+ <h3 id="held-drafts-heading">Незавершені завантаження з браузера</h3>
+ <p class="muted">Завантаження, розпочаті в браузері, які ще не додано до альбому. Скасування приватно відкладає їхні фото й прибирає файли, що очікують.</p>
+ <div id="held-drafts-list"></div>
+</section></section>
+<section class="admin-review" id="admin-series" hidden><h2>Схожі фото</h2>
+<nav class="group-tabs" aria-label="Схожі фото"><a href="#admin-series" aria-current="page">Переглянути групи</a><a href="#admin-stacks" data-tool="stacks"><span>Групи й обкладинки</span></a></nav><p class="muted" id="scene-help">Об’єднайте схожі кадри в серії. Кожен може відкрити серію й переглянути всі фото. Перевірити потрібно лише сумнівні групи.</p>
+<details class="task-help"><summary>Що станеться з рештою фото?</summary>
+<p>Стос показує один знімок. Відкрийте його, щоб побачити решту. Якщо сховати фото, воно потрапить у розділ <a href="#admin-hidden">Приховані фото й відео</a>.</p></details>
+<div id="series-intro"><button class="primary" type="button" id="series-compact">Згрупувати схожі фото</button><button type="button" class="text-button" id="series-training-link">Ще раунди серій</button><p id="series-summary" class="muted"></p><small>Підтвердження згортає зайві кадри в стос, який можна розгорнути, і нічого не приховує. Натискайте «Приховати зайві кадри», лише якщо хочете приховати непозначені фото.</small></div>
+<div class="admin-event-head"><p id="series-status" role="status"></p><button type="button" id="series-scan" class="text-button">Оновити групи</button><a id="series-switch-mode" hidden></a></div><button type="button" class="text-button" id="series-undo" hidden>Скасувати останнє рішення</button><button id="series-continue" class="primary" type="button" hidden>Продовжити</button><div id="series-current"></div></section>
+<section id="admin-hidden" hidden><h2>Приховані фото й відео</h2><p class="muted">Ці фото й відео бачать лише адміністратори. Виберіть їх, щоб повернути до альбому або вилучити назавжди.</p><div class="admin-toolbar"><p id="admin-summary" role="status"></p></div>
+<p id="admin-pending" class="admin-pending" hidden></p>
+<div id="hidden-options" hidden>
+<div id="hidden-filters" class="people-tabs" role="group" aria-label="Чому фото приховано"></div>
+<p class="notice-line" id="hidden-scope">Повернення фото тут скасує всі причини приховування. Його знову побачать усі, хто має доступ до альбому.</p>
+<details class="task-help"><summary>Як зняти лише одне обмеження?</summary>
+<p>Щоб залишити інші обмеження, відкрийте потрібний розділ перевірки. <a href="#admin-documents">Документи й знімки екрана</a> · <a href="#admin-review">Перевірка приватності</a></p></details>
+</div>
+<div id="admin-years"></div></section>
+<section class="admin-review" id="admin-covers">
+ <h2>Обкладинки подій</h2>
+ <p class="muted" id="cover-lead">Виберіть обкладинку для кожної події. Тут зібрано неоднозначні випадки й можливі покращення. Ваш вибір впливає на наступні пропозиції. Зміниться лише обрана подія.</p>
+ <details class="task-help"><summary>Чи зміняться мої фото?</summary>
+<p>Обкладинка — перше фото події, яке бачать глядачі. Решта фото залишиться на місці.</p></details>
+<div id="cover-progress" role="status"></div>
+ <p id="cover-conflict" class="training-conflict" role="status" hidden></p>
+ <div id="cover-candidates"></div>
+ <div id="cover-runs" class="training-runs" hidden></div>
+ <div class="task-links"><button class="text-button" type="button" id="cover-next" hidden>Пропустити подію</button><button class="text-button" type="button" id="cover-undo" hidden>Скасувати останній вибір</button><button class="text-button" type="button" id="cover-runs-btn" hidden>Історія прогонів</button><a href="#admin-training" id="cover-training-link" hidden>Відкрити навчання</a><a href="#admin-overview">До огляду</a></div>
+</section>
+<section class="admin-review" id="admin-turns" hidden>
+<h2>Повернути фото</h2>
+<p class="muted">Перевірте, чи є серед видимих фото знімки з обличчями боком або догори дриґом. Підказки бачить лише адміністратор. В альбомі й на телевізорі видно лише збережені повороти. Оригінали не змінюються.</p>
+<div class="held-group turn-check"><div><strong id="turn-status" role="status"></strong><small id="turn-detail"></small></div>
+<button type="button" class="admin-restore" id="turn-start">Перевірити фото</button>
+<button type="button" class="text-button" id="turn-stop" hidden>Зупинити перевірку</button></div>
+<div class="people-tabs"><button type="button" id="turn-hints" aria-pressed="true">Запропоновані повороти <b id="turn-count"></b></button><button type="button" id="turn-manual" aria-pressed="false">За роками</button></div>
+<div id="turn-filters" hidden class="dates-pickers"><label>Рік<select id="turn-year"></select></label><label>Подія<select id="turn-event"></select></label></div>
+<p class="muted" id="turn-guide"></p>
+<div class="dates-scope" id="turn-pages" hidden><button type="button" id="turn-prev" class="text-button">Попередня сторінка</button><span id="turn-range"></span><button type="button" id="turn-next" class="text-button">Наступна сторінка</button></div>
+<div class="turn-actions" id="turn-save-bar">
+<button type="button" class="primary" id="turn-save-all" disabled>Зберегти зміни<span id="turn-save-count"></span></button>
+<span id="turn-unsaved" role="status"></span>
+<button type="button" class="text-button" id="turn-discard" hidden>Відкинути зміни</button>
+<button type="button" class="text-button" id="turn-undo" hidden>Скасувати останній поворот</button><span id="turn-error" role="alert"></span></div>
+<div id="turn-grid" class="admin-grid"></div>
+<div class="dates-scope" id="turn-pages-bottom" hidden><button type="button" id="turn-prev-bottom" class="text-button">Попередня сторінка</button><span id="turn-range-bottom"></span><button type="button" id="turn-next-bottom" class="text-button">Наступна сторінка</button></div>
+</section>
+<section class="admin-review" id="admin-dates" hidden><h2>Виправити дати</h2>
+<div class="people-tabs"><button type="button" id="dates-missing" aria-pressed="true">Без дати <b id="dates-total"></b></button><button type="button" id="dates-browse" aria-pressed="false">За роками</button></div>
+<div id="dates-guide">
+ <p class="muted" id="dates-instructions">Вибирайте фото з однієї події за раз. Можна вказати лише рік. Якщо дата невідома, залиште знімок у розділі «Старі фото».</p>
+ <p id="dates-empty" hidden>В альбомі немає фото без дати.</p>
+ <div class="task-links" id="dates-waiting"><span>Є ще фото на перевірці?</span> <a href="#admin-held">Розібрати імпорт</a></div>
+</div>
+<p class="muted" id="dates-browse-guide" hidden>Встановіть точну дату, лише рік або невідому дату для одного фото, кількох фото чи всієї події. Оригінальні файли не змінюються.</p>
+<form id="dates-form">
+ <div id="dates-choose-event" class="dates-pickers" hidden><label>Рік<select id="dates-year"></select></label><label>Подія<select id="dates-event"></select></label></div>
+ <div id="dates-pager" class="dates-scope" hidden><button type="button" class="text-button" id="dates-prev">Попередня сторінка</button><span id="dates-range"></span><button type="button" class="text-button" id="dates-next">Наступна сторінка</button></div>
+ <div class="dates-scope" id="dates-scope"><label id="dates-whole-label" class="settings-check"><input type="checkbox" id="dates-whole-event"> Застосувати до всієї події</label><button type="button" id="dates-select-all" class="text-button">Вибрати всі</button><button type="button" id="dates-clear-selection" class="text-button">Зняти вибір</button><span id="dates-picked-count" role="status"></span></div>
+ <div id="old-names" class="dates-pickers" hidden>
+  <label>Ім’я для вибраних фото (до 96, необов’язково)<select id="old-member"></select></label>
+  <button type="button" class="admin-restore" id="old-add-name" disabled>Додати ім’я</button>
+ </div>
+ <div id="dates-photos" class="admin-grid"></div>
+ <fieldset class="dates-target" id="dates-target"><legend>Нова дата</legend>
+  <label>Тип дати<select id="dates-kind"><option value="exact">Точна дата</option><option value="year">Лише рік</option><option id="dates-unknown-choice" value="unknown">Рік невідомий</option></select></label>
+  <label id="dates-exact-field">Точна дата<input type="date" id="dates-exact"></label>
+  <label id="dates-year-field" hidden>Лише рік<input type="number" id="dates-year-only" min="1800" max="2100" step="1" placeholder="1975"></label>
+ </fieldset>
+ <p id="dates-error" role="alert"></p>
+ <div id="dates-preview" class="held-group" hidden><p><strong id="dates-preview-title"></strong><small id="dates-preview-detail"></small></p><button type="button" id="dates-apply" class="primary">Застосувати дату</button></div>
+ <div class="settings-actions"><button class="primary" type="submit" id="dates-preview-btn">Переглянути зміну дати</button><button type="button" id="dates-undo" class="text-button" hidden>Скасувати останню зміну дати</button></div>
+</form></section>
+<section class="admin-review" id="admin-stacks" hidden><h2>Схожі фото</h2>
+<nav class="group-tabs" aria-label="Схожі фото"><a href="#admin-series">Переглянути групи</a><a href="#admin-stacks" aria-current="page">Групи й обкладинки</a></nav><p class="muted">Виберіть головне фото для кожної групи. Решту кадрів можна побачити, відкривши групу. Обкладинки подій вибираються окремо.</p>
+<div class="admin-event-head"><p id="stacks-status" role="status"></p><button type="button" id="stacks-run" class="text-button">Згрупувати схожі фото</button><button type="button" id="stacks-undo" class="text-button" hidden>Скасувати останній автоматичний запуск</button></div><div id="stacks-list"></div><button type="button" id="stacks-more" class="text-button" hidden>Показати ще стоси</button></section>
+<section class="admin-removed" id="admin-removed" hidden><h2>Видалені події</h2><p class="muted">Відновіть подію, щоб вона знову з’явилася в альбомі. Приховані в ній фото залишаться прихованими.</p><div id="admin-removed-list"></div></section>
+<section class="admin-settings" id="admin-settings"><h2>Налаштування альбому</h2><p class="muted">Після збереження зміни побачать усі. Залиште поле перекладу порожнім, щоб використати текст основною мовою.</p>
+<form id="settings-form"><div id="settings-languages"></div><fieldset class="settings-design"><legend>Оформлення альбому</legend><div id="settings-designs" class="design-cards" role="radiogroup" aria-label="Оформлення альбому"></div><p class="muted">Застосовується до сторінок альбому, завантаження, адміністратора й телевізора для всієї сім’ї. Натисніть оформлення для миттєвого перегляду; кнопка «Зберегти» застосує його для всіх.</p></fieldset><p id="settings-error" role="alert"></p><div class="settings-actions"><button class="primary" type="submit">Зберегти налаштування</button><button type="button" id="settings-reset" class="text-button">Повернути початкові</button></div></form>
+<details class="experimental-tools" open>
+ <summary>Експериментальні інструменти</summary>
+ <p><strong>Підказки щодо людей</strong> · <span id="people-capability"></span></p>
+ <p class="muted">Потрібен приватний індекс облич на цьому комп’ютері. Оновлюйте його після додавання фото. Кожне ім’я підтверджуєте ви.</p>
+ <p><strong>Перевірка приватних знімків</strong> · <span id="screen-capability"></span></p>
+ <p class="muted">Потрібні локальний модуль перевірки й моделі. Перед надсиланням перевірте фото на приватний вміст самостійно.</p>
+</details>
+<details id="photo-counts">
+ <summary>Як підраховано фото</summary>
+ <div role="status" id="photo-count-status"></div>
+ <dl id="photo-count-list" hidden></dl>
+ <p class="muted">Кожен видимий знімок у серії враховано. Серед опублікованих завантажень можуть бути приховані фото та фото з видалених подій.</p>
+</details>
+<section id="care-ready" hidden aria-labelledby="care-ready-heading">
+ <div class="care-list-head"><h3 id="care-ready-heading">Чи все готово?</h3></div>
+ <ul id="care-ready-list" class="care-ready-list"></ul>
+</section>
+</section>
+<section class="admin-settings" id="admin-highlights">
+ <h2>Добірки</h2>
+ <p class="muted" id="highlight-guide">Виберіть, кого додати, і створіть приватну чернетку. Перегляньте її перед схваленням. В альбомі й на ТБ видно лише схвалені версії.</p>
+ <p id="highlight-note" role="status" hidden></p>
+ <div id="highlight-screen"></div>
+</section>
+<section class="admin-settings" id="admin-music">
+ <h2>Музика</h2>
+ <p class="muted">Додайте музику для добірок. Лише для особистого сімейного використання вдома.</p>
+ <form id="music-add" class="track-panel">
+  <h3>Додати композицію</h3>
+  <p class="muted" id="music-formats">MP3, M4A, AAC або OGG до 50 МБ. WAV і FLAC буде перетворено на AAC.</p>
+  <label>Аудіофайл<input type="file" id="music-file" accept=".mp3,.m4a,.aac,.ogg,.flac,.wav" aria-describedby="music-formats" required></label>
+  <div class="track-fields">
+   <label>Назва композиції<input name="title" type="text" maxlength="120" required></label>
+   <label>Виконавець (необов’язково)<input name="artist" type="text" maxlength="120"></label>
+   <button class="primary" type="submit">Додати композицію</button>
+  </div>
+ </form>
+ <p role="status" id="music-status"></p>
+ <div id="music-list"></div>
+ <div class="task-links"><a href="#admin-highlights">До добірок</a></div>
+</section>
+<section class="admin-settings" id="admin-homes" hidden><h2>Події та поїздки</h2>
+<p class="muted">Виберіть, куди віднести фото, або відкрийте подію в альбомі. Домівки й правила групування можна змінити окремо.</p>
+<details class="event-index" id="event-index">
+ <summary>Знайти подію в альбомі</summary>
+ <p class="muted">Відкрийте подію, щоб змінити її назву, нотатки чи місце. Редагувати можуть лише адміністратори.</p>
+ <div class="event-search">
+  <label>Рік<select id="event-period"></select></label>
+  <label>Пошук подій<input type="search" id="event-query" autocomplete="off"></label>
+  <button type="button" class="text-button" id="event-refresh">Оновити</button>
+ </div>
+ <p id="event-status" role="status"></p><div id="event-links"></div>
+ <button type="button" class="text-button" id="event-more" hidden>Показати ще</button>
+</details>
+<section id="trip-decisions" aria-label="Фото для розгляду" tabindex="-1" hidden></section>
+<details id="home-rules" class="event-index" open><summary>Доми та поїздки</summary>
+<p class="muted">Вкажіть, де жила родина, щоб альбом розрізняв поїздки й домашні дні. Домашні адреси залишаються приватними й видимі лише адміністраторам.</p>
+<form id="homes-form" autocomplete="off">
+ <div id="homes-list"></div>
+ <button type="button" id="home-add" class="text-button">Додати дім</button>
+ <fieldset class="homes-rules"><legend>Правила групування</legend>
+  <div class="homes-rule-fields">
+   <label>Відстань, що вважається поїздкою (км, 1–2000)<input type="number" name="awayKm" min="1" max="2000" step="1" required></label>
+   <label class="settings-check"><input type="checkbox" name="weeklyHomeGroups"> Групувати щоденні домашні фото по тижнях</label>
+  </div>
+ </fieldset>
+ <p id="homes-error" role="alert"></p>
+ <div class="settings-actions">
+  <button class="primary" type="submit" id="homes-preview-btn">Переглянути зміни</button>
+  <button type="button" id="homes-undo" class="text-button" hidden>Скасувати останню зміну групування</button>
+ </div>
+ <div id="homes-preview" tabindex="-1" hidden>
+  <div role="status">
+   <strong id="homes-preview-title"></strong>
+   <div id="homes-preview-detail"></div>
+   <small>Ручні назви, поділи й об’єднання залишаться без змін.</small>
+  </div>
+  <div id="trip-review" tabindex="-1" hidden></div>
+  <button type="button" id="homes-apply" class="primary">Застосувати зміни</button>
+ </div>
+</form></details>
+<div class="held-group" id="trip-names">
+ <div><strong>Оновити назви поїздок</strong>
+ <p class="muted">Назвати кожну поїздку за містом, островом чи регіоном, якщо альбом може це визначити, інакше за країною. Змінюються лише назви, які альбом створив сам. Введені вами назви та фото залишаються без змін.</p>
+ <div class="settings-actions"><button type="button" class="primary" id="trip-names-preview">Переглянути нові назви</button><button type="button" class="text-button" id="trip-names-undo" hidden>Скасувати нові назви</button></div>
+ <div id="trip-names-result" tabindex="-1" hidden><p role="status" id="trip-names-status"></p><ul id="trip-names-list"></ul><button type="button" class="primary" id="trip-names-apply" hidden>Застосувати нові назви</button></div>
+ <p id="trip-names-error" role="alert"></p></div>
+</div></section>
+<section id="admin-pets"><h2>Тварини</h2>
+ <div id="pets-recognition" class="recognition" hidden>
+  <div class="recognition-top">
+   <div class="people-tabs" role="group" aria-label="Розпізнавання">
+    <button type="button" data-rec-tab="teach" aria-pressed="true">Навчити</button>
+    <button type="button" data-rec-tab="results" aria-pressed="false">Результати</button>
+   </div>
+   <div role="status" id="pets-scan-summary" class="scan-summary"></div>
+  </div>
+  <div id="pets-report" hidden>
+   <div class="recognition-actions" id="pets-answer" role="status"></div>
+   <div class="recognition-results" id="pets-matches"></div>
+  </div>
+ </div>
+ <div id="pets-teach">
+ <p class="muted">Виберіть фото з однієї чи кількох груп, щоб дати їм одне ім’я. Зніміть позначки з зайвих фото. Схожість лише допомагає з вибором.</p>
+ <div id="pet-scan" hidden>
+  <p class="muted">Шукайте тварин серед попередніх завантажень, які пройшли перевірки приватності та документів. Можна зупинитися й продовжити пізніше.</p>
+  <div class="pet-line">
+   <span role="status" id="pet-scan-status"></span>
+   <button type="button" class="primary" id="pet-scan-start">Перевірити попередні фото</button>
+   <button type="button" class="text-button" id="pet-scan-stop" hidden>Зупинити перевірку</button>
+   <button type="button" class="text-button" id="pet-scan-refresh" hidden>Показати оновлені групи</button>
+  </div>
+ </div>
+ <div id="pet-results">
+ <details class="task-help"><summary>Як знайти більше фото улюбленця?</summary>
+  <p>Перевірте попередні фото, позначте потрібні знімки й виберіть улюбленця. Збережені імена можна перевірити в розділі «Результати».</p>
+  <p>Якщо не впевнені, виберіть пропозицію й натисніть «На потім». Її можна переглянути знову в цьому ж списку.</p>
+ </details>
+ <details><summary>Приклади з кожного імпорту</summary><ul id="pet-examples"></ul></details>
+ <details id="pet-skipped-list" hidden><summary>На потім</summary><div id="pet-skipped" class="pet-tiles"></div></details>
+ <details id="pet-strangers-list" hidden><summary>Не наші тварини</summary><div id="pet-strangers" class="pet-tiles"></div></details>
+ <details id="pet-edits" hidden><summary>Виправити ім’я тварини</summary><div id="pet-assigned" class="pet-tiles"></div></details>
+ <p class="muted">Фото з черги залишиться неопублікованим. Перевірте його в розділі <a href="#admin-held">Розібрати імпорт</a>.</p>
+ <form id="pet-form" hidden>
+  <strong id="pet-count" aria-live="polite"></strong>
+  <label>Знайома тварина<select id="pet-choice"></select></label>
+  <label>Або ім’я нової тварини<input id="pet-new" type="text" maxlength="60"></label>
+  <button class="primary" type="submit" id="pet-save" disabled>Зберегти імена тварин</button>
+  <button type="button" class="text-button" id="pet-skip" hidden title="Відкласти без вибору імені">На потім</button>
+  <button type="button" class="text-button" id="pet-not-ours" disabled>Не наша тварина</button>
+  <button type="button" class="text-button" id="pet-clear">Зняти вибір</button>
+  <small>Можна вибрати до 200 фото за раз.</small>
+ </form>
+ <div id="pet-queue" tabindex="-1"></div>
+ <div class="pet-line" id="pet-pages" hidden><button type="button" class="text-button" id="pet-prev">Попередня сторінка</button><span id="pet-range"></span><button type="button" class="text-button" id="pet-next">Наступна сторінка</button></div>
+ </div>
+ </div>
+</section>
+<section class="admin-settings" id="admin-members"><h2>Родина</h2><p class="muted">Люди й улюбленці в альбомі, їхні імена у фототеках та комп’ютери, що надсилають фото.</p>
+<form id="members-form">
+<div class="fam-toolbar"><button type="button" id="member-add" class="fam-add-btn">+ Додати людину</button><button type="button" id="pet-add" class="fam-add-btn">+ Додати улюбленця</button></div>
+<p id="members-error" role="alert"></p>
+<div id="care-saved" hidden>Список родини збережено.<a href="./upload-uk.html">Додати фото</a><a href="#admin-overview">До огляду</a></div>
+<div id="members-list"></div>
+<div id="members-save-bar" class="fam-save-bar" hidden><span class="fam-save-note">Є незбережені зміни</span><div class="fam-save-btns"><button type="button" id="members-cancel" class="fam-cancel-btn">Скасувати</button><button id="members-save" class="fam-save-btn primary" type="submit">Зберегти зміни</button></div></div>
+</form>
+<div id="import-people" hidden></div>
+<details class="family-correction" id="family-correction" hidden>
+ <summary>Ім’я з фототеки належить іншій людині</summary>
+ <p class="muted">Фото приходять з іменами з Apple Photos або Google Фото, і кожне ім’я тут прив’язане до однієї людини. Якщо ім’я прив’язане не до тієї людини, передайте його потрібній: разом із ним перейдуть усі фото з цим ім’ям. Якщо людина записана двічі, об’єднайте записи. Для одного неправильного обличчя скористайтеся розділом «Переглянуті».</p>
+ <div class="correction-fields">
+  <label>У кого забрати<select id="correction-from"></select></label>
+  <label>Яке ім’я з фототеки<select id="correction-tag"></select></label>
+  <label>Кому передати<select id="correction-to"></select></label>
+ </div>
+ <div id="correction-preview" aria-live="polite"></div>
+ <div class="correction-actions">
+  <button type="button" class="primary" id="correction-review">Переглянути зміни</button>
+  <button type="button" class="primary" id="correction-apply" hidden>Застосувати зміни</button>
+  <button type="button" class="text-button" id="correction-undo" hidden>Скасувати цей крок</button>
+  <button type="button" class="text-button" id="correction-cancel" hidden>Скасувати</button>
+ </div>
+ <p role="alert" id="correction-error"></p>
+</details></section>
+<section class="admin-settings" id="admin-backup"><h2>Резервна копія</h2><p class="muted">Виберіть приватну папку на іншому диску для щоденної копії альбому разом із прихованими фото. Вкажіть шлях до папки на комп’ютері, де працює альбом.</p>
+<form id="backup-form"><label class="backup-folder">Папка для резервних копій<input name="folder" autocomplete="off" maxlength="500" spellcheck="false"></label><p id="backup-error" role="alert"></p><div class="settings-actions"><button class="primary" type="submit">Зберегти теку</button><button type="button" id="backup-run" class="text-button" hidden>Зробити копію зараз</button></div></form>
+<p id="backup-status" role="status"></p><p id="backup-pending" hidden></p><p id="backup-originals" hidden></p><p id="backup-warning" hidden></p><div id="backup-other-copy" class="ov-other-copy" hidden><p>Нагадування про резервну копію на сторінці огляду вимкнено, бо ви зберігаєте іншу копію окремо.</p><button type="button" id="backup-other-copy-undo" class="ov-btn">Знову показувати нагадування</button></div><div id="backup-held" hidden><p></p><button type="button" id="backup-removals" class="text-button">Вилучити їх і з резервної копії</button></div></section>
+<section class="admin-settings" id="admin-accounts"><h2>Адміністратори</h2><p class="muted" id="accounts-note"></p><div id="accounts-list"></div>
+<form id="password-form" class="account-form" hidden><h3>Змінити свій пароль</h3><label>Поточний пароль<input type="password" name="current" autocomplete="current-password" required maxlength="1000"></label><label>Новий пароль (не коротший за 10 знаків)<input type="password" name="password" autocomplete="new-password" required minlength="10" maxlength="1000"></label><label>Новий пароль ще раз<input type="password" name="repeat" autocomplete="new-password" required maxlength="1000"></label><p class="account-error" role="alert"></p><button class="primary" type="submit">Змінити пароль</button></form>
+<form id="account-form" class="account-form"><h3 id="account-form-title">Додати адміністратора</h3><label>Ім’я (наприклад, Мама)<input name="name" autocomplete="off" required maxlength="30"></label><label>Пароль для цієї людини (не коротший за 10 знаків)<input type="password" name="password" autocomplete="new-password" required minlength="10" maxlength="1000"></label><label>Пароль ще раз<input type="password" name="repeat" autocomplete="new-password" required maxlength="1000"></label><label id="account-current-label">Ваш поточний пароль<input type="password" name="current" autocomplete="current-password" required maxlength="1000"></label><p class="account-error" role="alert"></p><button class="primary" type="submit">Додати</button></form></section>
+<section class="admin-log" id="admin-history"><h2>Журнал дій</h2><p class="muted">Подивіться, хто входив і що змінилося. Паролі не записуються.</p><div class="task-links"><a href="#admin-removed">Видалені події</a><a href="#admin-hidden">Приховані фото й відео</a></div><div id="admin-imports" hidden><h3>Імпорти</h3><p class="muted">Подивіться, хто надіслав кожен імпорт. Приховування імпорту приховує лише його видимі фото, яких не було в іншому імпорті.</p><div id="admin-imports-list"></div></div><div class="log-search"><label>Фільтр останніх дій<input id="activity-query" type="search" autocomplete="off"></label>
+ <span id="activity-count" role="status"></span></div><table><thead><tr><th>Коли</th><th>Адміністратор</th><th>Дія</th><th>Подія</th><th>Фото</th></tr></thead><tbody id="admin-log"></tbody></table></section>
+<div id="care-empty" hidden><p></p><a href="#admin-overview">До огляду</a></div>
+ </div>
+</div>
+<p class="muted"><a href="https://github.com/nixvvk/OurDays/discussions" target="_blank" rel="noopener noreferrer">Є питання чи ідеї? Напишіть тим, хто робить «Наші дні»</a></p></section><p id="album-version" class="muted" hidden></p></main>
+<dialog id="photo-viewer" aria-label="Фото"><div class="viewer-bar"><span id="viewer-count" aria-live="polite"></span><button type="button" class="text-button" data-viewer="zoom" aria-pressed="false">Збільшити</button><button type="button" class="text-button" data-viewer="close">Закрити</button></div><div class="viewer-stage"><button type="button" class="viewer-step" data-viewer="prev" aria-label="Попереднє фото">‹</button><img id="viewer-image" alt=""><button type="button" class="viewer-step" data-viewer="next" aria-label="Наступне фото">›</button></div><p id="viewer-caption" class="muted"></p><div id="viewer-actions" class="viewer-actions"></div></dialog>
+<dialog id="people-picture"><img alt=""><form method="dialog"><p></p><button class="text-button">Закрити фото</button></form></dialog>
+<dialog id="admin-confirm" aria-labelledby="confirm-title" aria-describedby="confirm-text">
+ <form method="dialog" class="admin-confirm">
+  <div class="confirm-content">
+   <header class="confirm-heading">
+    <span class="care-symbol" aria-hidden="true"></span><span id="confirm-section"></span>
+    <button type="button" id="confirm-close" aria-label="Закрити"><svg class="care-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg></button>
+   </header>
+   <h2 id="confirm-title"></h2>
+   <img id="confirm-image" alt="" hidden>
+   <p id="confirm-text"></p>
+   <label id="confirm-password" hidden>Ваш поточний пароль<input type="password" name="current" autocomplete="current-password" maxlength="1000" required disabled></label>
+   <p id="confirm-error" role="alert"></p>
+  </div>
+  <div class="admin-confirm-actions">
+   <button id="confirm-cancel" type="button" autofocus>Скасувати</button>
+   <button id="confirm-ok" type="submit" class="primary"></button>
+  </div>
+ </form>
+</dialog>
+<div id="admin-bar" class="admin-bar" hidden><span id="admin-bar-count" role="status"></span><button type="button" id="bar-restore" class="admin-restore">Повернути вибрані</button><button type="button" id="bar-delete" class="admin-delete">Видалити назавжди</button><button type="button" id="bar-clear" class="text-button">Зняти вибір</button></div>
+<div id="toast" role="status"></div>
+</body></html>
