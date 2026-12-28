@@ -52,6 +52,9 @@ struct FamilyPage: View {
                     if let action = choices.next(model) {
                         Button(action.title) {
                             switch action {
+                            case .group, .limit:
+                                choices.search = ""
+                                proxy.scrollTo("names", anchor: .top)
                             case .send, .refresh: proxy.scrollTo("approval", anchor: .top)
                             case .match(let name):
                                 choices.search = name
@@ -140,9 +143,7 @@ struct FamilyPage: View {
                 Button(previewText("Refresh", "Оновити")) { Task { await model.connectAlbum() } }
             }
             if model.connecting { ProgressView().controlSize(.small) }
-            SuggestMembers(model: model) {
-                choices.sent = Dictionary(uniqueKeysWithValues: model.requested.map { ($0.id, model.group(for: $0)) })
-            }
+            SuggestMembers(model: model)
             if let album = model.album, !model.canSuggest {
                 if !model.unlinked.isEmpty {
                     Text(previewText("Match each name to someone in the album or choose a group. New members need administrator approval.",

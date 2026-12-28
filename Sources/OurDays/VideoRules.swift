@@ -41,7 +41,9 @@ extension Wizard {
         if turned {
             choosingMedia = false
             reviewed = videoOnly
-            album = nil
+            fileVideos = nil
+            clearComparison()
+            repeatCheck = TakeoutRepeat()
             issues = []
             library = Catalog(people: [], shots: [])
             policy.indexAvailable = true

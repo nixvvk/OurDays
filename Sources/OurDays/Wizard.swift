@@ -28,7 +28,10 @@ final class Wizard: ObservableObject {
     }
     @Published var chosenLibrary: URL?
     @Published var library = Catalog(people: [], shots: [])
-    @Published var source: SourceLibrary?
+    @Published var source: SourceLibrary? {
+        didSet { if source?.package != oldValue?.package { sentNames = [:] } }
+    }
+    @Published var sentNames = [Person: String]()
     @Published var takeoutZone = TimeZone.current.identifier
     @Published var readingExport = ""
     private var readingID: UUID?
@@ -52,8 +55,16 @@ final class Wizard: ObservableObject {
     private var recognitionSupport: Bool? {
         album?.minimumMembers == true && album?.unlabelledImport == true ? true : nil
     }
+    var submittedAlbum: (id: String?, generation: Int?)?
     @Published var album: AlbumInfo? {
         didSet {
+            // Refresh temporarily removes the album. Only a verified change
+            // of destination invalidates a successful submission.
+            if let album, let previous = submittedAlbum,
+               album.albumId != previous.id || album.generation != previous.generation {
+                sentNames = [:]
+                submittedAlbum = nil
+            }
             if album == nil { videos = nil; fileVideos = nil }
             clearComparison()
             repeatCheck = TakeoutRepeat()
@@ -120,7 +131,9 @@ final class Wizard: ObservableObject {
             comparisonTask = nil
         }
     }
-    @Published var history = History()
+    @Published var history = History() {
+        didSet { if history.library != oldValue.library { sentNames = [:] } }
+    }
     // A person whose computer is connected with a code. See ConnectedComputer.swift and Returning.swift.
     var keys: any AlbumKeys = KeychainKeys()
     var computerName = SCDynamicStoreCopyComputerName(nil, nil) as String? ?? ""
