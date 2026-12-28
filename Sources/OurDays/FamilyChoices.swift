@@ -31,7 +31,6 @@ final class FamilyChoices: ObservableObject {
     @Published var bulk = FamilyChoice.family
     @Published var expanded = false
     @Published var search = ""
-    @Published var sent = [String:String]()
 
     func cards(_ model: Wizard) -> [Person] {
         let counts = model.library.counts
@@ -97,9 +96,11 @@ final class FamilyChoices: ObservableObject {
     }
 
     enum Next: Equatable {
-        case send, refresh, match(String)
+        case group, limit, send, refresh, match(String)
         var title: String {
             switch self {
+            case .group: previewText("Choose a group for the names first.", "Спершу виберіть групу для імен.")
+            case .limit: previewText("The album can have 40 members. Match names or leave some for later.", "В альбомі може бути 40 учасників. Зіставте імена або залиште частину на потім.")
             case .send: previewText("Send the names to the album first.", "Спершу надішліть імена до альбому.")
             case .refresh: previewText("Approve the names in Admin → Family, then Refresh.", "Схваліть імена в розділі «Керування → Родина», потім натисніть «Оновити».")
             case .match(let name): previewText("Match \(name) or leave it for now.", "Зіставте ім’я «\(name)» або залиште на потім.")
@@ -110,10 +111,13 @@ final class FamilyChoices: ObservableObject {
     func next(_ model: Wizard) -> Next? {
         guard model.canSuggest, model.policy.conflicts.isEmpty, model.canAdvance,
               let first = model.unlinked.first else { return nil }
-        if sent.isEmpty && model.album?.members.isEmpty == true { return .send }
-        if model.requested.contains(where: { sent[$0.id] != model.group(for: $0) }) { return .send }
+        let sent = model.sentNames
+        let capacity = 40 - (model.album?.members.count ?? 0)
+        if model.unlinked.count > capacity { return .limit }
+        if model.requested.isEmpty && !model.undecided.isEmpty && model.album?.members.isEmpty == true { return .group }
+        if model.requested.contains(where: { sent[$0] != model.group(for: $0) }) { return .send }
         if let card = model.undecided.first { return .match(card.name) }
-        if sent.keys.contains(where: { model.policy.aliases[$0] != nil }) { return .match(first.name) }
+        if sent.keys.contains(where: { model.policy.aliases[$0.id] != nil }) { return .match(first.name) }
         return .refresh
     }
 

@@ -21,7 +21,12 @@ extension Wizard {
         return nil
     }
 
-    func suggestMembers(onSent: (() -> Void)? = nil) async {
+    func rememberSubmission(_ names: [Person: String], to album: AlbumInfo) {
+        submittedAlbum = (album.albumId, album.generation)
+        sentNames = names
+    }
+
+    func suggestMembers() async {
         guard canSuggest, let album, !connecting, !busy, !exporting, !comparing,
               policy.conflicts.isEmpty, !requested.isEmpty, suggestionLimit == nil else { return }
         connecting = true
@@ -29,8 +34,9 @@ extension Wizard {
         do {
             let client = try AlbumClient(address)
             let entries = try policy.memberRequests(for: requested, library: history.library)
+            let names = Dictionary(uniqueKeysWithValues: requested.map { ($0, group(for: $0)) })
             try await client.suggest(entries, to: album)
-            onSent?()
+            rememberSubmission(names, to: album)
             message = previewText("List sent. After approval in Admin → Family, click Refresh.",
                                   "Список надіслано. Після схвалення в розділі «Керування → Родина» натисніть «Оновити».")
         } catch {
@@ -42,7 +48,6 @@ extension Wizard {
 
 struct SuggestMembers: View {
     @ObservedObject var model: Wizard
-    var onSent: (() -> Void)? = nil
     var body: some View {
         if model.canSuggest && !model.unlinked.isEmpty {
             VStack(alignment: .leading) {
@@ -57,7 +62,7 @@ struct SuggestMembers: View {
                     Text(model.requested.map { $0.name + " · " + groupName(model.group(for: $0)) }.joined(separator: ", "))
                     if let reason = model.suggestionLimit { Text(reason).foregroundStyle(wizardWarning) }
                     Button(previewText("Send names for approval", "Надіслати імена на схвалення")) {
-                        Task { await model.suggestMembers(onSent: onSent) }
+                        Task { await model.suggestMembers() }
                     }.disabled(!model.policy.conflicts.isEmpty || model.suggestionLimit != nil)
                 }
             }.disabled(model.connecting || model.busy || model.comparing || model.exporting)
