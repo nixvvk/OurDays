@@ -110,6 +110,64 @@ class CheckArchitecture(unittest.TestCase):
         self.assertEqual(saved['table_writes'], set())
         self.assertEqual(saved['recognition_hosting'], set())
 
+    def test_moved_carries_only_old_exceptions_and_drops_unused_old_entries(self):
+        # third.py owns table_a and table_b; old.py had exception for table_a and local cycle with peer.py.
+        # Move table_a write into new.py; keep cycle on both old.py and new.py; drop table_a from old.py.
+        self.write('album/hosting/third.py',
+                   'def init(db):\n    db.execute("CREATE TABLE table_a(id INT)")\n    db.execute("CREATE TABLE table_b(id INT)")\n')
+        self.write('album/hosting/peer.py', 'def p():\n    from . import old, new_mod\n    return old, new_mod\n')
+        self.write('album/hosting/old.py', 'def o():\n    from . import peer\n    return peer\n')
+        self.write('album/hosting/new_mod.py',
+                   'def n(db):\n    from . import peer\n    db.execute("UPDATE table_a SET id=2")\n    return peer\n')
+        self.exceptions('cycle old', 'cycle peer', 'table-write table_a old.py')
+
+        code, out = self.run_check('--moved', 'old.py', 'new_mod.py')
+        self.assertEqual(code, 0, out)
+        self.assertIn('carried: cycle new_mod (from old)', out)
+        self.assertIn('carried: table-write table_a new_mod.py (from old.py)', out)
+        saved = arch.load_exceptions(self.root)
+        # old.py still needs cycle (still in loop with peer), no longer needs table_a write.
+        self.assertEqual(saved['cycle'], {'old', 'peer', 'new_mod'})
+        self.assertEqual(saved['table_writes'], {('table_a', 'new_mod.py')})
+
+    def test_moved_rejects_write_or_loop_that_old_never_had(self):
+        # third.py owns table_a (old had exception) and table_b (old NEVER had exception).
+        # old.py was NOT in any loop.
+        self.write('album/hosting/third.py',
+                   'def init(db):\n    db.execute("CREATE TABLE table_a(id INT)")\n    db.execute("CREATE TABLE table_b(id INT)")\n')
+        self.write('album/hosting/old.py', 'X = 1\n')
+        self.write('album/hosting/new_mod.py',
+                   'def f(db):\n    from . import peer\n    db.execute("UPDATE table_a SET id=1")\n    db.execute("DELETE FROM table_b")\n    return peer\n')
+        self.write('album/hosting/peer.py', 'def g():\n    from . import new_mod\n    return new_mod\n')
+        self.exceptions('table-write table_a old.py')
+
+        code, out = self.run_check('--moved', 'old.py', 'new_mod.py')
+        self.assertEqual(code, 1, out)
+        # table_a was carried from old.py, while table_b and the new loop remain violations!
+        self.assertIn('carried: table-write table_a new_mod.py (from old.py)', out)
+        self.assertIn("writes to table 'table_b'", out)
+        self.assertIn('album/hosting/new_mod.py joined the hosting import loop', out)
+        saved = arch.load_exceptions(self.root)
+        self.assertEqual(saved['table_writes'], {('table_a', 'new_mod.py')})
+        self.assertEqual(saved['cycle'], set())
+
+    def test_moved_handles_table_owned_by_old_or_moved_to_new(self):
+        # Case 1: CREATE TABLE stays in old.py, write moved to new_mod.py.
+        self.write('album/hosting/old.py', 'def init(db): db.execute("CREATE TABLE owned(id INT)")\n')
+        self.write('album/hosting/new_mod.py', 'def w(db): db.execute("INSERT INTO owned VALUES(1)")\n')
+        self.exceptions()
+        code, out = self.run_check('--moved', 'old.py', 'new_mod.py')
+        self.assertEqual(code, 0, out)
+        self.assertIn('carried: table-write owned new_mod.py (from owner old.py)', out)
+
+        # Case 2: CREATE TABLE moved to new_mod.py, a remaining write stays in old.py.
+        self.write('album/hosting/old.py', 'def w(db): db.execute("UPDATE owned SET id=2")\n')
+        self.write('album/hosting/new_mod.py', 'def init(db): db.execute("CREATE TABLE owned(id INT)")\n')
+        self.exceptions()
+        code, out = self.run_check('--moved', 'old.py', 'new_mod.py')
+        self.assertEqual(code, 0, out)
+        self.assertIn('carried: table-write owned old.py (owner moved to new_mod.py)', out)
+
     def test_real_repository_passes(self):
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):

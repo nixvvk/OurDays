@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Guard architectural boundaries so new changes do not widen existing coupling.
 
-    python3 scripts/check-architecture.py          fail only on NEW violations
-    python3 scripts/check-architecture.py --write  shorten architecture-exceptions.txt after fixes
+    python3 scripts/check-architecture.py                    fail only on NEW violations
+    python3 scripts/check-architecture.py --write            shorten architecture-exceptions.txt after fixes
+    python3 scripts/check-architecture.py --moved OLD NEW    carry OLD's existing exceptions to NEW after a split
 
 Four rules are checked against scripts/architecture-exceptions.txt:
   1. Top-level import loops in album/hosting/*.py (tracked separately from function-local loops).
@@ -345,20 +346,81 @@ def write_exceptions(root: Path, data: dict) -> None:
     (root / LIST).write_text(format_exceptions(data), encoding='utf-8')
 
 
+def _norm_hosting_file(name: str) -> tuple[str, str]:
+    p = Path(name)
+    fname = p.name if p.suffix == '.py' else p.name + '.py'
+    return fname, Path(fname).stem
+
+
+def carry_moved(found: dict, allowed: dict, moves: list[tuple[str, str]]) -> tuple[dict, list[str]]:
+    """Carry existing exceptions from OLD to NEW when code splits across files.
+
+    For NEW, adds only entries that OLD already had (or owned for table writes) and that NEW
+    actually needs in `found`. OLD keeps an entry only if OLD still needs it. Any write or
+    loop that OLD never had is NOT added and remains a violation.
+    """
+    updated = {
+        'top_cycle': set(allowed['top_cycle']),
+        'cycle': set(allowed['cycle']),
+        'table_owners': dict(allowed['table_owners']),
+        'table_writes': set(allowed['table_writes']),
+        'recognition_hosting': set(allowed['recognition_hosting']),
+    }
+    carried: list[str] = []
+    for raw_old, raw_new in moves:
+        old_file, old_mod = _norm_hosting_file(raw_old)
+        new_file, new_mod = _norm_hosting_file(raw_new)
+        if old_mod in allowed['top_cycle'] and new_mod in found['top_cycle'] and new_mod not in updated['top_cycle']:
+            updated['top_cycle'].add(new_mod)
+            carried.append(f'top-cycle {new_mod} (from {old_mod})')
+        if old_mod in allowed['cycle'] and new_mod in found['all_cycle'] and new_mod not in updated['cycle']:
+            updated['cycle'].add(new_mod)
+            carried.append(f'cycle {new_mod} (from {old_mod})')
+        for table, writer in sorted(found['table_writes']):
+            owner = found['owners'].get(table)
+            if writer == new_file and (table, new_file) not in updated['table_writes']:
+                if (table, old_file) in allowed['table_writes']:
+                    updated['table_writes'].add((table, new_file))
+                    carried.append(f'table-write {table} {new_file} (from {old_file})')
+                elif owner == old_file:
+                    updated['table_writes'].add((table, new_file))
+                    carried.append(f'table-write {table} {new_file} (from owner {old_file})')
+            elif writer == old_file and owner == new_file and (table, old_file) not in updated['table_writes']:
+                # CREATE TABLE moved from old_file to new_file while old_file still has a write.
+                updated['table_writes'].add((table, old_file))
+                carried.append(f'table-write {table} {old_file} (owner moved to {new_file})')
+        old_rel = raw_old.lstrip('./')
+        new_rel = raw_new.lstrip('./')
+        if (old_rel in allowed['recognition_hosting']
+                and new_rel in found['recognition_hosting']
+                and new_rel not in updated['recognition_hosting']):
+            updated['recognition_hosting'].add(new_rel)
+            carried.append(f'recognition-hosting {new_rel} (from {old_rel})')
+    return shortened(found, updated), carried
+
+
 def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     parser = argparse.ArgumentParser(description='Check architectural boundaries against allowed exceptions.')
     parser.add_argument('--write', action='store_true',
                         help='shorten architecture-exceptions.txt by removing fixed exceptions (never adds new ones)')
+    parser.add_argument('--moved', nargs=2, action='append', metavar=('OLD', 'NEW'), default=[],
+                        help='carry OLD exceptions to NEW after moving code (drops entries OLD no longer needs)')
     args = parser.parse_args(argv)
     allowed = load_exceptions(root)
     found = scan(root, explicit_owners=allowed['table_owners'])
+    carried: list[str] = []
+    if args.moved:
+        allowed, carried = carry_moved(found, allowed, [tuple(pair) for pair in args.moved])
+        write_exceptions(root, allowed)
+        for item in carried:
+            print(f'carried: {item}')
+    elif args.write:
+        write_exceptions(root, shortened(found, allowed))
     wrong = problems(found, allowed)
     removable = stale_count(found, allowed)
-    if args.write:
-        write_exceptions(root, shortened(found, allowed))
     for msg in wrong:
         print(msg)
-    if removable and not args.write:
+    if removable and not args.write and not args.moved:
         print(f'Note: {removable} fixed exception(s) can be removed with: python3 scripts/check-architecture.py --write')
     print(
         f"{found['hosting_count']} hosting modules, {found['table_count']} tables, "
