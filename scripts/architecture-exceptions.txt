@@ -19,11 +19,11 @@ cycle backup
 cycle cover_evidence
 cycle cover_rounds
 cycle document_rounds
-cycle document_scan
 cycle document_scores
 cycle doubtful_names
 cycle face_audit
 cycle face_candidates
+cycle face_positions
 cycle filter_audit
 cycle filter_holds
 cycle forget
@@ -38,13 +38,8 @@ cycle home_rules
 cycle import_codes
 cycle import_history
 cycle import_queue
-cycle import_review
-cycle import_update
 cycle known
 cycle library_names
-cycle music
-cycle old_prints
-cycle on_this_day
 cycle other_faces
 cycle own_adds
 cycle people_generation
@@ -53,26 +48,21 @@ cycle people_live
 cycle people_worker
 cycle pet_review
 cycle photo_shoots
-cycle photo_turns
 cycle privacy_limits
 cycle privacy_rounds
-cycle privacy_scan
 cycle private_answers
 cycle processing
 cycle processing_backup
 cycle recognition_results
-cycle scene_journal
 cycle screening
 cycle series_choices
 cycle series_rounds
-cycle shared_edits
 cycle store
 cycle tell_us
 cycle training
 cycle training_journal
 cycle trip_answers
 cycle trip_places
-cycle trip_questions
 cycle unreadable_files
 cycle uploads
 cycle video_again
@@ -108,6 +98,7 @@ table-write admin_log home_rules.py
 table-write admin_log import_queue.py
 table-write admin_log other_faces.py
 table-write admin_log own_adds.py
+table-write admin_log people_review.py
 table-write admin_log pet_review.py
 table-write admin_log photo_shoots.py
 table-write admin_log recognition_results.py
@@ -140,7 +131,7 @@ table-write highlight highlight_video.py
 table-write home_undo home_rules.py
 table-write home_undo trip_questions.py
 table-write image people_live.py
-table-write image shared_edits.py
+table-write image people_review.py
 table-write import_code import_connect.py
 table-write import_dispatch uploads.py
 table-write import_hidden import_review.py
@@ -158,26 +149,28 @@ table-write person_audit library_names.py
 table-write person_audit recognition_results.py
 table-write person_birthday grown_up.py
 table-write person_birthday shared_edits.py
-table-write person_check shared_edits.py
-table-write person_check_run shared_edits.py
+table-write person_check people_review.py
+table-write person_check_run people_review.py
 table-write person_choice doubtful_names.py
 table-write person_choice other_faces.py
+table-write person_choice people_review.py
 table-write person_choice recognition_results.py
-table-write person_choice shared_edits.py
 table-write person_exclusion doubtful_names.py
+table-write person_exclusion people_review.py
 table-write person_exclusion recognition_results.py
-table-write person_exclusion shared_edits.py
-table-write person_face shared_edits.py
-table-write person_face_link shared_edits.py
-table-write person_focus_step shared_edits.py
-table-write person_forgotten shared_edits.py
+table-write person_face face_positions.py
+table-write person_face people_review.py
+table-write person_face_link face_positions.py
+table-write person_face_link people_review.py
+table-write person_focus_step people_review.py
+table-write person_forgotten people_review.py
 table-write person_grown_up shared_edits.py
-table-write person_other shared_edits.py
+table-write person_other people_review.py
 table-write person_rejected recognition_results.py
 table-write person_request auto_name.py
 table-write person_request forget.py
 table-write person_request forget_history.py
-table-write person_round_step shared_edits.py
+table-write person_round_step people_review.py
 table-write person_system library_names.py
 table-write person_system own_adds.py
 table-write person_system recognition_results.py
