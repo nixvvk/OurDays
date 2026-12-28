@@ -20,7 +20,7 @@ public partial class MainWindow
         familyState = new ImportFamilyState();
         familyView = new ImportFamilyView(entryState, familyState)
         {
-            BuildLabel = entryView.BuildLabel
+            BuildLabel = ImportEntryView.BuildLabel
         };
         familyView.RulesChanged += () =>
         {

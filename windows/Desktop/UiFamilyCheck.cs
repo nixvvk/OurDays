@@ -19,8 +19,12 @@ internal static partial class UiSelfCheck
     {
         classicWindow.Hide();
 
-        var window = new MainWindow(stateDir, newUi: true);
-        window.ComputerNameOverride = "FamilyPC";
+        string famStateDir = Path.Combine(stateDir, "family-" + themeTag);
+        Directory.CreateDirectory(famStateDir);
+        var window = new MainWindow(famStateDir, () => folder, enableNewUi: true)
+        {
+            ComputerNameOverride = "FamilyPC"
+        };
         window.Show();
         try
         {
