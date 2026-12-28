@@ -17,6 +17,7 @@ import unittest
 from unittest.mock import patch
 
 from hosting import shared_edits, videos
+from test_versions import pretend
 from test_videos_base import PIECE, VIDEO, VideoAlbum
 
 SCREENED = videos.Videos.screened       # before the tests replace it
@@ -564,7 +565,7 @@ class VideoTests(VideoAlbum):
 
     def test_an_older_album_gets_the_table_and_an_older_version_refuses_the_new_database(self):
         path = self.root / 'older.sqlite3'
-        with patch.object(shared_edits, 'SCHEMA_VERSION', 17):
+        with pretend(17):
             shared_edits.Store(self.web, path)
             with closing(sqlite3.connect(path)) as db:
                 self.assertFalse(db.execute("SELECT 1 FROM sqlite_master WHERE name='video_files'").fetchone())
@@ -572,7 +573,7 @@ class VideoTests(VideoAlbum):
         with closing(sqlite3.connect(path)) as db:
             self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 18)
             self.assertEqual(db.execute('SELECT count(*) FROM video_files').fetchone()[0], 0)
-        with patch.object(shared_edits, 'SCHEMA_VERSION', 17), self.assertRaisesRegex(RuntimeError, 'database version 18'):
+        with pretend(17), self.assertRaisesRegex(RuntimeError, 'database version 18'):
             shared_edits.Store(self.web, path)
 
     def test_a_backup_does_not_promise_bytes_it_does_not_have(self):

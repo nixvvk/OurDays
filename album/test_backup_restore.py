@@ -436,11 +436,12 @@ class AfterRestoreTests(BackupBase):
      self.assertNotEqual(pb.proof(db)['decisionsSHA256'],before)
 
  def test_original_recurring_face_schema_protects_the_selected_photo(self):
-  from hosting import processing_backup as pb,shared_edits
+  from hosting import processing_backup as pb
+  from test_versions import pretend
   import restore_check as rc
   from contextlib import closing
   with closing(sqlite3.connect(':memory:')) as db:
-   with patch.object(shared_edits,'SCHEMA_VERSION',10),db:
+   with pretend(10),db:
     Store.upgrade(db)
     db.execute("INSERT INTO person_other VALUES(1,'photo-a','sky','later','',1)")
    saved={'processing':pb.proof(db)}
@@ -451,11 +452,12 @@ class AfterRestoreTests(BackupBase):
 
  def test_processing_proof_stays_bound_to_the_source_schema_after_an_upgrade(self):
   from hosting import processing_backup as pb,shared_edits
+  from test_versions import pretend
   import restore_check as rc
   from contextlib import closing
   for source in range(pb.FIRST_SCHEMA,shared_edits.SCHEMA_VERSION):
    with self.subTest(source=source),closing(sqlite3.connect(':memory:')) as db:
-    with patch.object(shared_edits,'SCHEMA_VERSION',source),db:
+    with pretend(source),db:
      Store.upgrade(db)
      db.execute("INSERT INTO person_choice VALUES(1,'photo-a','confirm','member',1,'','now','{}')")
     saved={'processing':pb.proof(db)}

@@ -196,8 +196,9 @@ class TrainingTests(AdminBase):
    self.assertEqual(self.request(self.root_url)[1]['jobs']['faceRevisionRetries'],[1])
 
  def test_pending_face_job_survives_revision_delay_upgrade(self):
-  from hosting import processing,shared_edits
-  with patch.object(shared_edits,'SCHEMA_VERSION',16):
+  from hosting import processing
+  from test_versions import pretend
+  with pretend(16):
    old=Store(self.root,self.root/'before.sqlite3')
   with opened(old.db) as db:
    db.execute('BEGIN IMMEDIATE')
@@ -508,10 +509,11 @@ class TrainingTests(AdminBase):
    (worker.module,version,json.dumps(candidates),json.dumps(sample),worker.model,policy))
 
  def test_passed_filter_upgrade_requires_a_fresh_opt_in(self):
-  from hosting import filter_audit,shared_edits,processing_backup,document_rounds
+  from hosting import filter_audit,processing_backup,document_rounds
+  from test_versions import pretend
   admin=self.server.admin
   worker=document_rounds.Documents(admin)
-  with patch.object(shared_edits,'SCHEMA_VERSION',15):
+  with pretend(15):
    old=Store(self.root,self.root/'old.sqlite3')
   with opened(old.db) as db:
    key=filter_audit.policy(db,'documents',worker.model)
