@@ -141,12 +141,33 @@ extension WizardChecks {
         let visit = try await open(month, [nameless(month, "whatsapp", "2025-12-01")])
         try await until("Month-later search") { visit.search?.state == .finished }
         precondition(visit.possibleMatchesOnly && !visit.hasTransfer && visit.newDetail.contains(previewText("Done", "Готово")))
-        visit.search?.open = true
-        visit.search?.choose("whatsapp")
+        let match = visit.gridPhotos.first!
+        precondition(match.id == "whatsapp" && !visit.reviewTick(match))
+        visit.toggleReview(match)
         precondition(!visit.possibleMatchesOnly && visit.hasTransfer)
         _ = try visit.takeFound()
         precondition(visit.toSend.map(\.id) == ["whatsapp"])
         print("Month-later unnamed photo was offered for review before Send")
+        let mixed = try example("combined-review")
+        try mixed.imported(on: "2025-11-01")
+        let named = mixed.shot("person", ["mia"], "2025-12-01")
+        let sure = nameless(mixed, "sure", "2025-12-01")
+        let unsure = nameless(mixed, "maybe", "2025-12-01")
+        looking.set(words: ["sure": "family", "maybe": "unsure"])
+        let grid = try await open(mixed, [named, sure, unsure])
+        try await until("Combined grid") { grid.search?.state == .finished }
+        let items = grid.gridPhotos
+        precondition(items.map(\.id) == ["person", "sure", "maybe"])
+        precondition(items.map(grid.reviewTick) == [true, true, false])
+        grid.toggleReview(items[1])
+        precondition(grid.search?.sends == 0 && grid.gridPhotos == items)
+        grid.toggleReview(items[2])
+        precondition(grid.search?.sends == 1 && items.map(grid.reviewTick) == [true, false, true])
+        _ = try grid.takeFound()
+        precondition(Set(grid.toSend.map(\.id)) == ["person", "maybe"])
+        try grid.loadReview()
+        precondition(!grid.included(items[1]))
+        print("One review grid sent only the ticked named and possible matches")
         let one = try example("later")
         try one.imported(on: "2025-12-01")
         let shots = [one.shot("named", ["mia"], "2025-12-02"), nameless(one, "a", "2025-12-03"), nameless(one, "b", "2025-12-04"), nameless(one, "c", "2025-12-05"),

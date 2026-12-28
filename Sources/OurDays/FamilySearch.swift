@@ -24,6 +24,7 @@ struct FamilySearch: Equatable {
     /// This box has just taken the place of "Also send the photos without a name".
     var replaces = false
     var progress = FamilyLook.Progress()
+    var sure = Set<String>(), omittedSure = Set<String>()
     var unsure = [String](), chosen = Set<String>(), open = false
     /// The one that is shown large.
     var large: String?
@@ -40,7 +41,7 @@ struct FamilySearch: Equatable {
     var isRunning: Bool { state == .looking || state == .waiting }
 
     /// How many photos the button sends besides those with names.
-    var sends: Int { isOn ? progress.family + chosen.count : 0 }
+    var sends: Int { isOn ? sure.count - omittedSure.count + chosen.count : 0 }
 
     static var choiceTitle: String { previewText("Find family in photos without names", "Знайти родину на фото без імен") }
 
@@ -102,6 +103,7 @@ struct FamilySearch: Equatable {
 /// Search settings and possible family matches in Preview.
 struct FamilySearchNote<Picture: View>: View {
     @StateObject private var display = ReviewDisplay()
+    var integrated = false
     @Binding var search: FamilySearch
     let turn: (Bool) -> Void, look: (_ inWholeLibrary: Bool) -> Void, load: (_ fromCloud: Bool) -> Void
     /// A picture of a photo on this Mac: a tile, or as large as there is room.
@@ -138,7 +140,12 @@ struct FamilySearchNote<Picture: View>: View {
             ProgressView(value: Double(search.progress.done + search.progress.notHere), total: Double(max(1, search.progress.all)))
                 .accessibilityLabel(previewText("Search for your family", "Пошук вашої родини"))
         }
-        Text(search.status).fixedSize(horizontal: false, vertical: true)
+        if integrated && !search.isRunning && (!search.sure.isEmpty || !search.unsure.isEmpty) {
+            quiet(previewText("Review the marked photos in the grid above. Only ticked photos will be sent.",
+                              "Перегляньте фото з позначками вгорі. Буде надіслано лише вибрані фото."))
+        } else {
+            Text(search.status).fixedSize(horizontal: false, vertical: true)
+        }
         if let next = search.next { quiet(next) }
         if let cloud = search.cloud { quiet(cloud) }
         if search.fromCloud || search.progress.notHere > 0 {
@@ -147,7 +154,7 @@ struct FamilySearchNote<Picture: View>: View {
             quiet(previewText("The app loads small copies. This uses the internet and can take long. Photos that will be sent are loaded in full.",
                               "Програма завантажує зменшені копії. Для цього потрібен інтернет, і це може тривати довго. Фото для надсилання завантажуються повністю."))
         }
-        if !search.unsure.isEmpty { perhaps }
+        if !integrated && !search.unsure.isEmpty { perhaps }
     }
 
     @ViewBuilder private var perhaps: some View {
@@ -307,7 +314,7 @@ struct FamilySearchBox: View {
     }
 
     private var note: some View {
-        FamilySearchNote(search: Binding(get: { model.search ?? FamilySearch() }, set: { if model.search != nil { model.search = $0 } }),
+        FamilySearchNote(integrated: model.showsReview, search: Binding(get: { model.search ?? FamilySearch() }, set: { if model.search != nil { model.search = $0 } }),
                          turn: model.searchFamily, look: model.searchWhole, load: model.searchCloud) { id, large, side in
             let cloud = model.search?.fromCloud == true
             if large { LocalPhoto(id: id, cloud: cloud) }

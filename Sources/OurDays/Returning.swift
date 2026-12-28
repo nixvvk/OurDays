@@ -138,6 +138,7 @@ extension Wizard {
         if history.unfinished { return previewText("Your unfinished import", "Незавершений імпорт") }
         if possibleMatchesOnly { return previewText("Review possible matches", "Перевірте можливі збіги") }
         if photos + clips == 0, search?.isRunning == true || search?.state == .checking || videoCheck != nil { return previewText("No new photos so far.", "Поки що нових фото немає.") }
+        if search?.sure.isEmpty == false && photos + clips == 0 { return previewText("No items selected", "Нічого не вибрано") }
         if photos + clips == 0 { return previewText("Nothing new.", "Нічого нового.") }
         let photoText = previewText(photos == 1 ? "1 new photo" : "\(photos.formatted()) new photos", "Нові фото: \(photos.formatted())")
         let videoText = previewText(clips == 1 ? "1 new video" : "\(clips.formatted()) new videos", "Нові відео: \(clips.formatted())")
@@ -154,9 +155,9 @@ extension Wizard {
             return previewText("Choose Resume import to continue with the saved selection. Check for new items afterward.",
                                "Натисніть «Продовжити імпорт», щоб надіслати збережений вибір. Потім перевірте нові матеріали.")
         }
-        if possibleMatchesOnly {
-            return previewText("Review the photos below, or choose Done to leave them out.",
-                               "Перегляньте фото нижче або натисніть «Готово», щоб пропустити їх.")
+        if possibleMatchesOnly || (nothingNew && search?.sure.isEmpty == false) {
+            return previewText("Review the marked photos above, or choose Done to leave them out.",
+                               "Перегляньте позначені фото вгорі або натисніть «Готово», щоб пропустити їх.")
         }
         guard let start = policy.startDate else {
             return nothingNew ? previewText("This computer has already sent everything that your rules let through.", "Цей комп’ютер уже надіслав усе, що дозволяють ваші правила.")

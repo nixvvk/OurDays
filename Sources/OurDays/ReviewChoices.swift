@@ -96,11 +96,35 @@ extension Wizard {
 
     func included(_ item: ReviewChoices.Item) -> Bool { reviewChoices?.includes(item) ?? true }
 
+    func reviewTick(_ item: ReviewChoices.Item) -> Bool {
+        guard included(item) else { return false }
+        if item.kind == .photo, let search, search.isOn, search.unsure.contains(item.id) {
+            return search.chosen.contains(item.id)
+        }
+        return true
+    }
+
+    var gridPhotos: [ReviewChoices.Item] {
+        let photos = reviewCandidates.map(ReviewChoices.Item.photo)
+        guard let search, search.isOn, !search.sure.isEmpty || !search.unsure.isEmpty else { return photos }
+        var seen = Set(photos.map(\.id))
+        let found = (search.sure.sorted() + search.unsure).filter { seen.insert($0).inserted }
+        return photos + found.map { .init(kind: .photo, id: $0, revision: nil) }
+    }
+
     func toggleReview(_ item: ReviewChoices.Item) {
         guard stage == .preview, !exporting, !comparing, !history.unfinished else { return }
         do {
-            let selected = included(item)
+            let selected = reviewTick(item)
             try reviewChoices?.set(item, included: !selected)
+            guard item.kind == .photo, search?.isOn == true else { return }
+            if search?.unsure.contains(item.id) == true {
+                search?.choose(item.id)
+                rememberTicks()
+            } else if search?.sure.contains(item.id) == true {
+                if selected { search?.omittedSure.insert(item.id) }
+                else { search?.omittedSure.remove(item.id) }
+            }
         } catch {
             message = previewText("Could not save your choice. Check free space and try again.",
                                   "Не вдалося зберегти вибір. Перевірте вільне місце й повторіть спробу.")
