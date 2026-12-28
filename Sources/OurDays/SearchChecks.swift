@@ -191,6 +191,16 @@ extension WizardChecks {
         w = try await open(one, shots)
         precondition(w.search?.state == .off && w.search?.sends == 0)
 
+        // Only a photo that the album is not sure about: that is a question, and not "Nothing new".
+        let month = try example("month")
+        try month.imported(on: "2025-11-01")
+        looking.set(words: ["whatsapp": "unsure"])
+        w = try await open(month, [nameless(month, "whatsapp", "2025-12-01")])
+        try await until("A month later") { w.search?.state == .finished }
+        precondition(w.possibleMatchesOnly && !w.hasTransfer && w.newTitle == previewText("Review possible matches", "Перевірте можливі збіги"))
+        w.search?.choose("whatsapp")
+        precondition(!w.possibleMatchesOnly && w.hasTransfer && w.newTitle.contains("1"))
+
         // The whole library, never by itself. It breaks off, says so, and the next search goes on in the whole library.
         let two = try example("whole")
         try two.imported(on: "2025-12-01")

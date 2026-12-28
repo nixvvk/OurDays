@@ -2,6 +2,10 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-28 — A question is not "Nothing new"
+
+- **What changed:** On a later visit the Mac app can find only photos that the album is not sure about, for example new ones from WhatsApp. It then said "Nothing new", with these photos below. Now it says "Review possible matches" and what to do with them.
+
 ## 2026-12-28 — The Windows check has time to finish
 
 - GitHub's Windows computers needed 25 to 27 minutes for all tests, and the check stops after 30. Two jobs now share the tests and run at the same time. Each test still runs once. Nothing changes in the album.
