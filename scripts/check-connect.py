@@ -38,7 +38,7 @@ class Album:
         self.server, _ = home_album.build(folder, None if folder.exists() else FAMILY, port=port, this_computer_only=True,
                                           document_check=lambda path: {'suspected': False, 'reason': ''}, apps_port=0)
         self.server.apps.needed = True          # on 127.0.0.1 an album needs no encrypted port; at home it does
-        self.server.admin.configured = lambda: True
+        self.server.admin.accounts.configured = lambda: True
         self.calls = calls = []
         apps = self.server.apps
 

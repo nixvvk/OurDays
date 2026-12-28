@@ -336,10 +336,10 @@ class AfterRestoreTests(BackupBase):
    self.assertEqual(self.request('/api/admin/training/photo/'+card['question']['photos'][0]+'/preview',raw=True)[0],200)
    first=dict(retry='first',revision=card['revision'],question=card['question']['id'],answer='ordinary')
    self.assertEqual(self.request(api+'/answer',first)[0],200)
-   with patch.object(admin,'who',return_value='Fern'):
+   with patch.object(admin.accounts,'who',return_value='Fern'):
     self.assertEqual(self.request(api+'/answer',dict(first,retry='second'))[0],409)
    self.assertEqual(Store.active_holds(db),{'photo-a','photo-b'})
-   with patch.object(admin,'who',return_value='Fern'):
+   with patch.object(admin.accounts,'who',return_value='Fern'):
     second=self.request(api+'/round')[1]
   self.keeper.set_folder(str(self.folder))
   self.assertTrue(self.keeper.run()['ok'])

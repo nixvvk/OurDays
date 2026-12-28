@@ -174,7 +174,7 @@ struct SourceLibrary: Sendable {
         return positions
     }
 
-    func prepare(selection: [Shot], people: [Person], policy: Policy, history: History, parent: URL,
+    func prepare(selection: [Shot], selected: Set<String>? = nil, people: [Person], policy: Policy, history: History, parent: URL,
                  download: Bool, updates: @escaping @Sendable (Report) -> Void) throws -> Report {
         let selection = try approved(selection, people: people, policy: policy, history: history)?.shots ?? selection
         try Task.checkCancellation()
@@ -192,7 +192,7 @@ struct SourceLibrary: Sendable {
             try bytes.write(to: folder.appendingPathComponent("manifest.json"), options: .atomic)
         }
         defer { try? save() }
-        for item in selection {
+        for item in selection where selected?.contains(item.id) != false {
             if Task.isCancelled { report.stopped = true; break }
             let rendered: CurrentFile
             do {

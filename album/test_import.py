@@ -888,7 +888,7 @@ class ImportHTTPTests(unittest.TestCase):
   with closing(self.server.store.connect()) as db,db:
    db.execute('INSERT INTO admins VALUES(?,?,?,?,?)',
               ('admin','Admin',shared_edits.hash_password(password,rounds=100000),'',''))
-  cookie='album_admin='+self.server.admin.login(password,'Admin')
+  cookie='album_admin='+self.server.admin.accounts.login(password,'Admin')
   admin_headers={'Cookie':cookie,'Origin':self.url}
   for _ in range(200):
    proc_reply=self.get('/api/admin/processing',headers=admin_headers)[1]
@@ -1456,7 +1456,7 @@ class NameUpdateTests(unittest.TestCase):
  def test_session_and_ownership(self):
   request=self.approve()
   cookie=self.cookie
-  other=self.server.admin.login(self.password,'Demo')
+  other=self.server.admin.accounts.login(self.password,'Demo')
   self.cookie=cookie.split('=')[0]+'='+other
   self.assertEqual(self.call('apply',request)[0],409)
   second=dict(self.approve(),operation='second')

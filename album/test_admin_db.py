@@ -137,7 +137,7 @@ class SqliteWalIndexesAndLocksTests(AdminBase):
     self.server.store.set_setting('site.festive',bool(n%2))
     self.server.store.events()
     self.server.store.purged()
-    self.server.admin.accounts()
+    self.server.admin.accounts.all()
     self.server.admin.favourites.years()
     self.server.admin.inbox()
     people_input.awaiting(self.server.admin)
@@ -221,7 +221,7 @@ class SqliteWalIndexesAndLocksTests(AdminBase):
   for _ in range(12):u.process_one()
   checked(u,ib)
   self.server.admin.import_finish(ib,{'photos':[{'id':f'asset-{n}','members':['anna'],'pet':False} for n,_,_ in raws]})
-  token=self.server.admin.login(PASSWORD)
+  token=self.server.admin.accounts.login(PASSWORD)
   checks=self.server.name_checks
   errors=[]
   def run_import_updates():
@@ -513,7 +513,7 @@ class SqliteWalIndexesAndLocksTests(AdminBase):
   u.receive(ib0,'asset-no409','n0.jpg',io.BytesIO(raw0),len(raw0),clean_hints('asset-no409','2025-01-01T00:00:00Z'))
   u.process_one();checked(u,ib0)
   self.server.admin.import_finish(ib0,{'photos':[{'id':'asset-no409','members':['anna'],'pet':False}]})
-  token=self.server.admin.login(PASSWORD)
+  token=self.server.admin.accounts.login(PASSWORD)
   checks=self.server.name_checks
   info=checks.info(secure=True)
   prev=checks.preview(token,{'albumId':info['albumId'],'generation':info['generation'],'catalogRevision':info['catalogRevision'],

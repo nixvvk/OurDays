@@ -82,13 +82,13 @@ def both(address, do, **more):
 
 def session(c):
     admin = c.admin
-    return {'configured': admin.configured(), 'authenticated': c.name is not None, 'accounts': bool(admin.accounts()),
+    return {'configured': admin.accounts.configured(), 'authenticated': c.name is not None, 'accounts': bool(admin.accounts.all()),
             'name': c.name or '', **({'setup': True} if admin.setup.open() else {}),
             **({'waiting': admin.inbox(session=True)['total']} if c.name is not None else {})}
 
 
 def login(c):
-    return 200, {'ok': True}, c.handler.login_headers(c.admin.login(c.payload.get('password'), c.payload.get('name')))
+    return 200, {'ok': True}, c.handler.login_headers(c.admin.accounts.login(c.payload.get('password'), c.payload.get('name')))
 
 
 def setup(c):
@@ -98,7 +98,7 @@ def setup(c):
 def logout(c):
     signed_in = c.name is not None
     if signed_in:
-        c.admin.logout(c.token)
+        c.admin.accounts.logout(c.token)
     return 200, {'ok': True}, admin_cookies.logout_headers(
         c.handler.admin_cookie_name(), c.handler.headers.get('Cookie', ''), c.token if signed_in else '')
 
@@ -510,10 +510,10 @@ TABLE = (
     post('settings/reset', lambda c: c.admin.reset_settings()),
     get('ready', ready),
     get('optional-tools', lambda c: c.admin.optional_tools()),
-    get('accounts', lambda c: c.admin.account_list()),
-    post('accounts/add', lambda c: c.admin.add_account(*map(c.payload.get, ('name', 'password', 'current')))),
-    post('accounts/password', lambda c: c.admin.change_password(c.payload.get('current'), c.payload.get('password'), c.token)),
-    post('accounts/remove', lambda c: c.admin.remove_account(c.payload.get('name'), c.payload.get('current'))),
+    get('accounts', lambda c: c.admin.accounts.account_list()),
+    post('accounts/add', lambda c: c.admin.accounts.add_account(*map(c.payload.get, ('name', 'password', 'current')))),
+    post('accounts/password', lambda c: c.admin.accounts.change_password(c.payload.get('current'), c.payload.get('password'), c.token)),
+    post('accounts/remove', lambda c: c.admin.accounts.remove_account(c.payload.get('name'), c.payload.get('current'))),
     get('backup', lambda c: c.admin.backup_status()),
     post('backup', lambda c: c.admin.backup_set(c.payload)),
     post('backup/run', lambda c: c.admin.backup_run(c.payload)),

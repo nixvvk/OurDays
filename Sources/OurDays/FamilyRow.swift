@@ -31,6 +31,9 @@ struct FamilyRow: View {
             }
             VStack(alignment: .leading, spacing: 3) {
                 Text(card.name).fontWeight(.medium)
+                if model.newcomers.contains(card.id) {
+                    Text(previewText("New since your last visit", "Нова картка з минулого візиту")).foregroundStyle(wizardAccent)
+                }
                 Text(previewText("\(count.formatted()) photos", "Фото · \(count.formatted())")).foregroundStyle(.secondary)
                 if disabledPet {
                     Text(previewText("Turn on My pets in More options.", "Увімкніть «Мої тварини» в інших параметрах."))

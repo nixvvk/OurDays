@@ -13,6 +13,7 @@ enum Stage: String, CaseIterable {
 
 @MainActor
 final class Wizard: ObservableObject {
+    @Published var reviewChoices: ReviewChoices?
     @Published var guidedCheck = false
     @Published var stage: Stage = .start {
         didSet {
@@ -83,13 +84,14 @@ final class Wizard: ObservableObject {
     @Published var repeatCheck = TakeoutRepeat()
     var toSend: [Shot] {
         if history.takeoutSelection != nil { return history.resumable(plan.ready) }
-        if repeatCheck.checked.isEmpty { return plan.ready }
+        if returning && showsReview { return reviewCandidates.filter { included(.photo($0)) } }
+        if repeatCheck.checked.isEmpty { return reviewedPhotos }
         // Unchecked files require explicit consent. Never expand a known match or dispute.
-        return plan.ready.filter { !repeatCheck.matches.contains($0.id) && !repeatCheck.disputed.contains($0.id) }
+        return reviewedPhotos.filter { !repeatCheck.matches.contains($0.id) && !repeatCheck.disputed.contains($0.id) }
     }
     var uncheckedFiles: Int {
         guard source?.takeout != nil, history.takeoutSelection == nil else { return 0 }
-        return plan.ready.lazy.filter { !self.repeatCheck.checked.contains($0.id) }.count
+        return reviewedPhotos.lazy.filter { !self.repeatCheck.checked.contains($0.id) }.count
     }
     @Published var address = "" {
         didSet { if address != oldValue { clearComparison(); repeatCheck = TakeoutRepeat(); code = CodeStep() } }
@@ -131,8 +133,19 @@ final class Wizard: ObservableObject {
             comparisonTask = nil
         }
     }
+    @Published private(set) var restartCount: Int?
     @Published var history = History() {
-        didSet { if history.library != oldValue.library { sentNames = [:] } }
+        didSet {
+            if history.library != oldValue.library { sentNames = [:] }
+            guard !history.sameTransfer(as: oldValue) else { return }
+            restartCount = nil
+            guard history.unfinished else { return }
+            let saved = history
+            Task {
+                let count = await Task.detached { RestartReceipts.count(saved) }.value
+                if history.sameTransfer(as: saved) { restartCount = count }
+            }
+        }
     }
     // A person whose computer is connected with a code. See ConnectedComputer.swift and Returning.swift.
     var keys: any AlbumKeys = KeychainKeys()
@@ -166,6 +179,8 @@ final class Wizard: ObservableObject {
     @Published var busy = false
     @Published var message: String?
     @Published var sending: TransferProgress?
+    var uploadEstimate = UploadEstimate()
+    var sendingClips = false
     @Published var sendStopped = false
     @Published var readAgain = false        // Send stopped, because a person of the rules changed in Photos
     @Published var notifyOnFinish = false
@@ -244,6 +259,7 @@ final class Wizard: ObservableObject {
     func reset() {
         guard !busy && !exporting else { return }
         rememberTicks()
+        reviewChoices = nil
         accessDenied = false
         library = Catalog(people: [], shots: [])
         choosingMedia = false
@@ -638,6 +654,12 @@ final class Wizard: ObservableObject {
 
     func preview() async {
         guard allowed, reviewed else { return }
+        do { try loadReview() }
+        catch {
+            message = previewText("Cannot open saved review choices. Check the library’s files before continuing.",
+                                  "Не вдалося відкрити збережений вибір. Перевірте файли медіатеки.")
+            return
+        }
         keepFound()
         history.policy = policy
         if !videoOnly { history.rememberIncluded(in: library); history.remember(peopleIn: library) }
@@ -705,7 +727,7 @@ final class Wizard: ObservableObject {
     }
 
     func startExport() {
-        guard allowed, reviewed, !plan.ready.isEmpty, !exporting else { return }
+        guard allowed, reviewed, !reviewedPhotos.isEmpty, !exporting else { return }
         let adapter = source
         var destination: URL?
         if adapter != nil {
@@ -724,6 +746,7 @@ final class Wizard: ObservableObject {
         stage = .result
         exporting = true
         let people = library.people, shots = plan.ready, settings = policy, network = download
+        let selected = Set(reviewedPhotos.map(\.id))
         let update: @Sendable (Report) -> Void = { [weak self] value in
             Task { @MainActor in
                 guard let self, self.exporting, value.completed >= self.report.completed else { return }
@@ -733,7 +756,7 @@ final class Wizard: ObservableObject {
         let folder = destination, saved = history
         let task = Task.detached(priority: .utility) { () throws -> Report in
             if let adapter, let folder {
-                return try adapter.prepare(selection: shots, people: people, policy: settings, history: saved, parent: folder,
+                return try adapter.prepare(selection: shots, selected: selected, people: people, policy: settings, history: saved, parent: folder,
                                            download: network, updates: update)
             }
             var value = Report()

@@ -30,10 +30,12 @@ extension Wizard {
         history.sendsFor != nil && source != nil && source?.takeout == nil && !videoOnly && !history.unfinished && !demo && album?.unlabelledImport == true
     }
 
-    private var defaultSearch: Bool { history.nextStart(for: .photos) != nil || history.sentPhotos }
+    var offersSearchBeforeCheck: Bool {
+        canSearch && (history.repeatPhotos || history.search?.on != nil || policy.includeUnlabelled == true)
+    }
 
     var maySearchDuringCheck: Bool {
-        canSearch && (policy.includeUnlabelled == true || (history.search?.on ?? defaultSearch))
+        canSearch && (policy.includeUnlabelled == true || (history.search?.on ?? history.repeatPhotos))
     }
 
     /// The album looks only for a computer with a code. Without one the preview says so, instead of leaving the search out without a word.
@@ -52,6 +54,7 @@ extension Wizard {
         guard canSearch, stage == .preview, let album, let list = store?.looks, let open = searching.open else { return }
         let run = UUID(), work = searching, shots = library.shots, policy = policy, history = history, keys = keys
         let people = policy.lookFor(in: library, album: album), memory = history.search
+        let choices = reviewChoices
         work.run = run
         search = FamilySearch(state: .checking)
         work.task = Task {
@@ -61,7 +64,9 @@ extension Wizard {
                       let look = FamilyLook(client: client, album: album, people: people, list: list, read: { _ in .later }, update: { _ in }),
                       let learned = try? await look.learned() else { return nil }
                 guard learned else { return (client, false, [], []) }
-                let new = history.unsent(shots).filter { policy.found?.contains($0.id) != true }     // those go anyway
+                let new = history.unsent(shots).filter {
+                    policy.found?.contains($0.id) != true && choices?.includes(.photo($0)) != false
+                }
                 return (client, true, policy.lookable(new, since: memory?.since), policy.lookable(new, whole: true))
             }.value
             guard work.run == run else { return }
@@ -80,7 +85,7 @@ extension Wizard {
             var settings = self.policy
             settings.includeUnlabelled = nil
             guard keep(next, before ? settings : nil) else { search = nil; return }
-            let on = next.on ?? defaultSearch
+            let on = next.on ?? history.repeatPhotos
             search = FamilySearch(state: .off, whole: next.whole, fromCloud: next.cloud == true, inDays: days.count, inLibrary: all.count, replaces: before)
             if on { startSearch() }
         }
@@ -117,6 +122,8 @@ extension Wizard {
         if on { startSearch(); return }
         searching.stop()
         search?.state = .off
+        search?.sure = []
+        search?.omittedSure = []
         search?.unsure = []
         search?.chosen = []
         search?.progress = .init()
@@ -148,11 +155,15 @@ extension Wizard {
         let work = searching
         work.stop()
         guard var shown = search, let client = work.client, let source, let store, let album else { return }
-        let run = UUID(), shots = shown.whole ? work.all : work.days, archived = policy.includesArchived, read = work.read
+        let run = UUID(), archived = policy.includesArchived, read = work.read
+        let excluded = reviewChoices?.exclusions ?? []
+        let shots = (shown.whole ? work.all : work.days).filter { !excluded.contains(.photo($0)) }
         let cloud = shown.fromCloud ? CloudCopies() : nil
         let people = policy.lookFor(in: library, album: album)
         work.run = run
         (work.answers, work.missed) = ([:], [:])
+        shown.sure = []
+        shown.omittedSure = []
         shown.state = .looking
         shown.progress = .init(all: shots.count)
         (shown.unsure, shown.chosen, shown.open) = ([], [], false)
@@ -187,10 +198,13 @@ extension Wizard {
             if shown.isRunning { shown.state = progress.waits ? .waiting : .looking }
         case let .answers(new):
             searching.answers.merge(new) { $1 }
+            let sure = Set(new.filter { $0.value == .family }.keys)
+            shown.sure.formUnion(sure)
+            shown.omittedSure.formUnion(sure.filter { !included(.init(kind: .photo, id: $0, revision: nil)) })
             let more = Set(new.filter { $0.value == .unsure }.keys)
             if !more.isEmpty {
                 shown.unsure += shots.lazy.map(\.id).filter(more.contains)
-                shown.chosen.formUnion(more.intersection(history.search?.ticked ?? []))
+                shown.chosen.formUnion(more.intersection(history.search?.ticked ?? []).filter { included(.init(kind: .photo, id: $0, revision: nil)) })
             }
         case let .missed(id, before): searching.missed[id] = before
         case let .end(end, broken):
@@ -252,7 +266,10 @@ extension Wizard {
         guard let shown = search, shown.isOn, !exporting else { endSearch(); return [] }
         let work = searching, shots = shown.whole ? work.all : work.days
         work.stop()
-        let family = Set(work.answers.filter { $0.value == .family }.keys).union(shown.chosen)
+        let family = shown.sure.subtracting(shown.omittedSure).union(shown.chosen).filter {
+            included(.init(kind: .photo, id: $0, revision: nil)) &&
+                (work.answers[$0] == .family || work.answers[$0] == .unsure)
+        }
         let missed = shots.filter { work.answers[$0.id] == nil && work.missed[$0.id] != nil }
         var memory = remembered(shots, whole: shown.whole)
         let later = ticksToCome.intersection(work.all.map(\.id))

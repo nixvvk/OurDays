@@ -73,6 +73,7 @@ extension WizardChecks {
             let wizard = try example.read([example.mia, example.alex], shots)
             wizard.searching.open = { _, _ in try looking.client() }
             wizard.searching.read = { _, shot, _, cloud in
+                precondition(shot.id != "omitted", "An unticked photo reached family search")
                 let word = looking.word(shot.id)
                 if word == "cloud", cloud != nil { return .copy(Data("unsure".utf8), guess: false) }
                 return word == "cloud" ? .notHere : .copy(Data(word.utf8), guess: false)
@@ -91,7 +92,82 @@ extension WizardChecks {
             return shot
         }
 
+        // Turn off in the greeting, before any small copy can leave this Mac.
+        let opt = try example("before-check")
+        try opt.imported(on: "2025-12-01")
+        let unlabelled = nameless(opt, "new", "2025-12-04")
+        let priorOptOut = looking.questions
+        let off = try opt.read([opt.mia, opt.alex], [unlabelled])
+        var greeting = Returning(off.history)!
+        precondition(greeting.searchOn == true)
+        greeting.searchOn = false
+        off.searching.open = { _, _ in try looking.client() }
+        off.searching.read = { _, _, _, _ in preconditionFailure("An opted-out photo was read") }
+        await off.goOnLooking(choice: greeting) { off.album = album }
+        try await until("The opt-out was lost") { off.search?.state == .off }
+        let stored = try opt.store.load()
+        precondition(Returning(stored)?.searchOn == false && looking.questions == priorOptOut)
+        off.stage = .rules
+        off.setSearchBeforeCheck(true)
+        precondition(off.maySearchDuringCheck)
+        off.setSearchBeforeCheck(false)
+        await off.checkSelection()
+        try await until("Media lost the opt-out") { off.search?.state == .off }
+        precondition(looking.questions == priorOptOut)
+        off.stage = .rules
+        off.album = try ConnectedExample.album(nameless: false)
+        precondition(!off.offersSearchBeforeCheck && !off.maySearchDuringCheck)
+        off.album = album
+        off.policy.media = .videos
+        precondition(!off.offersSearchBeforeCheck && !off.maySearchDuringCheck)
+        print("Returning search defaults on, respects both opt-outs and skips unsupported albums and video-only imports")
+
         // A later import: on by itself. The title counts what is found, and only that is sent.
+        // An omitted photo can lose its name on a later scan. Search
+        // must not send a small copy of it, even in whole-library mode.
+        let privateAlbum = try example("omitted")
+        try privateAlbum.imported(on: "2025-12-01")
+        let hidden = nameless(privateAlbum, "omitted", "2025-12-02")
+        let visible = nameless(privateAlbum, "visible", "2025-12-03")
+        let locallyOmitted = try privateAlbum.read([privateAlbum.mia, privateAlbum.alex], [hidden, visible])
+        try locallyOmitted.loadReview()
+        try locallyOmitted.reviewChoices!.set(.photo(hidden), included: false)
+        let filtered = try await open(privateAlbum, [hidden, visible])
+        try await until("Omitted photo check") { filtered.search?.state == .finished }
+        precondition(filtered.search?.inDays == 1 && filtered.search?.inLibrary == 1)
+        let month = try example("month")
+        try month.imported(on: "2025-11-01")
+        looking.set(words: ["whatsapp": "unsure"])
+        let visit = try await open(month, [nameless(month, "whatsapp", "2025-12-01")])
+        try await until("Month-later search") { visit.search?.state == .finished }
+        precondition(visit.possibleMatchesOnly && !visit.hasTransfer && visit.newDetail.contains(previewText("Done", "Готово")))
+        let match = visit.gridPhotos.first!
+        precondition(match.id == "whatsapp" && !visit.reviewTick(match))
+        visit.toggleReview(match)
+        precondition(!visit.possibleMatchesOnly && visit.hasTransfer)
+        _ = try visit.takeFound()
+        precondition(visit.toSend.map(\.id) == ["whatsapp"])
+        print("Month-later unnamed photo was offered for review before Send")
+        let mixed = try example("combined-review")
+        try mixed.imported(on: "2025-11-01")
+        let named = mixed.shot("person", ["mia"], "2025-12-01")
+        let sure = nameless(mixed, "sure", "2025-12-01")
+        let unsure = nameless(mixed, "maybe", "2025-12-01")
+        looking.set(words: ["sure": "family", "maybe": "unsure"])
+        let grid = try await open(mixed, [named, sure, unsure])
+        try await until("Combined grid") { grid.search?.state == .finished }
+        let items = grid.gridPhotos
+        precondition(items.map(\.id) == ["person", "sure", "maybe"])
+        precondition(items.map(grid.reviewTick) == [true, true, false])
+        grid.toggleReview(items[1])
+        precondition(grid.search?.sends == 0 && grid.gridPhotos == items)
+        grid.toggleReview(items[2])
+        precondition(grid.search?.sends == 1 && items.map(grid.reviewTick) == [true, false, true])
+        _ = try grid.takeFound()
+        precondition(Set(grid.toSend.map(\.id)) == ["person", "maybe"])
+        try grid.loadReview()
+        precondition(!grid.included(items[1]))
+        print("One review grid sent only the ticked named and possible matches")
         let one = try example("later")
         try one.imported(on: "2025-12-01")
         let shots = [one.shot("named", ["mia"], "2025-12-02"), nameless(one, "a", "2025-12-03"), nameless(one, "b", "2025-12-04"), nameless(one, "c", "2025-12-05"),

@@ -82,8 +82,9 @@ struct MediaPage: View {
                         Text(previewText("Stopping keeps your choices.", "Після зупинки ваш вибір збережеться.")).foregroundStyle(.secondary)
                     }
                 } else {
-                    Button(previewText("Back", "Назад")) {
-                        if model.videoOnly { entry.page = .code } else { model.stage = .people }
+                    Button(model.returning ? previewText("Back to start", "На початок") : previewText("Back", "Назад")) {
+                        if model.returning { model.reset() }
+                        else if model.videoOnly { entry.page = .code } else { model.stage = .people }
                     }.keyboardShortcut(.cancelAction)
                     Spacer()
                     if model.videoHint != nil { VideoHint(model: model) }
@@ -109,6 +110,7 @@ struct MediaPage: View {
         Text(model.maySearchDuringCheck
              ? previewText("You review the selection before sending the originals.", "Перед надсиланням оригіналів ви переглянете вибір.")
              : previewText("Nothing is sent yet. You review the selection first.", "Поки що нічого не надіслано. Спершу ви переглянете вибір."))
+        CheckSearchChoice(model: model)
         Text(model.plainFolder ? previewText("Photo folder", "Папка з фото") : model.source?.takeout == nil ? "Apple Photos" : "Google Photos Takeout").bold()
         VStack(alignment: .leading, spacing: 14) {
             if model.mediaImport {
@@ -139,10 +141,6 @@ struct MediaPage: View {
                              "Правила для фото не фільтрують відео. Our Days не надсилає імена з Фото Apple разом із відео."))
         }
         if model.mediaImport { VideoRules(compact: true, model: model) }
-        if model.maySearchDuringCheck {
-            Text(previewText("Your saved family search can send small copies of unnamed photos to the album during this check.",
-                             "Під час перевірки збережений пошук родини може надіслати до альбому малі копії фото без імен."))
-        }
         if !model.videoOnly {
             Text(previewText("Hidden photos stay out. Review private items yourself before sharing.", "Приховані фото пропускаються. Перед надсиланням перевірте приватні матеріали.")).foregroundStyle(.secondary)
         }

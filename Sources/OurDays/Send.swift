@@ -40,6 +40,8 @@ extension Wizard {
         stage = .result
         exporting = true
         sendStopped = false
+        uploadEstimate = UploadEstimate()
+        sendingClips = (saved.policy.media ?? .photos) != .photos
         var waiting = TransferProgress()
         waiting.handedOff = true
         waiting.phase = previewText("Checking import progress…", "Перевіряємо стан імпорту…")
@@ -104,7 +106,7 @@ extension Wizard {
         let missed: [Shot], looks = store.looks
         do { missed = try takeFound() } catch { message = error.localizedDescription; return }
         let approved = plan.ready, transferSelection = videoOnly ? [] : toSend
-        let clips = videoEnabled ? (videos?.ready ?? []) : []
+        let clips = videoEnabled ? reviewedClips : []
         let people = library.people, settings = policy, network = download
         let videoFiles = fileVideos, input = fileSource
         do {
@@ -119,6 +121,8 @@ extension Wizard {
         let run = UUID()
         sendID = run
         notifyOnFinish = false
+        uploadEstimate = UploadEstimate()
+        sendingClips = !clips.isEmpty
         sending = TransferProgress()
         stage = .result
         exporting = true
@@ -142,7 +146,9 @@ extension Wizard {
                 }, update: update)
                 session.allowBackground = clips.isEmpty
                 session.gone = now?.gone ?? 0
-                result = try await session.run(now?.shots ?? transferSelection, expected: album)
+                let selected = Set(transferSelection.map(\.id))
+                let verified = now?.shots.filter { selected.contains($0.id) } ?? transferSelection
+                result = try await session.run(verified, expected: album)
             }
             guard !clips.isEmpty else { return result }
             try store.photosDone(result)
@@ -195,6 +201,7 @@ extension Wizard {
         { [weak self] value in
             Task { @MainActor in
                 guard let self, self.sendID == run, self.exporting else { return }
+                self.uploadEstimate.record(value, at: ProcessInfo.processInfo.systemUptime)
                 self.sending = value
             }
         }
@@ -228,7 +235,10 @@ extension Wizard {
                     readAgain = true
                     message = error.localizedDescription
                 }
-                else if !(error is CancellationError) { message = error.localizedDescription }
+                else if !(error is CancellationError) {
+                    if sending?.issue == nil { sending?.issue = error.localizedDescription }
+                    message = error.localizedDescription
+                }
             }
         }
     }
@@ -239,112 +249,137 @@ struct AlbumResult: View {
     let progress: TransferProgress
 
     var body: some View {
+        let result = ImportOutcome(progress: progress, stopped: model.sendStopped,
+                                   active: model.exporting, hasClips: model.sendingClips)
         VStack(alignment: .leading, spacing: 16) {
-            Text(model.exporting ? progress.phase : model.sendStopped
-                 ? (model.history.processingOnAlbum
-                    ? previewText("Album status unavailable", "Стан альбому недоступний")
-                    : previewText("Import stopped", "Імпорт зупинено"))
-                 : progress.trackingProcessing
-                 ? previewText("Photo processing complete", "Обробку фото завершено")
-                 : previewText("Import complete", "Імпорт завершено"))
-                .font(.system(size: 30, weight: .medium, design: .serif))
-            Text(model.album?.album ?? "")
-            if model.exporting {
-                if progress.handedOff {
-                    Label(previewText("Upload complete. You can close Our Days.", "Надсилання завершено. Можна закрити Our Days."),
-                          systemImage: "checkmark.circle.fill").font(.headline).foregroundStyle(.teal)
-                    Text(previewText("Follow this import here or see the whole album in Admin → Overview.",
-                                     "Стежте за цим імпортом тут або за всім альбомом в огляді адміністратора."))
-                    if model.notifyOnFinish {
-                        Text(previewText("Leave Our Days running in the background for a notification.",
-                                         "Залиште Our Days працювати у фоновому режимі, щоб отримати сповіщення."))
-                    } else {
-                        Button(previewText("Notify me when done while the app is open",
-                                           "Сповістити про завершення, поки програму відкрито")) {
-                            model.requestFinishAlert()
-                        }
-                    }
-                    if progress.trackingProcessing {
-                        processingRows
-                        if let seconds = progress.secondsRemaining {
-                            let minutes = max(1, Int(ceil(Double(seconds) / 60)))
-                            Text(previewText("About \(minutes) min of processing left", "Обробка триватиме ще близько \(minutes) хв"))
+            Text(result.title).font(.system(size: 28, weight: .bold))
+            Text([model.album?.album, result.summary].compactMap { $0 }.joined(separator: " · "))
+                .foregroundStyle(.secondary).monospacedDigit()
+            VStack(alignment: .leading, spacing: 12) {
+                if model.exporting {
+                    if progress.handedOff {
+                        if result.canClose {
+                            Label(previewText("Upload complete. You can close Our Days.", "Надсилання завершено. Можна закрити Our Days."),
+                                  systemImage: "checkmark.circle.fill").font(.headline).foregroundStyle(.teal)
                         } else {
-                            Text(previewText("Estimating from completed work…", "Оцінюємо час за виконаною роботою…"))
+                            Text(previewText("Keep Our Days open until the album finishes.", "Тримайте Our Days відкритою до завершення обробки."))
                         }
-                    } else if let seconds = progress.secondsRemaining, seconds > 0 {
-                        let minutes = max(1, Int(ceil(Double(seconds) / 60)))
-                        Text(previewText("Estimated time for remaining checks: about \(minutes) min",
-                                         "Орієнтовний час до завершення перевірок: близько \(minutes) хв"))
-                    } else if progress.batchDone < progress.batchSize {
-                        Text(previewText("Estimating time from completed checks…", "Оцінюємо час за завершеними перевірками…"))
-                    } else {
-                        Text(previewText("Finishing up in the album…", "Завершуємо імпорт в альбомі…"))
+                        Text(previewText("Follow this import here or see the whole album in Admin → Overview.",
+                                         "Стежте за цим імпортом тут або за всім альбомом в огляді адміністратора."))
+                        if model.notifyOnFinish {
+                            Text(previewText("Leave Our Days running in the background for a notification.",
+                                             "Залиште Our Days працювати у фоновому режимі, щоб отримати сповіщення."))
+                        } else {
+                            Button(previewText("Notify me when done while the app is open",
+                                               "Сповістити про завершення, поки програму відкрито")) {
+                                model.requestFinishAlert()
+                            }
+                        }
+                        if progress.trackingProcessing {
+                            let checks = progress.processingStages.reduce(0.0) { $0 + Double($1.total) }
+                            if checks > 0 {
+                                let done = progress.processingStages.reduce(0.0) { $0 + Double($1.done) }
+                                ProgressView(value: done, total: checks)
+                                    .progressViewStyle(.linear)
+                                    .accessibilityLabel(previewText("Album processing", "Обробка в альбомі"))
+                            }
+                            processingRows
+                            if let seconds = progress.secondsRemaining {
+                                let minutes = max(1, Int(ceil(Double(seconds) / 60)))
+                                Text(previewText("About \(minutes) min of processing left", "Обробка триватиме ще близько \(minutes) хв"))
+                            } else {
+                                Text(previewText("Estimating from completed work…", "Оцінюємо час за виконаною роботою…"))
+                            }
+                        } else if let seconds = progress.secondsRemaining, seconds > 0 {
+                            let minutes = max(1, Int(ceil(Double(seconds) / 60)))
+                            Text(previewText("Estimated time for remaining checks: about \(minutes) min",
+                                             "Орієнтовний час до завершення перевірок: близько \(minutes) хв"))
+                        } else if progress.batchDone < progress.batchSize {
+                            Text(previewText("Estimating time from completed checks…", "Оцінюємо час за завершеними перевірками…"))
+                        } else {
+                            Text(previewText("Finishing up in the album…", "Завершуємо імпорт в альбомі…"))
+                        }
+                    } else if progress.sendingAhead {
+                        meter(previewText("Upload progress", "Перебіг надсилання"),
+                              progress.uploadDone, progress.total)
+                        if !model.sendingClips, let minutes = model.uploadEstimate.minutes {
+                            Text(previewText("About \(minutes) min of uploading left", "Надсилання триватиме ще близько \(minutes) хв"))
+                        }
+                        Text(previewText("Keep Our Days open until the album confirms receipt.",
+                                         "Залиште Our Days відкритою, доки альбом не підтвердить отримання."))
+                    } else if progress.total > 0 {
+                        Text(previewText("Keep Our Days open while files are being sent.", "Тримайте Our Days відкритою під час надсилання."))
+                        meter(previewText("Overall progress", "Загальний поступ"), progress.resolved, progress.total)
                     }
-                } else if progress.sendingAhead {
-                    meter(previewText("Upload progress", "Перебіг надсилання"),
-                          progress.uploadDone, progress.total)
-                    Text(previewText("Keep Our Days open until the album confirms receipt.",
-                                     "Залиште Our Days відкритою, доки альбом не підтвердить отримання."))
-                } else if progress.total > 0 {
-                    meter(previewText("Overall progress", "Загальний поступ"), progress.resolved, progress.total)
+                    if progress.handedOff && !progress.trackingProcessing && progress.batchSize > 0 {
+                        meter(previewText("Checked by the album", "Перевірено альбомом"), progress.batchDone, progress.batchSize)
+                    } else if !progress.handedOff && !progress.sendingAhead && progress.total == 0 {
+                        ProgressView().controlSize(.small)
+                    }
+                    if progress.retrySeconds > 0 {
+                        Text(previewText("Connection interrupted. Retrying in \(progress.retrySeconds) s…",
+                                         "Зв’язок перервано. Повторимо через \(progress.retrySeconds) с…"))
+                    }
                 }
-                if progress.trackingProcessing {
-                    EmptyView()
-                } else if progress.batchSize > 0 {
-                    let step = progress.handedOff
-                        ? previewText("Checked by the album", "Перевірено альбомом")
-                        : progress.checking
-                        ? previewText("Checked in this batch", "Перевірено в цій партії")
-                        : previewText("Sent or skipped in this batch", "Надіслано або пропущено в цій партії")
-                    meter(step, progress.batchDone, progress.batchSize)
-                } else {
-                    ProgressView().controlSize(.small)
+                if !model.exporting || progress.resolved > 0 {
+                    counts
                 }
-                if progress.retrySeconds > 0 {
-                    Text(previewText("Connection interrupted. Retrying in \(progress.retrySeconds) s…",
-                                     "Зв’язок перервано. Повторимо через \(progress.retrySeconds) с…"))
+                if result.finished && !result.reconciled {
+                    Text(previewText("Results confirmed for \(result.accounted) of \(progress.total). Check the album before retrying.",
+                                     "Підтверджено результати для \(result.accounted) з \(progress.total). Перед повторною спробою перевірте альбом."))
                 }
-            }
-            if model.sendStopped && !model.exporting && !model.history.processingOnAlbum && progress.received + progress.resolved == 0 {
-                Text(previewText("Nothing was sent.", "Нічого не надіслано.")).font(.headline)
-            } else { counts }
-            if progress.gone > 0 {
-                row(previewText("No longer in Photos, or kept out by your rules now", "Уже немає у Фото або тепер виключено правилами"), progress.gone)
-            }
-            if let issue = progress.issue { Text(issue).fixedSize(horizontal: false, vertical: true) }
-            if model.readAgain {
-                Text(ImportProblem.peopleChanged.localizedDescription).fixedSize(horizontal: false, vertical: true)
-            }
-            if model.sendStopped && model.history.processingOnAlbum {
-                Text(previewText("Files have been handed to the album. Check progress again without sending more files.",
-                                 "Файли передано альбому. Перевірте стан ще раз без повторного надсилання."))
-            } else if model.sendStopped {
-                Text(progress.received > 0
-                     ? previewText("Your choices are kept. What was sent stays in the album.", "Ваш вибір збережено. Надіслане залишається в альбомі.")
-                     : previewText("Your choices are kept.", "Ваш вибір збережено."))
-            }
-            if !model.exporting, let destination = try? AlbumAddress(model.history.address) {
+                if progress.gone > 0 {
+                    row(previewText("No longer in Photos, or kept out by your rules now", "Уже немає у Фото або тепер виключено правилами"), progress.gone)
+                }
+                if let issue = progress.issue { Text(issue).fixedSize(horizontal: false, vertical: true) }
+                if model.readAgain {
+                    Text(ImportProblem.peopleChanged.localizedDescription).fixedSize(horizontal: false, vertical: true)
+                }
+                if model.sendStopped && model.history.processingOnAlbum {
+                    Text(previewText("Files have been handed to the album. Check progress again without sending more files.",
+                                     "Файли передано альбому. Перевірте стан ще раз без повторного надсилання."))
+                } else if model.sendStopped {
+                    Text(progress.received > 0
+                         ? previewText("Your choices are kept. What was sent stays in the album.", "Ваш вибір збережено. Надіслане залишається в альбомі.")
+                         : previewText("Your choices are kept.", "Ваш вибір збережено."))
+                }
+                if result.finished && progress.failed > progress.refused && progress.issue == nil {
+                    Text(previewText("Check the connection and try the remaining files on your next import.",
+                                     "Перевірте з’єднання та повторіть спробу для решти файлів під час наступного імпорту."))
+                }
+            }.padding(18).importCard()
+            if !model.exporting || progress.added > 0, let destination = try? AlbumAddress(model.history.address) {
                 Button(previewText("Open album", "Відкрити альбом")) { NSWorkspace.shared.open(destination.url) }
+                    .controlSize(.large)
             }
-        }
+        }.frame(maxWidth: 704, alignment: .leading).frame(maxWidth: .infinity)
     }
 
     @ViewBuilder private var counts: some View {
-        row(previewText("Received by the album", "Отримано альбомом"), progress.received)
         row(previewText("Added", "Додано"), progress.added)
         row(previewText("Already handled by the album", "Уже опрацьовано альбомом"), progress.already)
         row(previewText("Waiting for a parent’s look", "Очікують на перегляд батьками"), progress.waiting)
-        if progress.waiting > 0, model.videos != nil {
+        if progress.waiting > 0 && !model.sendingClips {
+            Text(previewText("Review these photos in Sort imports.", "Перегляньте ці фото в розділі «Розібрати імпорт»."))
+        }
+        if progress.waiting > 0, model.sendingClips {
             Text(previewText("In the album, photos wait in Sort imports and videos below them, in “Videos to check”.",
                              "В альбомі фото чекають у розділі «Розібрати імпорт», а відео нижче, у «Відео для перевірки»."))
                 .fixedSize(horizontal: false, vertical: true)
         }
-        row(previewText("Only in iCloud", "Лише в iCloud"), progress.unavailable - progress.edited)
+        if progress.unavailable > progress.edited {
+            row(previewText("Unavailable on this Mac", "Недоступно на цьому Mac"), progress.unavailable - progress.edited)
+        }
         if progress.edited > 0 {
             row(previewText("Changed in Photos meanwhile, for the next import", "Тим часом змінено у Фото, для наступного імпорту"), progress.edited)
         }
-        row(previewText("Failed", "Не вдалося"), progress.failed)
+        if progress.failed > 0 {
+            row(previewText("Failed", "Не вдалося"), progress.failed)
+            if progress.refused > 0 {
+                Text(previewText("The album refused \(progress.refused) of these files. Sending the same version again won’t help.",
+                                 "Альбом відхилив стільки файлів: \(progress.refused). Повторне надсилання цієї версії не допоможе."))
+            }
+        }
         if progress.leftOutOfBatch > 0 {
             row(previewText("Left out of the old batch", "Пропущено в попередній партії"), progress.leftOutOfBatch)
             if progress.alreadyReceivedOutsideSelection > 0 {
@@ -380,8 +415,6 @@ struct AlbumResult: View {
                     Spacer()
                     Text("\(stage.done.formatted()) / \(stage.total.formatted())").monospacedDigit()
                 }
-                ProgressView(value: Double(stage.done), total: Double(stage.total))
-                    .accessibilityLabel(Text(stageName(stage.module)))
             }
         }
     }

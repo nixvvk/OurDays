@@ -72,7 +72,61 @@ struct ConnectedExample {
 
 #if WIZARD_CHECKS
 extension WizardChecks {
+    @MainActor private static func checkWalkthrough(_ base: URL) async throws {
+        let home = try ConnectedExample(base.appendingPathComponent("walkthrough"))
+        let album = try ConnectedExample.album()
+        let photos = [home.shot("old", ["mia"], "2018-06-08"), home.shot("new", ["mia"], "2025-12-01")]
+        let w = Wizard(), entry = ImportEntry(), family = FamilyChoices()
+        w.source = SourceLibrary(package: home.package)
+        w.store = home.store
+        w.libraryRead = Date()
+        w.acceptScan(Catalog(people: [home.mia], shots: photos))
+        entry.finish(w, photos: true)
+        precondition(entry.page == .code && entry.guided)
+        w.address = "https://album.example/"
+        try w.history.connect(w.address, album: album)
+        w.album = album
+        w.history.send(for: "mia", in: album)
+        entry.connect(w)
+        precondition(entry.page == .classic && w.stage == .people)
+        family.apply(.family, to: [home.mia], in: w, individual: true)
+        precondition(family.blocked(w) == nil)
+        w.leavePeople()
+        precondition(w.stage == .rules && w.reviewed)
+        w.policy.media = .photos
+        await w.checkSelection()
+        precondition(w.stage == .preview && w.showsReview && w.toSend.count == 2 && w.hasTransfer)
+        w.toggleReview(.photo(photos[0]))
+        precondition(w.toSend.map(\.id) == ["new"])
+        w.toggleReview(.photo(photos[0]))
+        precondition(w.toSend.count == 2)
+        var saved = try home.store.load()
+        saved.policy.media = .both
+        precondition(Returning(saved)?.action == previewText("Look for new photos and videos", "Знайти нові фото й відео"))
+        saved.policy.media = .photos
+        let batch = #"{"id":"overnight","items":[],"received":[],"skipped":[],"unavailable":0}"#
+        saved.pending = try JSONDecoder().decode(PendingBatch.self, from: Data(batch.utf8))
+        precondition(RestartReceipts.count(saved) == nil)
+        let received = #"{"id":"overnight","items":[{"sourceID":"first","id":"a","revision":0,"members":[],"pet":false},{"sourceID":"second","id":"b","revision":0,"members":[],"pet":false}],"received":["a"],"skipped":["b"],"unavailable":1}"#
+        saved.pending = try JSONDecoder().decode(PendingBatch.self, from: Data(received.utf8))
+        precondition(RestartReceipts.count(saved) == 1)
+        var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(saved)) as! [String: Any]
+        json["delivery"] = ["run":"example", "batches":["previous"], "sent":["first":0, "queued":0],
+                            "sealed":false, "added":0, "already":0, "waiting":0, "unavailable":0, "failed":0]
+        let queued = try JSONDecoder().decode(History.self, from: JSONSerialization.data(withJSONObject: json))
+        precondition(RestartReceipts.count(queued) == 2)
+        try home.store.save(saved)
+        let reopened = try home.read([home.mia], photos)
+        precondition(Returning(reopened.history)?.action == previewText("Review unfinished import", "Переглянути незавершений імпорт"))
+        await reopened.goOnLooking { reopened.album = album }
+        precondition(reopened.stage == .preview && reopened.newDetail.contains(Returning.resume) && reopened.recoveringImport && !reopened.showsReview && reopened.history.pending?.id == "overnight")
+        let route = ImportEntry()
+        precondition(route.returningRoute(reopened) && !route.returningChoices(reopened))
+        print("Whole library through Preview and reopened overnight import reached", reopened.stage)
+    }
+
     @MainActor static func checkReturning(_ base: URL) async throws {
+        try await checkWalkthrough(base)
         let example = try ConnectedExample(base), album = try ConnectedExample.album()
         let mia = example.mia, alex = example.alex, taylor = example.taylor
         let root = base.appendingPathComponent("connected")
@@ -106,6 +160,12 @@ extension WizardChecks {
         var w = try await look([mia, alex], [sent, new])
         precondition(w.stage == .preview && w.reviewed && w.newPhotos == [new] && !w.nothingNew && w.hasTransfer && w.memberProblem == nil)
         precondition(w.policy.startDate == day && w.newTitle.contains("1") && w.newDetail.contains("2025"))
+        let route = ImportEntry()
+        precondition(route.returningRoute(w) && route.returningChoices(w))
+        route.advanced = true
+        precondition(!route.returningChoices(w))
+        route.prefersClassic = true
+        precondition(!route.returningRoute(w))
         // People and Rules are one click away, and lead back.
         w.stage = .people
         await w.continueFromPeople()
