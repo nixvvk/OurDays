@@ -4,6 +4,7 @@ import concurrent.futures,http.client,io,json,tempfile,threading,unittest
 from pathlib import Path
 import hosting.uploads as u
 import home_album
+import test_pages_once  # the pages are built once in each process
 
 FAMILY=home_album.ROOT/'fixtures/lantern-bay-family.json'
 

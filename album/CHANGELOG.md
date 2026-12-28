@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-28 — The checks of a pull request take less time
+
+- **What was slow.** GitHub ran the complete suite three times for every pull request, in jobs of uneven length. The longest took 16 minutes.
+- **Now** a pull request runs the suite once on Linux and once on Windows, shared by measured time. Main then runs the other Python version and a Mac. A run by hand covers every combination and belongs to each release. Windows is now checked with Python 3.14, which families can use, and no longer with 3.15.
+- **The tests themselves.** Test albums get a copy of the built pages, and one test compares such a copy with the real build. Fifteen tests that ran three times run once. No other test was removed.
+- **Checked.** All tests on a Mac.
+- **Not checked.** Nothing changed in the album itself.
+
 ## 2026-12-28 — "Check entire album" works again
 
 - **What was wrong.** The local reader sends more scores than it used to. "Check entire album" in Privacy check took such an answer for a failure. It stopped after five photos with "Could not finish the check", whatever threshold was set. No photo was checked and none was hidden.

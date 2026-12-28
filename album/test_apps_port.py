@@ -7,6 +7,7 @@ from unittest import mock
 import home_album
 import test_kept_files  # refuses writes into kept originals from here on
 from hosting import apps_port, import_codes, own_certificate
+from hosting.shared_edits import AlbumHTTPServer
 from test_home_album import FAMILY, admin_cookie
 import hosting.uploads as u
 
@@ -93,6 +94,9 @@ class PortTests(unittest.TestCase):
         self.folder = Path(self.tmp.name) / 'album'
         members, aliases = u.MEMBERS, u.ALIASES
         self.addCleanup(lambda: (setattr(u, 'MEMBERS', members), setattr(u, 'ALIASES', aliases)))
+        quick = mock.patch.object(apps_port.AppsServer, 'serve_forever', lambda server: AlbumHTTPServer.serve_forever(server, .02))
+        quick.start()          # closing the port waits for the next look: .5 seconds in the album
+        self.addCleanup(quick.stop)
         self.running = []
         self.addCleanup(lambda: [self.stop(server) for server, _ in list(self.running)])
 

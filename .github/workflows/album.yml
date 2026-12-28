@@ -1,4 +1,4 @@
-# Reviewers run the full suite locally on a Mac. Main and manual runs cover all platforms.
+# Reviewers run the full suite locally on a Mac. Main covers all platforms, a run by hand every combination.
 # Every job uses a fictional album and the packages in SETUP.md.
 # A second job runs the optional recognition worker's tests with the extra packages its README installs.
 # The album itself is tested without them on purpose: it must never need them.
@@ -6,7 +6,7 @@ name: Album tests
 
 on:
   pull_request:
-    paths: ['album/**', 'scripts/*support-report.py', 'scripts/*album-service.py', 'scripts/test-service-*.py', 'scripts/home_service/**', 'scripts/*run-tests.py', 'scripts/test_run_tests.py', 'scripts/check-tv-browser.py', 'scripts/check-admin-browser.py', 'scripts/stage-tv.py', 'scripts/measure-names.py', 'tv/**', 'scripts/check-docs.py', 'scripts/test_check_docs.py', '.github/workflows/album.yml', '!**/*.md']
+    paths: ['album/**', 'scripts/*support-report.py', 'scripts/*album-service.py', 'scripts/test-service-*.py', 'scripts/home_service/**', 'scripts/*run-tests.py', 'scripts/test_run_tests.py', 'scripts/test-times.json', 'scripts/check-tv-browser.py', 'scripts/check-admin-browser.py', 'scripts/stage-tv.py', 'scripts/measure-names.py', 'tv/**', 'scripts/check-docs.py', 'scripts/test_check_docs.py', '.github/workflows/album.yml', '!**/*.md']
   push:
     branches: [main]
   workflow_dispatch:
@@ -27,13 +27,51 @@ jobs:
     timeout-minutes: ${{ matrix.os == 'macos-latest' && 45 || 30 }}
     strategy:
       fail-fast: false
-      # On Mac the two suites together can exceed 45 minutes. Keep both
-      # versions and run the standalone rehearsal in its own job for each.
-      # On Windows the service tests alone take 25 minutes, so two jobs share them. The first one also does everything else.
-      matrix: >-
-        ${{ fromJSON(github.event_name == 'pull_request'
-          && '{"os":["ubuntu-latest","windows-latest"],"python":["3.12","3.15"],"suite":["album"],"part":["1/1","1/2","2/2"],"exclude":[{"os":"windows-latest","python":"3.12"},{"os":"windows-latest","part":"1/1"},{"os":"ubuntu-latest","part":"1/2"},{"os":"ubuntu-latest","part":"2/2"}]}'
-          || '{"os":["ubuntu-latest","macos-latest","windows-latest"],"python":["3.12","3.15"],"suite":["album","installer"],"part":["1/1","1/2","2/2"],"exclude":[{"os":"ubuntu-latest","suite":"installer"},{"os":"windows-latest","suite":"installer"},{"os":"windows-latest","part":"1/1"},{"os":"ubuntu-latest","part":"1/2"},{"os":"ubuntu-latest","part":"2/2"},{"os":"macos-latest","part":"1/2"},{"os":"macos-latest","part":"2/2"}]}') }}
+      # Every line is one computer. "album" is the suite itself, shared by measured time; "installer" rehearses the service.
+      # A pull request runs each system with one Python that families can use. After the merge main runs the other one,
+      # and a Mac. Started by hand, as before a release, every combination runs, with 3.15 to see it coming.
+      matrix:
+        include: >-
+          ${{ fromJSON(github.event_name == 'pull_request' &&
+            '[{"os":"ubuntu-latest","python":"3.12","suite":"album","part":"1/2"},
+            {"os":"ubuntu-latest","python":"3.12","suite":"album","part":"2/2"},
+            {"os":"ubuntu-latest","python":"3.12","suite":"installer","part":"1/1"},
+            {"os":"windows-latest","python":"3.14","suite":"album","part":"1/3"},
+            {"os":"windows-latest","python":"3.14","suite":"album","part":"2/3"},
+            {"os":"windows-latest","python":"3.14","suite":"album","part":"3/3"},
+            {"os":"windows-latest","python":"3.14","suite":"installer","part":"1/1"}]'
+            || github.event_name == 'push' &&
+            '[{"os":"ubuntu-latest","python":"3.14","suite":"album","part":"1/2"},
+            {"os":"ubuntu-latest","python":"3.14","suite":"album","part":"2/2"},
+            {"os":"ubuntu-latest","python":"3.14","suite":"installer","part":"1/1"},
+            {"os":"windows-latest","python":"3.12","suite":"album","part":"1/3"},
+            {"os":"windows-latest","python":"3.12","suite":"album","part":"2/3"},
+            {"os":"windows-latest","python":"3.12","suite":"album","part":"3/3"},
+            {"os":"windows-latest","python":"3.12","suite":"installer","part":"1/1"},
+            {"os":"macos-latest","python":"3.12","suite":"album","part":"1/1"},
+            {"os":"macos-latest","python":"3.12","suite":"installer","part":"1/1"}]'
+            ||
+            '[{"os":"ubuntu-latest","python":"3.12","suite":"album","part":"1/2"},
+            {"os":"ubuntu-latest","python":"3.12","suite":"album","part":"2/2"},
+            {"os":"ubuntu-latest","python":"3.12","suite":"installer","part":"1/1"},
+            {"os":"ubuntu-latest","python":"3.14","suite":"album","part":"1/2"},
+            {"os":"ubuntu-latest","python":"3.14","suite":"album","part":"2/2"},
+            {"os":"ubuntu-latest","python":"3.14","suite":"installer","part":"1/1"},
+            {"os":"ubuntu-latest","python":"3.15","suite":"album","part":"1/2"},
+            {"os":"ubuntu-latest","python":"3.15","suite":"album","part":"2/2"},
+            {"os":"ubuntu-latest","python":"3.15","suite":"installer","part":"1/1"},
+            {"os":"windows-latest","python":"3.12","suite":"album","part":"1/3"},
+            {"os":"windows-latest","python":"3.12","suite":"album","part":"2/3"},
+            {"os":"windows-latest","python":"3.12","suite":"album","part":"3/3"},
+            {"os":"windows-latest","python":"3.12","suite":"installer","part":"1/1"},
+            {"os":"windows-latest","python":"3.14","suite":"album","part":"1/3"},
+            {"os":"windows-latest","python":"3.14","suite":"album","part":"2/3"},
+            {"os":"windows-latest","python":"3.14","suite":"album","part":"3/3"},
+            {"os":"windows-latest","python":"3.14","suite":"installer","part":"1/1"},
+            {"os":"macos-latest","python":"3.12","suite":"album","part":"1/1"},
+            {"os":"macos-latest","python":"3.12","suite":"installer","part":"1/1"},
+            {"os":"macos-latest","python":"3.15","suite":"album","part":"1/1"},
+            {"os":"macos-latest","python":"3.15","suite":"installer","part":"1/1"}]') }}
     defaults:
       run:
         working-directory: album
@@ -62,33 +100,36 @@ jobs:
       - name: Install what SETUP.md installs
         run: python -m pip install -r hosting/requirements.txt
       - name: Install the text reader on Linux, so the album is tested with it and without it
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.suite == 'album'
         timeout-minutes: 15     # a slow package server gets its time, a hanging one fails here and not after hours
         run: sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr
-      - name: Install ffmpeg on one Linux job, so a real highlight video is made and checked
-        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12' && matrix.suite != 'installer'
+      - name: Install ffmpeg on Linux with one Python, so a real highlight video is made and checked
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12' && matrix.suite == 'album'
         timeout-minutes: 15     # a slow package server gets its time, a hanging one fails here and not after hours
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Check documentation and rehearse the restore guide
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.suite == 'album' && startsWith(matrix.part, '1/')
         run: |
           python -B ../scripts/check-docs.py
           python -B ../scripts/test_check_docs.py
           python -B -m unittest test_restore_guide
-      - name: Support report privacy checks
-        if: matrix.suite != 'installer' && matrix.part != '2/2'
-        run: python ../scripts/test-support-report.py
+      - name: Tests of the support report and of the test runner
+        if: matrix.suite == 'album' && startsWith(matrix.part, '1/')
+        run: |
+          python ../scripts/test-support-report.py
+          python ../scripts/test_run_tests.py
+        shell: bash
       - name: Page and script tests
-        if: matrix.suite != 'installer' && matrix.part != '2/2'
+        if: matrix.suite == 'album' && startsWith(matrix.part, '1/')
         run: node --test test_family_filter.cjs test_album_core.js test_locales.cjs test_trip_answers.cjs test_setup_code.cjs test_welcome.cjs test_admin_videos.cjs test_admin_space.cjs test_auto_hide_why.cjs test_admin_held_dates.cjs test_admin_held_names.cjs test_admin_own_adds.cjs test_tell_us.cjs test_admin_counts.cjs test_on_this_day.cjs test_album_video.cjs test_album_download.cjs test_highlight_film.cjs test_tv.cjs test_tv_video.cjs test_admin_tokens.cjs test_theme_tokens.cjs test_dark_theme.cjs test_christmas_theme.cjs test_tv_themes.cjs
       - name: The TV page and its launcher in a real Chrome, on one job
-        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12' && matrix.suite != 'installer'
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12' && matrix.suite == 'album' && startsWith(matrix.part, '1/')
         timeout-minutes: 2
         env:
           CHROME: google-chrome      # GitHub's Linux machines have it
         run: python ../scripts/check-tv-browser.py
       - name: The admin, album, event and upload pages in a real Chrome, on one job
-        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12' && matrix.suite != 'installer'
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12' && matrix.suite == 'album' && startsWith(matrix.part, '1/')
         timeout-minutes: 2
         env:
           CHROME: google-chrome      # GitHub's Linux machines have it
@@ -97,7 +138,7 @@ jobs:
           PYTHONWARNINGS: error::EncodingWarning
         run: python ../scripts/check-admin-browser.py
       - name: Service tests
-        if: matrix.suite != 'installer'
+        if: matrix.suite == 'album'
         # Strict: reading or writing text without naming its encoding is an error, because on Windows the default is not UTF-8.
         env:
           PYTHONDONTWRITEBYTECODE: '1'
@@ -108,21 +149,28 @@ jobs:
           # The household Mac has other work to do, so it gets fewer at once.
           JOBS: ${{ runner.environment == 'github-hosted' && '4' || '3' }}
         run: |
-          python ../scripts/test_run_tests.py
           python ../scripts/run-tests.py --jobs "$JOBS" --part "${{ matrix.part }}"
         shell: bash
 
       - name: Check standalone service updates without registering any job
-        if: (runner.os != 'macOS' || matrix.suite == 'installer') && matrix.part != '2/2'
+        if: matrix.suite == 'installer'
         env:
           PYTHONDONTWRITEBYTECODE: '1'
           PYTHONWARNDEFAULTENCODING: '1'
           PYTHONWARNINGS: error::EncodingWarning
         run: |
-          python ../scripts/test-album-service.py
-          python ../scripts/test-service-update.py
-          python ../scripts/test-service-setup.py
-        shell: bash  # stops at the first failure; PowerShell would report only the last command
+          # Side by side: each works in temporary folders of its own. Every one is waited for and shown.
+          for name in test-album-service test-service-update test-service-setup; do
+            python "../scripts/$name.py" > "$RUNNER_TEMP/$name.txt" 2>&1 && echo ok > "$RUNNER_TEMP/$name.ok" &
+          done
+          wait
+          failed=0
+          for name in test-album-service test-service-update test-service-setup; do
+            echo "== $name"; cat "$RUNNER_TEMP/$name.txt"
+            [ -f "$RUNNER_TEMP/$name.ok" ] || { echo "::error::$name failed"; failed=1; }
+          done
+          exit $failed
+        shell: bash
 
   recognition:
     name: ${{ matrix.os }} · recognition

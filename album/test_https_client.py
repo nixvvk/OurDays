@@ -79,8 +79,9 @@ class UploadCommandTests(unittest.TestCase):
         import os, socket, album_config, refresh_static_frontend as r
         ROOT = Path(__file__).resolve().parent
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, socket.socket() as reserved:
-            reserved.bind(('127.0.0.1', 0))  # intentionally no listener
+            reserved.bind(('127.0.0.1', 0))
             server = 'http://127.0.0.1:' + str(reserved.getsockname()[1])
+            reserved.close()                # nobody listens there; a Mac answers for a held port only after eight seconds
             downloaded = Path(tmp) / 'agent_upload.py'
             source = ROOT / 'hosting/agent_upload.py'
             cfg = album_config.load(ROOT / 'fixtures/small-family.json')

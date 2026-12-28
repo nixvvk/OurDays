@@ -6,6 +6,7 @@ import test_kept_files  # refuses writes into kept originals from here on
 from PIL import Image
 import hosting.uploads as u
 import local_album
+import test_pages_once  # the pages are built once in each process
 
 
 def admin_cookie(server):

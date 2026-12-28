@@ -117,6 +117,7 @@ class HistoryTests(test_import_connect.KeyTests):
             state = self.call(server, key, '/api/import/runs/status', {'run': run}, apps=server.apps.needed)[1]
             if state['state'] in ('complete', 'attention'):
                 return state
+            server.uploads.wake.set()       # the album itself looks every three seconds
             time.sleep(.05)
         self.fail('the run did not end')
 
@@ -320,6 +321,7 @@ class HistoryTests(test_import_connect.KeyTests):
                     answer = connection.getresponse()
                     status, body = answer.status, json.loads(answer.read())
                 if status == 200 and 'processing' in call['answer'] and body['state'] != 'complete':
+                    server.uploads.wake.set()
                     time.sleep(.05)     # the app asks again, too
                     continue
                 break

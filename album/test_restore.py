@@ -13,6 +13,7 @@ from unittest import mock
 
 import container
 import home_album
+import test_pages_once  # the pages are built once in each process
 import restore
 import restore_check
 import test_restore_guide       # the module, so that its own tests do not run here again

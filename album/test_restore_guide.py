@@ -13,6 +13,7 @@ from pathlib import Path
 from PIL import Image
 
 import home_album
+import test_pages_once  # the pages are built once in each process
 import restore_check
 from hosting import highlights
 from hosting.shared_edits import archive_fold, opened

@@ -5,6 +5,7 @@ from pathlib import Path
 import test_kept_files  # refuses writes into kept originals from here on
 import hosting.uploads as u
 import home_album,local_album
+import test_pages_once  # the pages are built once in each process
 
 
 def admin_cookie(server):

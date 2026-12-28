@@ -17,6 +17,7 @@ from unittest.mock import patch
 
 import hosting.uploads as u
 import home_album
+import test_pages_once  # the pages are built once in each process
 from hosting import sign_ins
 
 FAMILY = home_album.ROOT / 'fixtures/lantern-bay-family.json'

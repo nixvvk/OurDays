@@ -17,7 +17,7 @@ sys.path.insert(0, str(ALBUM / 'hosting'))
 import privacy_worker
 from hosting import document_scores as ds, privacy_limits, privacy_rounds, screening, uploads
 from PIL import Image
-from test_private_answers import PrivateAnswers
+from test_private_answers import PrivateBase
 
 
 def calm_scores(**extra):
@@ -544,7 +544,7 @@ class PrivateOutdoorRuleTests(unittest.TestCase):
                 self.assertEqual(broken_bare.calls, 1)
 
 
-class Intake(PrivateAnswers):
+class Intake(PrivateBase):
     """Regression tests from od-astra: one answer may not loosen two limits, and non-scene Hides unlock nothing."""
 
     def check_intake(self, hidden, safe):

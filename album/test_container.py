@@ -13,6 +13,7 @@ from unittest import mock
 
 import container
 import home_album
+import test_pages_once  # the pages are built once in each process
 import local_album
 import hosting.shared_edits as shared_edits
 import hosting.uploads as uploads

@@ -49,6 +49,16 @@ class RunTests(unittest.TestCase):
             self.assertGreaterEqual(len(ran) - before, 16)
         self.assertEqual(sorted(name.split('.')[-1] for name in ran), sorted(f'test_{i}' for i in range(40)))
 
+    def test_the_measured_time_is_shared_and_not_the_number_of_tests(self):
+        found = {'slow': [f'slow.{i}' for i in range(10)], 'quick': [f'quick.{i}' for i in range(300)], 'new': ['new.1']}
+        times = {'slow': 100, 'quick': 3}
+        groups = runner.split(found, times)
+        self.assertEqual(sum(len(tests) == 1 and tests[0].startswith('slow') for _, tests in groups), 10)
+        self.assertEqual([seconds for seconds, _ in groups], sorted((seconds for seconds, _ in groups), reverse=True))
+        parts = runner.share(groups, 2)
+        self.assertEqual([sum(name.startswith('slow') for tests in part for name in tests) for part in parts], [5, 5])
+        self.assertEqual(sorted(name for part in parts for tests in part for name in tests), sorted(sum(found.values(), [])))
+
     def test_a_part_that_does_not_exist_or_is_empty_stops_the_run(self):
         for part in ('0/2', '3/2', '1', '1/x', '', '2/2'):     # the last one: a single test is one group
             with self.subTest(part), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
