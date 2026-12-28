@@ -13,6 +13,7 @@
 top-cycle video_groups
 top-cycle video_review
 
+cycle archive
 cycle auto_name
 cycle backup
 cycle cover_evidence
@@ -65,6 +66,7 @@ cycle screening
 cycle series_choices
 cycle series_rounds
 cycle shared_edits
+cycle store
 cycle tell_us
 cycle training
 cycle training_journal
@@ -90,8 +92,9 @@ cycle video_twins
 cycle videos
 
 table-owner person_grown_up grown_up.py
-table-owner settings shared_edits.py
+table-owner settings store.py
 
+table-write admin_log archive.py
 table-write admin_log auto_name.py
 table-write admin_log date_edits.py
 table-write admin_log document_rounds.py
@@ -109,8 +112,12 @@ table-write admin_log pet_review.py
 table-write admin_log photo_shoots.py
 table-write admin_log recognition_results.py
 table-write admin_log scene_journal.py
+table-write admin_log shared_edits.py
 table-write admin_log trip_places.py
 table-write admin_log trip_questions.py
+table-write admin_purged shared_edits.py
+table-write admins shared_edits.py
+table-write archive_events archive.py
 table-write automatic_cover home_refs.py
 table-write automatic_cover shared_edits.py
 table-write cover_examples home_refs.py
@@ -119,12 +126,16 @@ table-write cover_tone shared_edits.py
 table-write cover_tone uploads.py
 table-write date_undo date_edits.py
 table-write edits date_edits.py
+table-write edits shared_edits.py
 table-write edits uploads.py
 table-write event_cover_vote cover_evidence.py
 table-write event_cover_vote home_refs.py
+table-write event_cover_vote shared_edits.py
 table-write event_series_choices home_refs.py
 table-write event_series_choices series_rounds.py
+table-write event_series_choices shared_edits.py
 table-write face people_live.py
+table-write favourites shared_edits.py
 table-write highlight highlight_video.py
 table-write home_undo home_rules.py
 table-write home_undo trip_questions.py
@@ -134,6 +145,7 @@ table-write import_code import_connect.py
 table-write import_dispatch uploads.py
 table-write import_hidden import_review.py
 table-write import_hidden shared_edits.py
+table-write import_hidden store.py
 table-write import_operations import_update.py
 table-write music_track music.py
 table-write people_generation forget.py
@@ -145,11 +157,19 @@ table-write person_audit forget_history.py
 table-write person_audit library_names.py
 table-write person_audit recognition_results.py
 table-write person_birthday grown_up.py
+table-write person_birthday shared_edits.py
+table-write person_check shared_edits.py
+table-write person_check_run shared_edits.py
 table-write person_choice doubtful_names.py
 table-write person_choice other_faces.py
 table-write person_choice recognition_results.py
+table-write person_choice shared_edits.py
 table-write person_exclusion doubtful_names.py
 table-write person_exclusion recognition_results.py
+table-write person_exclusion shared_edits.py
+table-write person_face shared_edits.py
+table-write person_face_link shared_edits.py
+table-write person_focus_step shared_edits.py
 table-write person_forgotten shared_edits.py
 table-write person_grown_up shared_edits.py
 table-write person_other shared_edits.py
@@ -157,15 +177,19 @@ table-write person_rejected recognition_results.py
 table-write person_request auto_name.py
 table-write person_request forget.py
 table-write person_request forget_history.py
+table-write person_round_step shared_edits.py
 table-write person_system library_names.py
 table-write person_system own_adds.py
 table-write person_system recognition_results.py
 table-write pet_visual pet_review.py
 table-write photo_dates date_edits.py
+table-write photo_focus shared_edits.py
+table-write photo_quality shared_edits.py
 table-write photo_quality uploads.py
 table-write photo_stacks date_edits.py
 table-write photo_stacks home_refs.py
 table-write photo_stacks series_choices.py
+table-write photo_stacks shared_edits.py
 table-write photo_stacks uploads.py
 table-write photo_stacks video_twins.py
 table-write processing_job people_live.py
@@ -179,9 +203,14 @@ table-write review_items document_rounds.py
 table-write review_items document_scan.py
 table-write review_items filter_holds.py
 table-write review_items privacy_scan.py
+table-write review_items shared_edits.py
+table-write scene_restore shared_edits.py
 table-write scene_review scene_journal.py
+table-write scene_review shared_edits.py
 table-write series home_refs.py
+table-write series shared_edits.py
 table-write settings apps_port.py
+table-write settings archive.py
 table-write settings backup.py
 table-write settings forget_history.py
 table-write settings grown_up.py
@@ -195,6 +224,7 @@ table-write settings pet_review.py
 table-write settings photo_turns.py
 table-write settings processing.py
 table-write settings setup_code.py
+table-write settings shared_edits.py
 table-write settings tell_us.py
 table-write settings unreadable_files.py
 table-write settings uploads.py
