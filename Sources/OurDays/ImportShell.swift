@@ -1,0 +1,252 @@
+import AlbumCore
+import SwiftUI
+
+/// Own the transition until the reader has returned. During a scan the existing
+/// wizard already points at People, even though its counts are not ready.
+@MainActor
+final class ImportEntry: ObservableObject {
+    enum Page { case library, reading, code, classic }
+    enum Input { case photos, folder, archive, takeout }
+
+    @Published var page = Page.library
+    @Published var problem: String?
+    @Published var denied = false
+    @Published var large = false
+    @Published var takeout = false
+    @Published var suggestion: URL?
+    @Published var recent: HistoryFile?
+    var prefersClassic = false
+    var guided = false
+    @Published var submitting = false
+
+    func discover(_ model: Wizard) async {
+        let chosen = model.chosenLibrary
+        let (file, last) = await Task.detached {
+            (chosen ?? LibraryChoice.suggestion(), HistoryFile.recent())
+        }.value
+        guard !Task.isCancelled, page == .library, chosen == model.chosenLibrary else { return }
+        suggestion = file
+        recent = last
+        await model.greet(file)
+    }
+
+    func read(_ input: Input, _ model: Wizard) {
+        begin(model, photos: input == .photos) {
+            switch input {
+            case .photos: await model.connect()
+            case .folder: await model.chooseTakeout(photoFolder: true)
+            case .archive: await model.chooseTakeout(archives: true)
+            case .takeout: await model.chooseTakeout()
+            }
+        }
+    }
+
+    func begin(_ model: Wizard, photos: Bool, operation: @escaping @MainActor () async -> Void) {
+        guard page == .library, !model.busy, !model.connecting else { return }
+        page = .reading
+        problem = nil
+        denied = false
+        Task {
+            await operation()
+            finish(model, photos: photos)
+        }
+    }
+
+    func finish(_ model: Wizard, photos: Bool) {
+        // A failed stills scan can still import videos. Keep the existing retry
+        // and Videos only controls instead of discarding the selected source.
+        if model.source != nil && model.choosingMedia {
+            page = .classic
+            return
+        }
+        problem = model.message
+        model.message = nil
+        guard model.source != nil, model.videoOnly || model.libraryRead != nil else {
+            denied = photos && model.accessDenied
+            model.reset()
+            model.otherLibrary = true
+            page = .library
+            return
+        }
+        // Keep the existing repair and unfinished-import gates ahead of pairing.
+        guided = !model.history.unfinished && (model.videoOnly || (model.issues.isEmpty && !model.plan.paused))
+        page = guided ? .code : .classic
+    }
+
+    func back(_ model: Wizard) {
+        guard !submitting, !model.connecting else { return }
+        guided = false
+        model.reset()
+        model.otherLibrary = true
+        problem = nil
+        denied = false
+        page = .library
+    }
+
+    func blocked(_ model: Wizard) -> String? {
+        if submitting || model.connecting { return previewText("Connecting…", "Під’єднуємося…") }
+        if model.code.library != nil && model.connectedPerson != nil {
+            return previewText("Choose which library to use.", "Виберіть медіатеку.")
+        }
+        if model.album != nil { return nil }
+        if model.address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return previewText("Enter the album address.", "Введіть адресу альбому.")
+        }
+        if (try? AlbumAddress(model.address)) == nil {
+            return previewText("Check the album address.", "Перевірте адресу альбому.")
+        }
+        if !model.code.text.isEmpty && ConnectCode.digits(model.code.text) == nil {
+            return previewText("Enter all 12 digits.", "Введіть усі 12 цифр.")
+        }
+        return nil
+    }
+
+    func connect(_ model: Wizard) {
+        guard page == .code, blocked(model) == nil else { return }
+        if model.album != nil { page = .classic; return }
+        submitting = true
+        problem = nil
+        model.code.problem = nil
+        Task {
+            defer { submitting = false }
+            if model.code.text.isEmpty { await model.connectAlbum() }
+            else { await model.useCode() }
+            problem = model.code.problem ?? model.message
+            model.message = nil
+            if model.refused != nil || (model.album != nil && problem != nil) {
+                model.message = problem
+                page = .classic
+            }
+        }
+    }
+}
+
+struct WizardView: View {
+    @ObservedObject var model: Wizard
+    @StateObject private var entry = ImportEntry()
+
+    var body: some View {
+        if entry.page == .classic || model.check != nil || model.looking ||
+            (entry.page == .library && (model.stage != .start || model.showsGreeting || model.busy)) {
+            ClassicWizardView(model: model, guided: entry.guided && model.stage != .start)
+                .onChange(of: model.stage) { _, stage in
+                    if stage == .start && !entry.prefersClassic {
+                        entry.guided = false
+                        entry.page = .library
+                    }
+                }
+        } else {
+            ImportShell(model: model, entry: entry)
+                .task(id: model.chosenLibrary) { await entry.discover(model) }
+        }
+    }
+}
+
+struct ImportShell: View {
+    @ObservedObject var model: Wizard
+    @ObservedObject var entry: ImportEntry
+
+    static var build: String {
+        let info = Bundle.main.infoDictionary
+        guard let version = info?["CFBundleShortVersionString"] as? String,
+              let number = info?["CFBundleVersion"] as? String else { return "Our Days · dev" }
+        return "Our Days \(version) (\(number))"
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                ImportStatus(model: model, step: entry.page == .code ? 2 : 1)
+                Spacer()
+                Menu {
+                    Button(entry.large ? previewText("Standard text", "Звичайний текст") : previewText("Larger text", "Більший текст")) { entry.large.toggle() }
+                    if entry.page == .library {
+                        Button(previewText("Try the demo", "Спробувати демо")) { model.sample() }
+                        Button(previewText("Library check…", "Перевірити медіатеку…")) {
+                            entry.page = .classic
+                            Task { await model.connect(checkOnly: true) }
+                        }
+                        Button(previewText("Use previous layout", "Попередній вигляд")) { entry.prefersClassic = true; entry.page = .classic }
+                    }
+                } label: { Image(systemName: "ellipsis.circle") }
+                .menuStyle(.borderlessButton).fixedSize()
+                .accessibilityLabel(previewText("Import options", "Параметри імпорту"))
+            }.frame(maxWidth: 704).padding(.horizontal, 24).padding(.top, 24)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if entry.page == .code { AlbumPage(model: model, entry: entry) }
+                    else { LibraryPage(model: model, entry: entry, wait: model.libraryWait) }
+                }
+                .frame(maxWidth: 704, alignment: .leading).padding(.horizontal, 24).padding(.vertical, 14).frame(maxWidth: .infinity)
+            }
+            Divider()
+            Group {
+                if entry.page == .code { AlbumActions(model: model, entry: entry) }
+                else { LibraryActions(model: model, entry: entry, wait: model.libraryWait) }
+            }.frame(maxWidth: 704).padding(.horizontal, 24).padding(.vertical, 16)
+        }
+        .font(.system(size: entry.large ? 19 : 14))
+        .frame(minWidth: 720, minHeight: 520)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .onChange(of: entry.page) {
+            switch entry.page {
+            case .reading: AccessibilityNotification.Announcement(previewText("Reading your library", "Читаємо медіатеку")).post()
+            case .code: AccessibilityNotification.Announcement(previewText("Connect to the album", "Під’єднатися до альбому")).post()
+            default: break
+            }
+        }
+        .onChange(of: entry.problem) {
+            if let problem = entry.problem { AccessibilityNotification.Announcement(problem).post() }
+        }
+        .onChange(of: model.album?.album) {
+            if let name = model.album?.album {
+                AccessibilityNotification.Announcement(previewText("Connected to \(name)", "Під’єднано до «\(name)»")).post()
+            }
+        }
+    }
+}
+
+struct ImportRow<Control: View>: View {
+    let icon, title, note: String
+    @ViewBuilder var control: () -> Control
+    var body: some View {
+        HStack(spacing: 16) {
+            Image(systemName: icon).foregroundStyle(.secondary).frame(width: 24).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(title).fontWeight(.medium)
+                Text(note).foregroundStyle(.secondary)
+            }.fixedSize(horizontal: false, vertical: true).accessibilityElement(children: .combine)
+            Spacer(minLength: 0)
+            control()
+        }.padding(16)
+    }
+}
+
+extension View {
+    func importCard() -> some View {
+        background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    func importTitle(_ large: Bool) -> some View {
+        font(.system(size: large ? 32 : 26, weight: .bold)).accessibilityAddTraits(.isHeader)
+    }
+}
+
+struct ImportStatus: View {
+    @ObservedObject var model: Wizard
+    var step: Int?
+
+    private var sender: String {
+        if let name = model.connectedPerson?.name {
+            return previewText("Sending for \(name)", "Від імені: \(name)")
+        }
+        return previewText("Not connected with a code", "Без під’єднання за кодом")
+    }
+
+    var body: some View {
+        let n = step ?? min(5, model.stage.number + 1)
+        let progress = previewText("Step \(n) of 5", "Крок \(n) із 5")
+        Text(progress + "   ·   " + sender + "   ·   " + ImportShell.build)
+            .foregroundStyle(.secondary)
+    }
+}
