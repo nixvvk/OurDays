@@ -120,20 +120,37 @@ final class ImportEntry: ObservableObject {
         return nil
     }
 
+    /// Capture the saved destination before connecting. A new code can
+    /// replace the sender and is cleared by connectAlbum on success.
+    func maySkipConfirmation(_ model: Wizard, saved: History, address: String, usedCode: Bool) -> Bool {
+        guard !usedCode, !saved.unfinished, !model.history.unfinished,
+              let album = model.album, let sender = saved.sendsFor,
+              saved.albumId?.isEmpty == false, saved.generation != nil, saved.matches(album),
+              saved.library == model.history.library, model.connectedPerson?.id == sender.id,
+              !address.isEmpty, saved.address == address, model.address == address,
+              model.history.address == address, model.history.matches(album),
+              model.code.library == nil, !model.showsCodeLine, model.code.problem == nil,
+              problem == nil, model.refused == nil, model.message == nil else { return false }
+        return true
+    }
+
     func connect(_ model: Wizard) {
         guard page == .code, blocked(model) == nil else { return }
         if model.album != nil { page = .classic; return }
+        let saved = model.history, address = model.address, usedCode = !model.code.text.isEmpty
         submitting = true
         problem = nil
         model.code.problem = nil
         Task {
             defer { submitting = false }
-            if model.code.text.isEmpty { await model.connectAlbum() }
+            if !usedCode { await model.connectAlbum() }
             else { await model.useCode() }
             problem = model.code.problem ?? model.message
             model.message = nil
             if model.refused != nil || (model.album != nil && problem != nil) {
                 model.message = problem
+                page = .classic
+            } else if maySkipConfirmation(model, saved: saved, address: address, usedCode: usedCode) {
                 page = .classic
             }
         }
