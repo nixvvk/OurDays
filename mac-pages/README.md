@@ -21,6 +21,7 @@ Native SwiftUI views with fictional data. Open any picture at full size.
 | **Photos** | [![photos · light](en-photos-light.png)](en-photos-light.png) | [![photos · dark](en-photos-dark.png)](en-photos-dark.png) | [![photos · large](en-photos-large.png)](en-photos-large.png) |
 | **Videos** | [![videos · light](en-videos-light.png)](en-videos-light.png) | [![videos · dark](en-videos-dark.png)](en-videos-dark.png) | [![videos · large](en-videos-large.png)](en-videos-large.png) |
 | **Check** | [![check · light](en-check-light.png)](en-check-light.png) | [![check · dark](en-check-dark.png)](en-check-dark.png) | [![check · large](en-check-large.png)](en-check-large.png) |
+| **Search** | [![search · light](en-search-light.png)](en-search-light.png) | [![search · dark](en-search-dark.png)](en-search-dark.png) | [![search · large](en-search-large.png)](en-search-large.png) |
 
 ## Ukrainian
 
@@ -41,3 +42,4 @@ Native SwiftUI views with fictional data. Open any picture at full size.
 | **Photos** | [![photos · light](uk-photos-light.png)](uk-photos-light.png) | [![photos · dark](uk-photos-dark.png)](uk-photos-dark.png) | [![photos · large](uk-photos-large.png)](uk-photos-large.png) |
 | **Videos** | [![videos · light](uk-videos-light.png)](uk-videos-light.png) | [![videos · dark](uk-videos-dark.png)](uk-videos-dark.png) | [![videos · large](uk-videos-large.png)](uk-videos-large.png) |
 | **Check** | [![check · light](uk-check-light.png)](uk-check-light.png) | [![check · dark](uk-check-dark.png)](uk-check-dark.png) | [![check · large](uk-check-large.png)](uk-check-large.png) |
+| **Search** | [![search · light](uk-search-light.png)](uk-search-light.png) | [![search · dark](uk-search-dark.png)](uk-search-dark.png) | [![search · large](uk-search-large.png)](uk-search-large.png) |
