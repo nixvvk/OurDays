@@ -3,12 +3,12 @@ first archive. `Store` upgrades the schema at start."""
 import contextlib,copy,datetime,json,re,sqlite3,threading
 from pathlib import Path
 if __package__:
- from . import home_rules,photo_shoots
+ from . import favourites,home_rules,photo_shoots
  from .database import _readonly_db,_writable_db,now,opened
  from .edit_rules import PHOTO_ID,REVIEW_KINDS,SETTING_KEYS,apply_design,apply_title,family_file,person_key,public_edit
  from .versions import SCHEMA_VERSION,check_compatible,schema_number
 else:
- import home_rules,photo_shoots
+ import favourites,home_rules,photo_shoots
  from database import _readonly_db,_writable_db,now,opened
  from edit_rules import PHOTO_ID,REVIEW_KINDS,SETTING_KEYS,apply_design,apply_title,family_file,person_key,public_edit
  from versions import SCHEMA_VERSION,check_compatible,schema_number
@@ -174,8 +174,7 @@ class Store:
   # Admin records hold IDs, actions and times only; never photo contents.
   db.execute('CREATE TABLE IF NOT EXISTS admin_log(id INTEGER PRIMARY KEY AUTOINCREMENT,at TEXT NOT NULL,action TEXT NOT NULL,photo TEXT NOT NULL,event TEXT NOT NULL,kind TEXT NOT NULL)')
   db.execute('CREATE TABLE IF NOT EXISTS admin_purged(photo TEXT PRIMARY KEY,event TEXT NOT NULL,kind TEXT NOT NULL,at TEXT NOT NULL)')
-  # Photos the family marked with a heart. One list for the whole family; photo IDs and times only.
-  db.execute('CREATE TABLE IF NOT EXISTS favourites(photo TEXT PRIMARY KEY,at TEXT NOT NULL)')
+  favourites.create_table(db)
   # Where a crop of a photo should stay (the middle of its faces), as fractions of the picture. Numbers only.
   db.execute('CREATE TABLE IF NOT EXISTS photo_focus(photo TEXT PRIMARY KEY,x REAL NOT NULL,y REAL NOT NULL)')
   # The first archive once it is folded into the database (archive-fold): its events as the album files held them, in their order.

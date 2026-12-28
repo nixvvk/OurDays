@@ -90,7 +90,7 @@ class BackupTests(BackupBase):
    self.assertEqual(self.request(api+'/preview',{'event':'event','date':invalid})[0],400)
   with self.server.store.connect() as db:
    db.execute("INSERT INTO photo_stacks(id,event,cover,alternate,batch) VALUES('stack','event','photo-a','photo-b','step')")
-  admin.favourite({'photo':'photo-a','on':True})
+  admin.favourites.change({'photo':'photo-a','on':True})
   self.hide(['photo-c'])
   original=self.server.store.events()
   data={'event':'event','photos':['photo-a'],'date':'1975'}
@@ -112,7 +112,7 @@ class BackupTests(BackupBase):
   e=self.request('/api/library/year/1975')[1]['events'][0]
   self.assertEqual((e['id'],e['start'],e['end'],e['datePrecision']),(dest,'1975','1975','year'))
   self.assertEqual(e['stacks'][0]['photos'],['photo-a','photo-b'])
-  self.assertEqual(admin.favourites()['photo-a'],'1975')
+  self.assertEqual(admin.favourites.years()['photo-a'],'1975')
   self.assertEqual(admin.hidden_ids(),{'photo-c'})
   self.keeper.set_folder(str(self.folder))
   self.assertTrue(self.keeper.run()['ok'])
@@ -122,7 +122,7 @@ class BackupTests(BackupBase):
   self.assertEqual(self.request(api+'/undo',{'undo':'wrong'})[0],409)
   self.assertEqual(self.request(api+'/undo',{'undo':applied['undo']})[0],200)
   self.assertEqual(self.server.store.events(),original)
-  self.assertEqual(admin.favourites()['photo-a'],'2020')
+  self.assertEqual(admin.favourites.years()['photo-a'],'2020')
   with opened(self.server.store.db) as db:self.assertIn('stack',admin.active_stacks(db)['event'])
  def test_date_apply_checks_affected_rows_while_index_writes(self):
   from hosting import date_edits

@@ -12,6 +12,7 @@ if __package__:
  from .archive import archive_fold
  from .edit_rules import DESIGNS,PHOTO_ID,REVIEW_KINDS,SITE_TEXTS,apply_design,before_birth,birth_date,conflict_message,family_file,legacy_design,person_key
  from .face_positions import migrate_faces
+ from .favourites import Favourites
  from .people_review import PeopleReview
  from .store import Store,archive_key,archive_load,member_group
  from .versions import check_compatible
@@ -24,6 +25,7 @@ else:
  from archive import archive_fold
  from edit_rules import DESIGNS,PHOTO_ID,REVIEW_KINDS,SITE_TEXTS,apply_design,before_birth,birth_date,conflict_message,family_file,legacy_design,person_key
  from face_positions import migrate_faces
+ from favourites import Favourites
  from people_review import PeopleReview
  from store import Store,archive_key,archive_load,member_group
  from versions import check_compatible
@@ -160,7 +162,7 @@ class Admin:
   try:from .held_preview import Previews
   except ImportError:from held_preview import Previews
   self.previews=Previews();self.recheck_key=secrets.token_bytes(32)
-  self.held_cache=None;self.favourite_cache=None;self.downloads=downloads.Downloads(self,print_copy)
+  self.held_cache=None;self.favourites=Favourites(store,self.album_index,self.fingerprint);self.downloads=downloads.Downloads(self,print_copy)
   try:from . import people_live
   except ImportError:import people_live
   people_live.reconcile_erased_faces(self.people)
@@ -871,7 +873,7 @@ class Admin:
      stamp=now();actor=getattr(self.actor,'name','') or ''
      db.executemany('INSERT OR REPLACE INTO admin_purged VALUES(?,?,?,?)',
                     [(i,e['id'],'upload' if i.startswith('upload-') else 'album',stamp) for i,(e,_) in chosen])
-     db.executemany('DELETE FROM favourites WHERE photo=?',rows)
+     self.favourites.forget(db,rows)
      db.executemany('DELETE FROM photo_focus WHERE photo=?',rows)
      db.executemany('DELETE FROM settings WHERE key=?',[(photo_turns.PREFIX+i,) for i in ids])
      # Uploaded photos: records and timeline copies go in this same transaction; files unlink after commit.
@@ -1052,37 +1054,11 @@ class Admin:
    if e.get('deleted'):continue
    for p in e['photos']:index.setdefault(p['id'],(e,p,p['id'] in hidden))
   return index
- # --- favourites: a heart on a photo, one list for the whole family ------------------------------------------
  def focus_points(self,db):
   """{photo id: [x, y]}: where crops should stay, read again only when the table changed."""
   key=db.execute('SELECT count(*),coalesce(max(rowid),0),coalesce(sum(x+y),0) FROM photo_focus').fetchone()
   if getattr(self,'focus_cache',(None,))[0]!=key:self.focus_cache=(key,{p:[round(x,3),round(y,3)] for p,x,y in db.execute('SELECT photo,x,y FROM photo_focus')})
   return self.focus_cache[1]
- def favourites(self):
-  """{photo id: year of its event} for the hearts on photos the album shows. A heart on a photo that was hidden or
-  whose event was removed is kept but not listed, so it is back when the photo is."""
-  with contextlib.closing(self.store.connect()) as db:marked=[r[0] for r in db.execute('SELECT photo FROM favourites ORDER BY at')]
-  key=json.dumps([marked,self.fingerprint()])
-  if not self.favourite_cache or self.favourite_cache[0]!=key:
-   index=self.album_index() if marked else {}
-   shown=[i for i in marked if i in index and not index[i][2]]
-   self.favourite_cache=(key,{i:index[i][0]['start'][:4] or 'unknown' for i in shown},[i for i in shown if not stills.is_still(index[i][1])])
-  return self.favourite_cache[1]
- def hearts(self):
-  """What the pages get: the hearts, and which of them are on videos."""
-  photos=self.favourites();videos=self.favourite_cache[2]
-  return {'photos':photos,**({'videos':videos} if videos else {})}
- def favourite(self,payload):
-  """Put a heart on a photo the album shows, or take it off."""
-  photo,on=payload.get('photo'),payload.get('on')
-  if not isinstance(photo,str) or not 0<len(photo)<=200 or not isinstance(on,bool):raise ValueError('Invalid photo ID')
-  if on:
-   found=self.album_index().get(photo)
-   if not found or found[2]:raise LookupError('Photo not found')
-   with contextlib.closing(self.store.connect()) as db,db:db.execute('INSERT OR IGNORE INTO favourites VALUES(?,?)',(photo,now()))
-  else:
-   with contextlib.closing(self.store.connect()) as db,db:db.execute('DELETE FROM favourites WHERE photo=?',(photo,))
-  return {'photo':photo,'on':on,**self.hearts()}
  def held_key(self):
   """Changes whenever something that the sorting of held uploads depends on changes."""
   with contextlib.closing(self.store.uploads.connect()) as con:state=[tuple(r) for r in con.execute('SELECT status,count(*) FROM upload_files GROUP BY status ORDER BY status')]
@@ -2824,7 +2800,7 @@ class Handler(BaseHTTPRequestHandler):
    for ident,edit in edits.items():
     if edit.get('deleted'):edits[ident]={'deleted':True,'revision':edit['revision']}
    return self.reply(200,{'edits':edits,'photoRemoval':True,'eventRemoval':True,'downloads':True})
-  if path=='/api/favourites':return self.reply(200,self.server.admin.hearts())
+  if path=='/api/favourites':return self.reply(200,self.server.admin.favourites.listed())
   if path.startswith('/api/download/'):
    # Photos as files, for printing: only what the album shows, and without any descriptive data inside the files.
    try:
@@ -2930,7 +2906,7 @@ class Handler(BaseHTTPRequestHandler):
    if not 0<size<=(1024 if path=='/api/favourites' else 131072):raise ValueError('Request too large')
    payload=json.loads(self._read_body(size))
    if not isinstance(payload,dict):raise ValueError('Invalid request')
-   return self.reply(200,self.server.admin.favourite(payload) if path=='/api/favourites' else self.server.admin.downloads.prepare(payload))
+   return self.reply(200,self.server.admin.favourites.change(payload) if path=='/api/favourites' else self.server.admin.downloads.prepare(payload))
   except LookupError as e:return self.reply(404,{'error':str(e)})
   except (json.JSONDecodeError,UnicodeDecodeError):return self.reply(400,{'error':'Invalid request'})
   except ValueError as e:return self.reply(400,{'error':str(e)})
