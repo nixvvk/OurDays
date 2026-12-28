@@ -266,6 +266,8 @@ public partial class ImportMediaView : UserControl
         else
         {
             FamilySearchCard.Visibility = Visibility.Collapsed;
+            FamilySearchCheckBox.Visibility = Visibility.Collapsed;
+            FamilySearchTitle.Visibility = Visibility.Collapsed;
             FamilySearchStatusNote.Visibility = Visibility.Collapsed;
         }
         syncingInputs = false;
