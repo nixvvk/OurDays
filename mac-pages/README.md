@@ -1,4 +1,6 @@
-# Our Days for Mac · Library, connection, Family, Media and Preview
+# Our Days for Mac · Library, connection, Family, Media, Preview and Send
+
+[Review findings for steps 5–7](review-5-7.md)
 
 Native SwiftUI views with fictional data. Open any picture at full size.
 
@@ -25,6 +27,8 @@ Native SwiftUI views with fictional data. Open any picture at full size.
 | **Preview** | [![review · light](en-review-light.jpg)](en-review-light.jpg) | [![review · dark](en-review-dark.jpg)](en-review-dark.jpg) | [![review · large](en-review-large.jpg)](en-review-large.jpg) |
 | **Larger view** | [![large · light](en-large-light.jpg)](en-large-light.jpg) | [![large · dark](en-large-dark.jpg)](en-large-dark.jpg) | [![large · large](en-large-large.jpg)](en-large-large.jpg) |
 | **Return visit** | [![returning · light](en-returning-light.jpg)](en-returning-light.jpg) | [![returning · dark](en-returning-dark.jpg)](en-returning-dark.jpg) | [![returning · large](en-returning-large.jpg)](en-returning-large.jpg) |
+| **Reset choices** | [![damaged · light](en-damaged-light.jpg)](en-damaged-light.jpg) | [![damaged · dark](en-damaged-dark.jpg)](en-damaged-dark.jpg) | [![damaged · large](en-damaged-large.jpg)](en-damaged-large.jpg) |
+| **Tall window** | [![tall · light](en-tall-light.jpg)](en-tall-light.jpg) | [![tall · dark](en-tall-dark.jpg)](en-tall-dark.jpg) | [![tall · large](en-tall-large.jpg)](en-tall-large.jpg) |
 | **Sending** | [![sending · light](en-sending-light.jpg)](en-sending-light.jpg) | [![sending · dark](en-sending-dark.jpg)](en-sending-dark.jpg) | [![sending · large](en-sending-large.jpg)](en-sending-large.jpg) |
 | **Interrupted** | [![interrupted · light](en-interrupted-light.jpg)](en-interrupted-light.jpg) | [![interrupted · dark](en-interrupted-dark.jpg)](en-interrupted-dark.jpg) | [![interrupted · large](en-interrupted-large.jpg)](en-interrupted-large.jpg) |
 | **Finished** | [![finished · light](en-finished-light.jpg)](en-finished-light.jpg) | [![finished · dark](en-finished-dark.jpg)](en-finished-dark.jpg) | [![finished · large](en-finished-large.jpg)](en-finished-large.jpg) |
@@ -54,6 +58,8 @@ Native SwiftUI views with fictional data. Open any picture at full size.
 | **Preview** | [![review · light](uk-review-light.jpg)](uk-review-light.jpg) | [![review · dark](uk-review-dark.jpg)](uk-review-dark.jpg) | [![review · large](uk-review-large.jpg)](uk-review-large.jpg) |
 | **Larger view** | [![large · light](uk-large-light.jpg)](uk-large-light.jpg) | [![large · dark](uk-large-dark.jpg)](uk-large-dark.jpg) | [![large · large](uk-large-large.jpg)](uk-large-large.jpg) |
 | **Return visit** | [![returning · light](uk-returning-light.jpg)](uk-returning-light.jpg) | [![returning · dark](uk-returning-dark.jpg)](uk-returning-dark.jpg) | [![returning · large](uk-returning-large.jpg)](uk-returning-large.jpg) |
+| **Reset choices** | [![damaged · light](uk-damaged-light.jpg)](uk-damaged-light.jpg) | [![damaged · dark](uk-damaged-dark.jpg)](uk-damaged-dark.jpg) | [![damaged · large](uk-damaged-large.jpg)](uk-damaged-large.jpg) |
+| **Tall window** | [![tall · light](uk-tall-light.jpg)](uk-tall-light.jpg) | [![tall · dark](uk-tall-dark.jpg)](uk-tall-dark.jpg) | [![tall · large](uk-tall-large.jpg)](uk-tall-large.jpg) |
 | **Sending** | [![sending · light](uk-sending-light.jpg)](uk-sending-light.jpg) | [![sending · dark](uk-sending-dark.jpg)](uk-sending-dark.jpg) | [![sending · large](uk-sending-large.jpg)](uk-sending-large.jpg) |
 | **Interrupted** | [![interrupted · light](uk-interrupted-light.jpg)](uk-interrupted-light.jpg) | [![interrupted · dark](uk-interrupted-dark.jpg)](uk-interrupted-dark.jpg) | [![interrupted · large](uk-interrupted-large.jpg)](uk-interrupted-large.jpg) |
 | **Finished** | [![finished · light](uk-finished-light.jpg)](uk-finished-light.jpg) | [![finished · dark](uk-finished-dark.jpg)](uk-finished-dark.jpg) | [![finished · large](uk-finished-large.jpg)](uk-finished-large.jpg) |
