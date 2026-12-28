@@ -417,7 +417,9 @@ public partial class ImportFamilyView : UserControl
         });
         info.Children.Add(new TextBlock
         {
-            Text = T($"{row.Count:N0} photos", $"Фото · {row.Count:N0}"),
+            Text = row.Count == 1
+                ? T("1 photo", "Фото · 1")
+                : T($"{row.Count:N0} photos", $"Фото · {row.Count:N0}"),
             Foreground = (Brush)Resources["EntryMutedFg"],
             Margin = new Thickness(0, 2, 0, 0)
         });

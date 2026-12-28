@@ -98,7 +98,14 @@ internal static partial class UiSelfCheck
             await FlushRenderAsync(window);
             VerifyFamilyBounds(famView, $"approval-{themeTag}");
             if (themeTag == "light")
+            {
                 await TakeConnectShot(window, shotsDir, $"step9-approval-{themeTag}");
+                famView.ApprovalCard.BringIntoView();
+                await FlushRenderAsync(window);
+                await TakeConnectShot(window, shotsDir, $"step9-approval-card-{themeTag}");
+                famView.BodyScroll.ScrollToTop();
+                await FlushRenderAsync(window);
+            }
 
             // Go Back to Code, then Continue back to Family -> SentNames MUST stay sent!
             Click(famView.BackButton);
