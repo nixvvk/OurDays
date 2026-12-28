@@ -327,11 +327,11 @@ def local_handler(base, web, *, gzip_cache_bytes=None, etag_matches=None):
             if kind.startswith('text/') or kind.endswith(('json', 'javascript')): kind += '; charset=utf-8'
             if rel_low.startswith('media/'):
                 if admin is not None and rel_low in blocked_media(admin):
-                    if not (self.from_lan() and admin.valid(self.admin_token())):
+                    if not (self.from_lan() and admin.accounts.valid(self.admin_token())):
                         return self.reply(404, {'error': 'Not found'})
                     return self.stream_file(target, kind, 'private, no-store', headers=[('X-Robots-Tag', 'noindex, nofollow')])
                 return self.stream_file(target, kind, 'no-store', use_etag=True)
-            if rel_low.startswith('assets/') and rel_low.endswith('.json') and admin is not None and not (self.from_lan() and admin.valid(self.admin_token())):
+            if rel_low.startswith('assets/') and rel_low.endswith('.json') and admin is not None and not (self.from_lan() and admin.accounts.valid(self.admin_token())):
                 filtered = filtered_archive_bytes(admin, target, rel)
                 if filtered is not None:
                     self.send_response(200); self.send_header('Content-Type', kind); self.send_header('Content-Length', str(len(filtered)))

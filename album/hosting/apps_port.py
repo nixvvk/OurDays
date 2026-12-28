@@ -250,7 +250,7 @@ class AppsPort:
 
     def info(self):
         """What `GET /api/import/info` says about codes. Nothing while an app could not use one."""
-        if not import_codes.OFFERED or not self.album.admin.configured():
+        if not import_codes.OFFERED or not self.album.admin.accounts.configured():
             return {}
         port = self.port
         if self.needed:

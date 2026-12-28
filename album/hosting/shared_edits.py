@@ -9,9 +9,11 @@ from urllib.parse import parse_qs,quote,urlsplit,unquote
 if __package__:
  from . import admin_cookies,admin_routes,document_scan,downloads,error_log,held_names,import_review,home_rules,photo_turns,privacy_scan,private_answers,space,stills,unreadable_files
  from .database import _readonly_db,_writable_db,now,opened
+ from .admin_log import AdminLog
  from .archive import archive_fold
  from .edit_rules import DESIGNS,PHOTO_ID,REVIEW_KINDS,SITE_TEXTS,apply_design,before_birth,birth_date,conflict_message,family_file,legacy_design,person_key
  from .face_positions import migrate_faces
+ from .accounts import ADMIN_SESSION_SECONDS,Accounts,check_password,hash_password
  from .favourites import Favourites
  from .people_review import PeopleReview
  from .store import Store,archive_key,archive_load,member_group
@@ -22,9 +24,11 @@ if __package__:
 else:
  import admin_cookies,admin_routes,document_scan,downloads,error_log,held_names,import_review,home_rules,photo_turns,privacy_scan,private_answers,space,stills,unreadable_files
  from database import _readonly_db,_writable_db,now,opened
+ from admin_log import AdminLog
  from archive import archive_fold
  from edit_rules import DESIGNS,PHOTO_ID,REVIEW_KINDS,SITE_TEXTS,apply_design,before_birth,birth_date,conflict_message,family_file,legacy_design,person_key
  from face_positions import migrate_faces
+ from accounts import ADMIN_SESSION_SECONDS,Accounts,check_password,hash_password
  from favourites import Favourites
  from people_review import PeopleReview
  from store import Store,archive_key,archive_load,member_group
@@ -33,23 +37,12 @@ else:
   Backup,BACKUP_DATABASES,BACKUP_EVERY,BACKUP_FOLDER,BACKUP_MARK,BACKUP_README,BACKUP_RETRY,BACKUP_SILENCE,BAD_CATALOG,CHANGED_CATALOG,MISSING_SOURCE,OUTSIDE_ASSETS,PENDING_UPLOADS,
   archive_digests,backup_directory,backup_opener,backup_write,catalog_file,check_archive_copy,file_sha256,media_entry,media_list,missing_originals,same_file,selected_catalog,tree)
 PUBLIC_CA=Path('/etc/family-album-public/ca.crt')
-# Admin password hashes, one per line (created by the administrator with `shared_edits.py hash-password`).
-ADMIN_PASSWORD_FILE=Path(os.environ.get('FAMILY_ALBUM_ADMIN_PASSWORD_FILE','/etc/family-album/admin-password'))
-ADMIN_COOKIE=admin_cookies.LEGACY;ADMIN_SESSION_SECONDS=12*3600;ADMIN_MAX_FAILURES=5;ADMIN_FAILURE_WINDOW=900;PBKDF2_ROUNDS=600000
+ADMIN_COOKIE=admin_cookies.LEGACY
 REVIEW_PAGE=120
 STACK_CHANCE=.15  # a group is stacked automatically when the chance that the family keeps more than one of its frames is at most this
 STACK_PAGE=24    # automatic stacks sent to the admin page at a time
 HELD_PAGE=24     # the same for held uploads of the unsure kind
 SERIES_PAGE=6    # the same for series
-def hash_password(password,salt=None,rounds=PBKDF2_ROUNDS):
- salt=salt or os.urandom(16);digest=hashlib.pbkdf2_hmac('sha256',password.encode(),salt,rounds)
- return f'pbkdf2_sha256${rounds}${salt.hex()}${digest.hex()}'
-def check_password(password,stored):
- try:
-  algo,rounds,salt,digest=stored.strip().split('$')
-  if algo!='pbkdf2_sha256' or not 100000<=int(rounds)<=10000000:return False
-  return hmac.compare_digest(hashlib.pbkdf2_hmac('sha256',password.encode(),bytes.fromhex(salt),int(rounds)).hex(),digest)
- except (ValueError,TypeError):return False
 ALBUM_VERSION='0.1.0-preview.5'
 SCHEMA_VERSION=18
 
@@ -140,11 +133,11 @@ class Admin:
  """Password-protected review of hidden photos: restore, or delete for good. Records IDs and actions only."""
  def __init__(self,store,password_file=None):
   self.highlight_changes=HighlightChanges()
-  self.store=store;self.password_file=Path(password_file) if password_file else None;self.sessions={};self.failures=[];self.lock=threading.Lock();self._hidden_lock=threading.RLock();self.cache_key=None;self.cache=frozenset();self.live_photos=self.live_stills=frozenset();self.actor=threading.local()
+  self.store=store;self.lock=threading.Lock();self._hidden_lock=threading.RLock();self.cache_key=None;self.cache=frozenset();self.live_photos=self.live_stills=frozenset();self.journal=AdminLog(store);self.actor=self.journal.actor;self.log=self.journal.log
   self._projection_lock=threading.RLock();self._projection_stamp=None;self._projection_bytes={}
-  try:from . import setup_code,sign_ins
-  except ImportError:import setup_code,sign_ins
-  self.setup=setup_code.SetupCode(self,now);self.sign_ins=sign_ins.SignIns(store,ADMIN_SESSION_SECONDS)
+  try:from . import setup_code
+  except ImportError:import setup_code
+  self.setup=setup_code.SetupCode(self,now);self.accounts=Accounts(store,self.journal,self.setup.finish,password_file)
   self.people=PeopleReview(self)
   self.turns=photo_turns.Review(self)
   self.privacy_scan=privacy_scan.Scan(self)
@@ -166,76 +159,6 @@ class Admin:
   try:from . import people_live
   except ImportError:import people_live
   people_live.reconcile_erased_faces(self.people)
- def hashes(self):
-  path=self.password_file or ADMIN_PASSWORD_FILE
-  try:return [l.strip() for l in path.read_text(encoding='utf-8').splitlines() if l.strip() and not l.lstrip().startswith('#')]
-  except OSError:return []
- def accounts(self):
-  with contextlib.closing(self.store.connect()) as db:return [dict(zip(('key','name','hash','created','updated'),r)) for r in db.execute('SELECT key,name,hash,created_at,updated_at FROM admins ORDER BY created_at,key')]
- def configured(self):return bool(self.accounts() or self.hashes())
- def guard(self):
-  with self.lock:
-   moment=time.monotonic();self.failures=[t for t in self.failures if moment-t<ADMIN_FAILURE_WINDOW]
-   if len(self.failures)>=ADMIN_MAX_FAILURES:raise TimeoutError('Too many wrong attempts. Wait 15 minutes.')
- def verify(self,name,password,message='Wrong name or password'):
-  """Check a password; returns the administrator's name ('' for the shared setup password). Wrong tries count
-  against the same limit whether they come from the sign-in form or from a form that asks for the current password."""
-  self.guard();accounts=self.accounts();found=None
-  if isinstance(password,str) and 0<len(password)<=1000:
-   if accounts:
-    account=next((a for a in accounts if isinstance(name,str) and a['key']==person_key(name)),None)
-    # Hash against something even for an unknown name, so the reply takes as long either way.
-    if check_password(password,account['hash'] if account else accounts[0]['hash']) and account:found=account['name']
-   elif any(check_password(password,h) for h in self.hashes()):found=''
-  if found is None:
-   with self.lock:self.failures.append(time.monotonic())
-   self.log('login-failed');time.sleep(1);raise PermissionError(message)
-  return found
- @staticmethod
- def new_password(password):
-  if not isinstance(password,str) or not 10<=len(password)<=1000:raise ValueError('The new password must be at least 10 characters')
-  return hash_password(password)
- @staticmethod
- def account_name(name):
-  name=' '.join(name.split()) if isinstance(name,str) else ''
-  if not re.fullmatch(r"[^\W_][\w .'-]{0,29}",name):raise ValueError('Administrator name: up to 30 characters; letters, digits, space, full stop, hyphen')
-  return name
- def insert_account(self,db,name,stored,moment):
-  db.execute('INSERT INTO admins VALUES(?,?,?,?,?)',(person_key(name),name,stored,moment,moment));self.setup.finish(db)
- def account_list(self):
-  accounts=self.accounts()
-  return {'me':getattr(self.actor,'name',''),'shared':not accounts,'accounts':[{k:a[k] for k in ('name','created','updated')} for a in accounts]}
- def drop_sessions(self,name=None,keep=''):
-  kept=hashlib.sha256(keep.encode()).hexdigest() if keep else None
-  with self.lock:self.sessions={k:v for k,v in self.sessions.items() if k==kept or (name is not None and v[1]!=name)}
-  self.sign_ins.end_all(None if name is None else person_key(name),keep)
- def add_account(self,name,password,current):
-  """Add an administrator. Asks for the acting administrator's own password again. The first account replaces the
-  shared setup password: from then on everyone signs in by name."""
-  me=getattr(self.actor,'name','');self.verify(me,current,'Wrong current password')
-  name=self.account_name(name)
-  stored=self.new_password(password);first=not self.accounts()
-  with self.store.lock,contextlib.closing(self.store.connect()) as db,db:
-   if db.execute('SELECT 1 FROM admins WHERE key=?',(person_key(name),)).fetchone():raise ValueError('An administrator with this name already exists')
-   self.insert_account(db,name,stored,now())
-  self.log('admin-added',name)
-  if first:self.drop_sessions()
-  return {'ok':True,'signedOut':first,**self.account_list()}
- def change_password(self,current,new,token):
-  me=getattr(self.actor,'name','')
-  if not me:raise ValueError('Create your own administrator account first')
-  self.verify(me,current,'Wrong current password');stored=self.new_password(new)
-  with self.store.lock,contextlib.closing(self.store.connect()) as db,db:db.execute('UPDATE admins SET hash=?,updated_at=? WHERE key=?',(stored,now(),person_key(me)))
-  # Other devices signed in as this administrator must sign in again with the new password.
-  self.drop_sessions(me,keep=token);self.log('password-changed',me);return {'ok':True,**self.account_list()}
- def remove_account(self,name,current):
-  me=getattr(self.actor,'name','');self.verify(me,current,'Wrong current password');accounts=self.accounts()
-  account=next((a for a in accounts if isinstance(name,str) and a['key']==person_key(name)),None)
-  if not account:raise LookupError('Administrator not found')
-  if len(accounts)==1:raise ValueError('The only administrator cannot be removed')
-  with self.store.lock,contextlib.closing(self.store.connect()) as db,db:db.execute('DELETE FROM admins WHERE key=?',(account['key'],))
-  self.drop_sessions(account['name']);self.log('admin-removed',account['name'])
-  return {'ok':True,'signedOut':account['name']==me,**self.account_list()}
  def settings(self):
   """The album's texts and decoration as shown now, and as the family settings file has them."""
   base=family_file(self.store.webroot)['site'];base.setdefault('uploadNote',{});base.setdefault('oldPhotosTitle',{})
@@ -464,30 +387,6 @@ class Admin:
   if members!=live['members'] and getattr(self.store,'uploads',None):self.store.uploads.set_members(members,source)
   # The log records member codes only, never names.
   self.log('members','; '.join(changed));return {'ok':True,'changed':changed,**self.members()}
- def log(self,action,photo='',event='',kind=''):
-  with contextlib.closing(self.store.connect()) as db,db:db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',(now(),action,photo,event,kind,getattr(self.actor,'name','') or ''))
- def login(self,password,name=None):
-  if not self.configured():raise RuntimeError('Administrator sign-in is not set up yet. Ask the person who installed the album to create an administrator.')
-  account=self.sign_ins.account(person_key(name)) if isinstance(name,str) else None
-  return self.open_session(self.verify(name,password),account)
- def open_session(self,who,account=None):
-  """Named sign-ins are kept through a restart (sign_ins.py). One with the shared setup password is not."""
-  token=secrets.token_urlsafe(32)
-  if who:self.sign_ins.add(token,person_key(who),account or self.sign_ins.account(person_key(who)))
-  else:
-   with self.lock:
-    moment=time.monotonic();self.sessions={k:v for k,v in self.sessions.items() if v[0]>moment};self.sessions[hashlib.sha256(token.encode()).hexdigest()]=(moment+ADMIN_SESSION_SECONDS,who)
-  self.actor.name=who;self.log('login');return token
- def who(self,token):
-  """The signed-in administrator's name ('' for the shared setup password), or None when not signed in."""
-  if not token:return None
-  with self.lock:expires,name=self.sessions.get(hashlib.sha256(token.encode()).hexdigest(),(0,''))
-  return name if expires>time.monotonic() else self.sign_ins.who(token)
- def valid(self,token):return self.who(token) is not None
- def logout(self,token):
-  with self.lock:self.sessions.pop(hashlib.sha256((token or '').encode()).hexdigest(),None)
-  self.sign_ins.end(token)
-  self.log('logout')
  def fingerprint(self,current=None,scope=None):
   # Capture the catalogue key before the transaction. Writers compare the
   # in-memory key and folded-archive marker without opening any album files.
@@ -2940,7 +2839,7 @@ class Handler(BaseHTTPRequestHandler):
   """All checks of a request of the admin page, in this order. admin_routes.TABLE says who may ask, how much, and who answers."""
   admin=self.server.admin;robots=self.ROBOTS
   if not self.from_lan():return self.reply(403,{'error':'This page is available only from the home network'},robots)
-  token=self.admin_token();name=admin.who(token);admin.actor.name=name or ''
+  token=self.admin_token();name=admin.accounts.who(token);admin.actor.name=name or ''
   try:
    here=admin_routes.matching(path)
    route,parts=next(((r,found) for r,found in here if r.method in (method,'ANY')),(None,()))
@@ -3189,19 +3088,16 @@ if __name__=='__main__':
   p=argparse.ArgumentParser();p.add_argument('command');p.add_argument('name',nargs='?');p.add_argument('--db',default='/var/lib/family-album/edits.sqlite3');a=p.parse_args()
   if not Path(a.db).is_file():sys.exit(f'{a.db}: no such album database')
   store=Store(Path(a.db).parent,a.db);admin=Admin(store);key=person_key(a.name or '')
-  if a.command=='list-admins':print('\n'.join(x['name'] for x in admin.accounts()) or 'No administrators: the shared set-up password applies, if one is set.');sys.exit(0)
+  if a.command=='list-admins':print('\n'.join(x['name'] for x in admin.accounts.all()) or 'No administrators: the shared set-up password applies, if one is set.');sys.exit(0)
   if not a.name:sys.exit('Give the administrator name')
   if a.command=='remove-admin':
-   with contextlib.closing(store.connect()) as db,db:removed=db.execute('DELETE FROM admins WHERE key=?',(key,)).rowcount;admin.setup.finish(db,removed)
-   sys.exit(0 if removed else 'Administrator not found')
+   sys.exit(0 if admin.accounts.terminal_remove(key) else 'Administrator not found')
   name=' '.join(a.name.split())
   if not re.fullmatch(r"[^\W_][\w .'-]{0,29}",name):sys.exit('Administrator name: up to 30 characters; letters, digits, space, full stop, hyphen')
   try:first,second=administrator_passwords()
   except EOFError:sys.exit('No password was given. Run this in a terminal, or give the password twice on standard input, one per line')
   if first!=second or len(first)<10:sys.exit('The passwords differ or are shorter than 10 characters')
-  moment=now()
-  with contextlib.closing(store.connect()) as db,db:
-   if db.execute('UPDATE admins SET hash=?,updated_at=? WHERE key=?',(hash_password(first),now(),key)).rowcount==0:admin.insert_account(db,name,hash_password(first),moment)
+  admin.accounts.terminal_password(key,name,first)
   print('Done: administrator',name);sys.exit(0)
  if sys.argv[1:2]==['homes-set']:
   # Tell the album service where home is, for the trip rule (photos taken at home stay out of trips).

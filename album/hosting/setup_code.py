@@ -44,7 +44,7 @@ class SetupCode:
     def make(self):
         """A new code to show to the person at the terminal, or None when this album needs none."""
         self.hash = None
-        if self.admin.hashes() or self.over():
+        if self.admin.accounts.hashes() or self.over():
             return None
         code = f'{secrets.randbelow(10 ** 8):08d}'
         with self.lock:
@@ -67,7 +67,7 @@ class SetupCode:
         name = self.use(payload.get('code'), payload.get('name'), payload.get('password'))
         self.admin.actor.name = name
         self.admin.log('admin-added', name)
-        return self.admin.open_session(name)
+        return self.admin.accounts.open_session(name)
 
     def use(self, code, name, password):
         """Make the first administrator and return the name. A wrong name or password does not use the code up."""
@@ -87,12 +87,12 @@ class SetupCode:
             time.sleep(1)
             raise PermissionError('Too many wrong tries: this setup code is cancelled. Start the album again for a new one.'
                                   if cancelled else 'Wrong setup code. It is shown where the album was started.')
-        name = self.admin.account_name(name)
-        stored = self.admin.new_password(password)
+        name = self.admin.accounts.account_name(name)
+        stored = self.admin.accounts.new_password(password)
         with self.admin.store.lock, contextlib.closing(self.admin.store.connect()) as db, db:
             db.execute('BEGIN IMMEDIATE')
             if finished(db):
                 raise LookupError(gone)
-            self.admin.insert_account(db, name, stored, self.now())
+            self.admin.accounts.insert_account(db, name, stored, self.now())
         self.hash = None
         return name

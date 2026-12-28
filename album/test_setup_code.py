@@ -50,7 +50,7 @@ class SetupCodeTests(unittest.TestCase):
   # A name or password that does not fit leaves the code usable and makes nobody.
   self.assertEqual(self.post(server,'/api/admin/setup',{'code':code,'name':'Mum','password':'short'})[0],400)
   self.assertEqual(self.post(server,'/api/admin/setup',{'code':code,'name':'<b>','password':'made-up password 1'})[0],400)
-  self.assertEqual(server.admin.accounts(),[])
+  self.assertEqual(server.admin.accounts.all(),[])
   status,body,cookie=self.post(server,'/api/admin/setup',{'code':code.replace(' ',''),**first})
   self.assertEqual((status,body),(200,{'ok':True}));self.assertIn('HttpOnly',cookie);self.assertIn('SameSite=Strict',cookie)
   con=http.client.HTTPConnection('127.0.0.1',server.server_address[1],timeout=20)
@@ -59,11 +59,11 @@ class SetupCodeTests(unittest.TestCase):
   finally:con.close()
   self.assertEqual((seen['authenticated'],seen['name'],'setup' in seen,seen['configured']),(True,'Mum',False,True))
   self.assertEqual(self.post(server,'/api/admin/setup',{'code':code,'name':'Dad','password':'made-up password 2'})[0],404,'a used code')
-  self.assertEqual([a['name'] for a in server.admin.accounts()],['Mum'])
+  self.assertEqual([a['name'] for a in server.admin.accounts.all()],['Mum'])
   self.assertEqual(self.post(server,'/api/admin/login',first)[0],200)
   self.assertIsNone(server.admin.setup.make())
   # With every administrator removed in the terminal the code still does not come back, also after a restart.
-  self.assertEqual(self.terminal('remove-admin','Mum').returncode,0);self.assertEqual(server.admin.accounts(),[])
+  self.assertEqual(self.terminal('remove-admin','Mum').returncode,0);self.assertEqual(server.admin.accounts.all(),[])
   self.assertIsNone(server.admin.setup.make());self.assertFalse(self.session(server).get('setup',False))
   self.stop(*self.servers.pop());server,_=self.start();self.assertIsNone(server.admin.setup.make())
 
@@ -75,7 +75,7 @@ class SetupCodeTests(unittest.TestCase):
    with concurrent.futures.ThreadPoolExecutor(5) as pool:replies=list(pool.map(lambda _:self.post(server,'/api/admin/setup',{'code':wrong,**who}),range(10)))
   self.assertEqual([r[0] for r in replies],[403]*10);self.assertEqual(sum('cancelled' in r[1]['error'] for r in replies),1)
   self.assertEqual(self.post(server,'/api/admin/setup',{'code':code,**who})[0],404);self.assertFalse(self.session(server).get('setup',False))
-  self.assertEqual(server.admin.accounts(),[])
+  self.assertEqual(server.admin.accounts.all(),[])
   self.stop(*self.servers.pop());server,_=self.start();code=server.admin.setup.make()
   self.assertEqual(self.post(server,'/api/admin/setup',{'code':code,**who})[0],200)
 
@@ -83,7 +83,7 @@ class SetupCodeTests(unittest.TestCase):
   server,_=self.start();code=server.admin.setup.make()
   with concurrent.futures.ThreadPoolExecutor(4) as pool:
    replies=list(pool.map(lambda name:self.post(server,'/api/admin/setup',{'code':code,'name':name,'password':'made-up password 1'})[0],('Mum','Dad','Grandma','Grandpa')))
-  self.assertEqual(sorted(replies),[200,404,404,404]);self.assertEqual(len(server.admin.accounts()),1)
+  self.assertEqual(sorted(replies),[200,404,404,404]);self.assertEqual(len(server.admin.accounts.all()),1)
 
  def test_an_administrator_added_in_the_terminal_cancels_the_setup_code(self):
   server,_=self.start();code=server.admin.setup.make()

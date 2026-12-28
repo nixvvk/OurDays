@@ -6,12 +6,14 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from hosting import admin_cookies
+from hosting.accounts import hash_password
 
 
 class CookieHelperTests(unittest.TestCase):
@@ -147,6 +149,49 @@ class TwoAlbumsCookieTests(unittest.TestCase):
                     self.assertEqual(st_end, 200)
                     self.apply_set_cookies(jar, end_hdrs)
                     self.assertEqual(jar, {})
+
+    def test_the_same_person_in_two_albums_is_two_administrators(self):
+        """The hardest case: the same name and password in both. Nothing of one album may count in the other."""
+        one, two = (self.start_album(tag, 'Anna', 'one made-up pass') for tag in ('one', 'two'))
+
+        def sign_in(srv):
+            status, cookies, _ = self.call(srv, 'POST', '/api/admin/login', {'name': 'Anna', 'password': 'one made-up pass'})
+            self.assertEqual(status, 200)
+            return next(c for c in cookies if c.startswith('album_admin=')).split(';')[0].split('=', 1)[1]
+
+        def known(srv, token):
+            """Under the album's own cookie, and under the old name that all albums share."""
+            found = {self.call(srv, 'GET', '/api/admin/hidden', cookies={name: token})[0] for name in (srv.admin_cookie, 'album_admin')}
+            self.assertEqual(len(found), 1)
+            return found == {200}
+
+        mine, other = sign_in(one), sign_in(two)
+        self.assertEqual([known(srv, token) for srv in (one, two) for token in (mine, other)], [True, False, False, True])
+        self.call(two, 'POST', '/api/admin/logout', {}, cookies={two.admin_cookie: mine})
+        self.assertTrue(known(one, mine), 'signing out of one album with the cookie of the other')
+
+        with patch('time.sleep'):
+            for _ in range(5):
+                self.assertEqual(self.call(one, 'POST', '/api/admin/login', {'name': 'Anna', 'password': 'wrong'})[0], 403)
+        self.assertEqual(self.call(one, 'POST', '/api/admin/login', {'name': 'Anna', 'password': 'one made-up pass'})[0], 429)
+        again = sign_in(two)                                        # wrong tries in one album do not lock the other
+        one.admin.accounts.failures.clear()
+
+        status, _, answer = self.call(one, 'POST', '/api/admin/accounts/password', {'current': 'one made-up pass', 'password': 'new made-up pass'},
+                                      cookies={one.admin_cookie: mine})
+        self.assertEqual(status, 200, answer)
+        self.assertEqual([known(one, mine), known(two, other), known(two, again)], [True, True, True])
+        self.assertEqual(self.call(two, 'POST', '/api/admin/login', {'name': 'Anna', 'password': 'new made-up pass'})[0], 403)
+
+    def test_the_shared_setup_password_signs_in_to_one_album_only(self):
+        one, two = (self.start_album(tag) for tag in ('one', 'two'))
+        for srv in (one, two):
+            srv.admin.accounts.password_file = self.root / 'admin-password'
+        (self.root / 'admin-password').write_text(hash_password('one made-up pass', rounds=100000) + '\n', encoding='utf-8')
+        status, cookies, _ = self.call(one, 'POST', '/api/admin/login', {'password': 'one made-up pass'})
+        self.assertEqual(status, 200)
+        token = cookies[0].split(';')[0].split('=', 1)[1]
+        self.assertEqual([self.call(srv, 'GET', '/api/admin/hidden', cookies={srv.admin_cookie: token})[0] for srv in (one, two)], [200, 401])
 
     def test_preview_4_4_app_using_only_legacy_cookie_and_setup(self):
         srv = self.start_album('legacy')

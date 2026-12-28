@@ -19,7 +19,7 @@ class AdminAlbumTests(AdminBase):
   self.assertEqual(self.request('/api/admin/login',{'password':PASSWORD})[0],403);self.assertEqual(self.request('/api/admin/login',{'name':'Тато','password':'long enough 1'})[0],403)
   self.assertEqual(self.request('/api/admin/login',{'name':'мама','password':'long enough 1'})[0],200);self.assertEqual(self.request('/api/admin/session')[1]['name'],'Мама')
   # a second administrator, added by the first
-  self.server.admin.failures.clear()  # this test makes more wrong tries than the lockout allows
+  self.server.admin.accounts.failures.clear()  # this test makes more wrong tries than the lockout allows
   self.assertEqual(self.request('/api/admin/accounts/add',{'name':'Мама','password':'long enough 3','current':'long enough 1'})[0],400)
   status,r=self.request('/api/admin/accounts/add',{'name':'Тато','password':'long enough 3','current':'long enough 1'});self.assertEqual(status,200,r);self.assertFalse(r['signedOut']);self.assertEqual([a['name'] for a in r['accounts']],['Мама','Тато'])
   mama=self.cookie;self.cookie='';self.assertEqual(self.request('/api/admin/login',{'name':'Тато','password':'long enough 3'})[0],200);papa=self.cookie
@@ -28,14 +28,14 @@ class AdminAlbumTests(AdminBase):
   self.assertEqual(self.request('/api/admin/accounts/password',{'current':'wrong','password':'long enough 4'})[0],403)
   self.assertEqual(self.request('/api/admin/accounts/password',{'current':'long enough 3','password':'long enough 4'})[0],200)
   self.assertEqual(self.request('/api/admin/hidden')[0],200);self.cookie=other;self.assertEqual(self.request('/api/admin/hidden')[0],401);self.cookie=mama;self.assertEqual(self.request('/api/admin/hidden')[0],200)
-  self.server.admin.failures.clear()
+  self.server.admin.accounts.failures.clear()
   self.cookie='';self.assertEqual(self.request('/api/admin/login',{'name':'Тато','password':'long enough 3'})[0],403);self.assertEqual(self.request('/api/admin/login',{'name':'Тато','password':'long enough 4'})[0],200)
   # the log says who acted and holds no password
-  self.server.admin.failures.clear()  # this test makes more wrong tries than the lockout allows
+  self.server.admin.accounts.failures.clear()  # this test makes more wrong tries than the lockout allows
   log=self.request('/api/admin/hidden')[1]['log'];self.assertEqual((log[0]['action'],log[0]['admin']),('login','Тато'));self.assertIn(('password-changed','Тато','Тато'),[(l['action'],l['photo'],l['admin']) for l in log]);self.assertNotIn('long enough',json.dumps(log,ensure_ascii=False))
   with self.server.store.connect() as db:self.assertTrue(all(h.startswith('pbkdf2_sha256$') and 'long enough' not in h for (h,) in db.execute('SELECT hash FROM admins')))
   # removing: needs the password, signs the removed administrator out, and the last one stays
-  self.server.admin.failures.clear()  # this test makes more wrong tries than the lockout allows
+  self.server.admin.accounts.failures.clear()  # this test makes more wrong tries than the lockout allows
   self.assertEqual(self.request('/api/admin/accounts/remove',{'name':'Мама','current':'wrong'})[0],403);self.assertEqual(self.request('/api/admin/accounts/remove',{'name':'Ніхто','current':'long enough 4'})[0],404)
   status,r=self.request('/api/admin/accounts/remove',{'name':'Мама','current':'long enough 4'});self.assertEqual(status,200,r);self.assertFalse(r['signedOut'])
   papa=self.cookie;self.cookie=mama;self.assertEqual(self.request('/api/admin/hidden')[0],401);self.cookie=papa

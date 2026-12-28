@@ -149,7 +149,7 @@ A change to the file takes effect after the album is stopped and started again.
 | `OURDAYS_DRILL_DIR` | `Backup.drill_status` | Absolute private local directory holding the optional restore report. Defaults to the database directory. Choose a directory outside the web root and off the backup share. |
 | `OURDAYS_BACKUP_MEDIA_DIGESTS` | `Backup._locked_run`, `restore_check.py` | Set to `1` to compare each media file against the source and record digests for `--verify-media`. Off by default. |
 | `OURDAYS_BACKUP_FAMILY` | `Backup.private_config` | Absolute path of the private family file that a managed server copies into its backups. `home_album.py` does not need it: it sets the path itself. |
-| `FAMILY_ALBUM_ADMIN_PASSWORD_FILE` | `shared_edits.py` | Path of the shared setup password file of older installations. Default `/etc/family-album/admin-password`. |
+| `FAMILY_ALBUM_ADMIN_PASSWORD_FILE` | `accounts.py` | Path of the shared setup password file of older installations. Default `/etc/family-album/admin-password`. |
 | `CHROME` | `check-tv-browser.py`, `check-weekend-service.py`, `play-videos.mjs` | Path of the Chrome program. Default `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`. |
 | `OURDAYS_JOURNEY` | `check-weekend-service.py` | `1` makes the check also render the album, sign-in and TV pages in headless Chrome. `check-journey.sh` sets it. |
 
@@ -167,12 +167,12 @@ These are constants in the code, not settings.
 | Default port of the service on a managed server | `8767` | `shared_edits.py` |
 | Default port of the isolated test album | `8871` | `scripts/stage-album.py` |
 | Default album folder | `OurDaysAlbum` in the home folder | `home_album.py` |
-| Minimum administrator password length | 10 characters | `shared_edits.py` |
-| Administrator name | up to 30 characters, letters, digits, space, `.`, `'`, `-` | `shared_edits.py` |
-| Administrator session | 12 hours, also over a restart of the service | `shared_edits.py`, `sign_ins.py` |
+| Minimum administrator password length | 10 characters | `accounts.py` |
+| Administrator name | up to 30 characters, letters, digits, space, `.`, `'`, `-` | `accounts.py` |
+| Administrator session | 12 hours, also over a restart of the service | `accounts.py`, `sign_ins.py` |
 | Certificate reminder | from 30 days before the end of the album's own certificate | `shared_edits.py` |
 | A video that was set aside | its files are deleted after 30 days; until then the step can be undone | `video_review.py` |
-| Sign-in lockout | 5 wrong passwords in 15 minutes, for everyone | `shared_edits.py` |
+| Sign-in lockout | 5 wrong passwords in 15 minutes, for everyone | `accounts.py` |
 | Backup interval | 24 hours after the last good run; 1 hour after a failed run | `Backup` |
 | Backup database copies kept | 7 | `Backup` |
 | Backup stall warning | 15 minutes without progress | `Backup` |

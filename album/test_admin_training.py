@@ -884,7 +884,7 @@ class TrainingTests(AdminBase):
   resumed=self.request(module+'/round')[1]
   self.assertEqual((resumed['canBack'],resumed['lastQuestion']),(True,card['id']))
   self.assertNotEqual(resumed['question']['id'],resumed['lastQuestion'])
-  with patch.object(self.server.admin,'who',return_value='Fern'):
+  with patch.object(self.server.admin.accounts,'who',return_value='Fern'):
    other=self.request(module+'/round')[1]
    self.assertEqual((other['canBack'],other['lastQuestion']),(False,None))
    status,other=self.request(module+'/answer',dict(answer,retry='other',answer='document'))
@@ -1184,7 +1184,7 @@ class TrainingTests(AdminBase):
   current=self.request(url+'/round')[1]
   body={'revision':current['revision'],'retry':'back','question':current['question']['id']}
   self.assertNotEqual(body['question'],q)
-  with patch.object(self.server.admin,'who',return_value='Fern'):
+  with patch.object(self.server.admin.accounts,'who',return_value='Fern'):
    self.assertEqual(self.request(url+'/back',body)[0],409)
   self.assertEqual(self.request(url+'/back',dict(body,question=body['question']+1))[0],409)
   self.assertEqual(self.request(url+'/back',dict(body,revision=1))[0],409)

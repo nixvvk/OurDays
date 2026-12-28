@@ -304,7 +304,7 @@ class KeyTests(ConnectTests):
             self.assertEqual(told(), {})
         with mock.patch.object(import_codes, 'OFFERED', True):
             self.assertEqual(told(), {})        # no administrator
-            server.admin.configured = lambda: True
+            server.admin.accounts.configured = lambda: True
             self.assertEqual(told(), {'people': 1, 'secure': {'port': server.apps.port}})
             self.ask(server, '/api/admin/import/people/code/cancel', {'member': self.people(server)[0]})
             self.assertEqual(told(), {})
