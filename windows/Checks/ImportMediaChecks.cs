@@ -46,6 +46,9 @@ static class ImportMediaChecks
         var lib = MakeTakeout(videoFiles: 3);
         var album = MakeAlbum();
         var sel = new Selection(lib, album);
+        sel.Rules["Lia"].Include = album.Info.Members[0];
+        sel.Rules["Mira"].Include = album.Info.Members[1];
+        sel.Rules["Theo"].Include = album.Info.Members[2];
         sel.Rules["Alex"].KeepOut = true;
         sel.Rules["Alex"].Include = null;
 

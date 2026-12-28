@@ -45,6 +45,8 @@ internal static partial class UiSelfCheck
             await WaitUntil(() => entry.IsConnected, "Connected to Willow family album");
             Click(entryView.PrimaryButton);
             await WaitUntil(() => entry.Page == EntryPage.Family, "Entered Fluent Family page");
+            fam.Apply(FamilyChoice.Family, ["Lia", "Mira"]);
+            fam.Apply(FamilyChoice.Relative, ["Theo"], individual: true);
             fam.Apply(FamilyChoice.KeepOut, ["Alex"], individual: true);
             famView.Sync();
             await FlushRenderAsync(window);
