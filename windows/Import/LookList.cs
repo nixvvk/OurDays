@@ -233,7 +233,7 @@ public sealed class LookList(string filePath)
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
 
-    private sealed record Line(
+    internal sealed record Line(
         string? Id,
         string? Revision,
         LookAnswer? Answer,
