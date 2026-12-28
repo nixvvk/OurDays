@@ -1735,8 +1735,8 @@ class Admin:
 
  def several_model(self, db, events):
   """The "would this family keep more than one frame?" model: learned from the family's own decisions once there are enough, the built-in one until then."""
-  try:from .uploads import group_features,scene_model
-  except ImportError:from uploads import group_features,scene_model
+  try:from .scenes import group_features,scene_model
+  except ImportError:from scenes import group_features,scene_model
   key=db.execute('SELECT max(id),count(*) FROM event_series_choices').fetchone()
   if getattr(self,'several_cache',None) and self.several_cache[0]==key:return self.several_cache[1]
   index={p['id']:p for e in events for p in e['photos']};data=[]
@@ -1755,8 +1755,8 @@ class Admin:
   uploads=getattr(self.store,'uploads',None)
   if not uploads:raise ValueError('Uploaded photos are unavailable')
   if batch and not re.fullmatch(r'auto-[0-9]{8}T[0-9]{6}',str(batch)):raise ValueError('Invalid batch')
-  try:from .uploads import group_features,several_probability
-  except ImportError:from uploads import group_features,several_probability
+  try:from .scenes import group_features,several_probability
+  except ImportError:from scenes import group_features,several_probability
   with contextlib.closing(self.store.connect()) as db:version=self.scene_version(db)
   events=self.store.events();hidden=self.hidden_ids();stamp=now();deadline=time.monotonic()+seconds;found=[];waiting=loose=0
   batch=batch or 'auto-'+datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%dT%H%M%S')
@@ -1832,8 +1832,8 @@ class Admin:
 
  def scene_run(self,apply=True,progress=None,prepare=None,affected=None,scope=None):
   """Plan outside the write transaction, then atomically replace only untouched automatic stacks."""
-  try:from . import uploads as engine
-  except ImportError:import uploads as engine
+  try:from . import scenes as engine
+  except ImportError:import scenes as engine
   self.store.uploads.load_base()
   with contextlib.closing(self.store.connect()) as db:
    version=self.scene_version(db,scope)
@@ -2249,9 +2249,9 @@ class Admin:
 
  def group_event(self, event, hidden, reviewed, wider, *, cached=False):
   try:
-   from .uploads import event_series
+   from .scenes import event_series
   except ImportError:
-   from uploads import event_series
+   from scenes import event_series
   uploads = self.store.uploads
   visible = [p for p in event['photos'] if p['id'] not in hidden]
   if len(visible) < 2:
