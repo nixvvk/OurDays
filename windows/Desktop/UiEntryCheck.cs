@@ -221,6 +221,7 @@ internal static partial class UiSelfCheck
                 await TakeConnectShot(window, shotsDir, $"step8-connected-{themeTag}");
 
             Click(view.EntrySameLibraryYesButton);
+            await WaitUntil(() => view.EntrySameLibraryCard.Visibility == Visibility.Collapsed, "SameLibrary card answered Yes");
             await FlushRenderAsync(window);
             Check(view.EntrySameLibraryCard.Visibility == Visibility.Collapsed && view.PrimaryButton.IsEnabled,
                 "Answering SameLibrary Yes must enable Continue");

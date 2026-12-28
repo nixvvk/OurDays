@@ -264,10 +264,13 @@ public partial class ImportEntryView : UserControl
             : unreachable
                 ? T("Connect your album", "Під’єднайте альбом")
                 : T("Connect to the album", "Під’єднатися до альбому");
-        SubtitleText.Text = unreachable
-            ? T("Your local scan is saved. No files have been sent.", "Локальне сканування збережено. Файли не надсилалися.")
-            : T("Connecting reads family names and upload limits. No photos or videos are sent.",
-                "Під час під’єднання завантажуються імена родини та обмеження. Фото й відео не надсилаються.");
+        SubtitleText.Text = state.IsConnected
+            ? T("Family names and upload limits are ready. No photos or videos have been sent.",
+                "Імена родини та обмеження завантажено. Фото й відео ще не надсилалися.")
+            : unreachable
+                ? T("Your local scan is saved. No files have been sent.", "Локальне сканування збережено. Файли не надсилалися.")
+                : T("Connecting reads family names and upload limits. No photos or videos are sent.",
+                    "Під час під’єднання завантажуються імена родини та обмеження. Фото й відео не надсилаються.");
         SectionHeading.Text = unreachable
             ? T("Album", "Альбом")
             : state.AlbumName ?? T("Family album", "Сімейний альбом");
@@ -286,9 +289,13 @@ public partial class ImportEntryView : UserControl
         AddressCardTitle.Text = showAddressInput
             ? T("Album address", "Адреса альбому")
             : (string.IsNullOrWhiteSpace(state.Address) ? T("Album address", "Адреса альбому") : state.Address);
-        AddressCardNote.Text = unreachable && !string.IsNullOrWhiteSpace(state.AlbumName)
-            ? state.AlbumName!
-            : T("Check the address before connecting.", "Перевірте адресу перед під’єднанням.");
+        AddressCardNote.Text = state.IsConnected
+            ? (state.ConnectedPerson != null
+                ? T($"Sending for {state.ConnectedPerson.Name}.", $"Надсилання від імені: {state.ConnectedPerson.Name}.")
+                : T("Connected to this album.", "Під’єднано до цього альбому."))
+            : unreachable && !string.IsNullOrWhiteSpace(state.AlbumName)
+                ? state.AlbumName!
+                : T("Check the address before connecting.", "Перевірте адресу перед під’єднанням.");
         EntryAddressInput.Visibility = showAddressInput ? Visibility.Visible : Visibility.Collapsed;
         EntryAddressInput.IsEnabled = !state.Busy;
         AutomationProperties.SetName(EntryAddressInput, T("Album address", "Адреса альбому"));
