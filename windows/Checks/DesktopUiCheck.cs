@@ -525,13 +525,16 @@ internal static partial class DesktopUiCheck
         psi.ArgumentList.Add(resultFile);
 
         using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start OurDays.exe.");
-        string stdout = proc.StandardOutput.ReadToEnd();
-        string stderr = proc.StandardError.ReadToEnd();
+        var stdoutTask = proc.StandardOutput.ReadToEndAsync();
+        var stderrTask = proc.StandardError.ReadToEndAsync();
         if (!proc.WaitForExit(90_000))
         {
             try { proc.Kill(entireProcessTree: true); } catch { }
-            throw new TimeoutException($"OurDays.exe timed out.\nstdout: {stdout}\nstderr: {stderr}");
+            string modeArg = string.Join(' ', args);
+            throw new TimeoutException($"OurDays.exe timed out ({modeArg}).\nstdout: {(stdoutTask.IsCompleted ? stdoutTask.Result : "")}\nstderr: {(stderrTask.IsCompleted ? stderrTask.Result : "")}");
         }
+        string stdout = stdoutTask.GetAwaiter().GetResult();
+        string stderr = stderrTask.GetAwaiter().GetResult();
         if (File.Exists(resultFile))
         {
             var parsed = JsonSerializer.Deserialize<UiResult>(

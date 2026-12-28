@@ -428,7 +428,7 @@ internal static partial class UiSelfCheck
             await WaitUntil(() => media.FamilySearchEnabled, "Live: search enabled");
 
             var checkTask = window.CheckSelectionInMediaAsync();
-            await postStarted.Task;
+            await postStarted.Task.WaitAsync(TimeSpan.FromSeconds(15));
             await WaitUntil(() => media.CanReviewNow && mediaView.ReviewNowButton.IsVisible, "Live: Review selection now visible");
             Click(mediaView.ReviewNowButton);
             await WaitUntil(() => entry.Page == EntryPage.Review && ReferenceEquals(window.NewEntryHost.Content, reviewView)
@@ -553,7 +553,7 @@ internal static partial class UiSelfCheck
             await WaitUntil(() => media.FamilySearchEnabled, "Send-live: search enabled");
 
             var checkTask = window.CheckSelectionInMediaAsync();
-            await batch2Started.Task;
+            await batch2Started.Task.WaitAsync(TimeSpan.FromSeconds(15));
             await WaitUntil(() => media.CanReviewNow && mediaView.ReviewNowButton.IsVisible, "Send-live: Review now visible");
             Click(mediaView.ReviewNowButton);
             await WaitUntil(() => entry.Page == EntryPage.Review && review.LiveSearchRunning && review.SelectedTotalCount == 13,
