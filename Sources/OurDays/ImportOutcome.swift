@@ -118,3 +118,39 @@ extension WizardChecks {
     }
 }
 #endif
+
+/// Only this checkpoint's acknowledgements count. Older library receipts,
+/// skipped items and the requested selection say nothing about this upload.
+/// Read a projection of the existing Codable checkpoint in memory only.
+struct RestartReceipts: Decodable {
+    struct Batch: Decodable {
+        struct Item: Decodable { let id, sourceID: String }
+        let items: [Item]
+        let received: Set<String>
+    }
+    struct Queue: Decodable { let sent: [String: Date] }
+    let pending: Batch?
+    let delivery: Queue?
+
+    static func count(_ history: History) -> Int? {
+        guard history.unfinished,
+              let data = try? JSONEncoder().encode(history),
+              let saved = try? JSONDecoder().decode(Self.self, from: data) else { return nil }
+        var ids = Set(saved.delivery?.sent.keys.map { $0 } ?? [])
+        if let batch = saved.pending {
+            let acknowledged = batch.items.filter { batch.received.contains($0.id) }
+            guard Set(acknowledged.map(\.id)) == batch.received else { return nil }
+            ids.formUnion(acknowledged.map(\.sourceID))
+        }
+        return ids.isEmpty ? nil : ids.count
+    }
+
+    static func note(_ count: Int?) -> String {
+        if let count {
+            return previewText("Files confirmed so far · \(count.formatted()). The album will be asked about any others.",
+                               "Уже підтверджено файлів · \(count.formatted()). Про решту запитаємо альбом.")
+        }
+        return previewText("The album will be asked which files it received before sending continues.",
+                           "Перед продовженням надсилання запитаємо альбом, які файли він отримав.")
+    }
+}

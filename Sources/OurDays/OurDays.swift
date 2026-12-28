@@ -156,6 +156,9 @@ struct ClassicWizardView: View {
                     }
                     case .preview: ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
+                            if model.history.unfinished {
+                                Text(RestartReceipts.note(model.restartCount)).bold().fixedSize(horizontal: false, vertical: true)
+                            }
                             if model.showsReview {
                                 ReviewGrid(model: model).disabled(model.comparing || model.exporting)
                             }
@@ -732,12 +735,13 @@ struct ClassicWizardView: View {
 
     private var footer: some View {
         HStack {
-            let done = model.stage == .result && model.sending != nil && !model.exporting && !model.recoveringImport
+            let done = !model.exporting && !model.recoveringImport &&
+                ((model.stage == .result && model.sending != nil) || model.nothingNew)
             if model.stage != .start && !model.exporting && !model.recoveringImport && !done {
                 Button(previewText("Start over", "Почати спочатку")) { model.reset() }.buttonStyle(.plain)
             }
             Spacer()
-            if model.stage == .preview && model.showsReview {
+            if model.stage == .preview && model.showsReview && !done {
                 Text(previewText("Originals can include dates and locations.", "Оригінали можуть містити дати й місця зйомки."))
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
@@ -762,12 +766,13 @@ struct ClassicWizardView: View {
                     if model.source != nil { Button(previewText("Back to the preview", "Назад до перегляду")) { model.backToPreview() } }
                     if model.readAgain {
                         Button(previewText("Read Photos again", "Прочитати Фото ще раз")) { Task { await model.readPhotosAgain() } }.buttonStyle(.borderedProminent)
-                    } else { Button(previewText("Resume", "Продовжити")) { model.send() }.buttonStyle(.borderedProminent) }
+                    } else { Button(Returning.resume) { model.send() }.buttonStyle(.borderedProminent) }
                 }
-            case .preview where model.nothingNew: EmptyView()
+            case .preview where done:
+                Button(previewText("Done", "Готово")) { model.reset() }.buttonStyle(.borderedProminent)
             case .preview:
                 if model.album != nil {
-                    Button(!model.history.unfinished ? (model.showsReview || model.videos == nil ? previewText("Send to album", "Надіслати до альбому") : previewText("Start", "Почати")) : previewText("Resume import", "Продовжити імпорт")) { model.confirmSend() }
+                    Button(!model.history.unfinished ? (model.showsReview || model.videos == nil ? previewText("Send to album", "Надіслати до альбому") : previewText("Start", "Почати")) : Returning.resume) { model.confirmSend() }
                         .buttonStyle(.borderedProminent)
                         .disabled(model.history.processingOnAlbum || model.comparing || !model.allowed || model.memberProblem != nil || !model.hasTransfer || model.checksVideos)
                 }

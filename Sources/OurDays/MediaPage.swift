@@ -82,8 +82,9 @@ struct MediaPage: View {
                         Text(previewText("Stopping keeps your choices.", "Після зупинки ваш вибір збережеться.")).foregroundStyle(.secondary)
                     }
                 } else {
-                    Button(previewText("Back", "Назад")) {
-                        if model.videoOnly { entry.page = .code } else { model.stage = .people }
+                    Button(model.returning ? previewText("Back to start", "На початок") : previewText("Back", "Назад")) {
+                        if model.returning { model.reset() }
+                        else if model.videoOnly { entry.page = .code } else { model.stage = .people }
                     }.keyboardShortcut(.cancelAction)
                     Spacer()
                     if model.videoHint != nil { VideoHint(model: model) }

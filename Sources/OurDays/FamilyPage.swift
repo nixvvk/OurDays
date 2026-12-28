@@ -46,7 +46,9 @@ struct FamilyPage: View {
                 }
                 Divider()
                 HStack(spacing: 12) {
-                    Button(previewText("Back", "Назад")) { entry.page = .code }.keyboardShortcut(.cancelAction)
+                    Button(previewText("Back", "Назад")) {
+                        if model.returning { model.reset() } else { entry.page = .code }
+                    }.keyboardShortcut(.cancelAction)
                     Spacer(minLength: 0)
                     let reason = choices.blocked(model)
                     if let action = choices.next(model) {
@@ -65,8 +67,10 @@ struct FamilyPage: View {
                         Text(reason ?? previewText("You can change these groups later.", "Групи можна змінити пізніше."))
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
-                    Button(previewText("Choose media", "Вибрати медіа")) {
-                        if choices.blocked(model) == nil { model.leavePeople() }
+                    Button(model.returning ? previewText("Continue", "Далі") : previewText("Choose media", "Вибрати медіа")) {
+                        guard choices.blocked(model) == nil else { return }
+                        if model.returning { Task { await model.continueFromPeople() } }
+                        else { model.leavePeople() }
                     }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(reason != nil)
                 }.controlSize(.large).frame(maxWidth: 704).padding(.horizontal, 24).padding(.vertical, 16)
             }

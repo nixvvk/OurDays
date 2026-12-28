@@ -13,6 +13,7 @@ extension WizardChecks {
     }
 
     @MainActor static func checkImportEntry(_ root: URL) async throws {
+        try checkSavedConnection()
         let wizard = Wizard(), entry = ImportEntry()
         for status in [PHAuthorizationStatus.denied, .restricted, .limited] {
             entry.refreshAccess(status)
@@ -69,5 +70,41 @@ extension WizardChecks {
         entry.back(wizard)
         precondition(entry.page == .library && wizard.library.shots.isEmpty && wizard.code.text.isEmpty)
     }
+
+    @MainActor private static func checkSavedConnection() throws {
+        let w = Wizard(), entry = ImportEntry()
+        let info = try ConnectedExample.album()
+        let address = "https://album.example/"
+        var saved = History()
+        try saved.connect(address, album: info)
+        saved.send(for: "mia", in: info)
+        w.address = address
+        w.album = info
+        w.history = saved
+        func skip(_ typed: Bool = false, submitted: String = address) -> Bool {
+            entry.maySkipConfirmation(w, saved: saved, address: submitted, usedCode: typed)
+        }
+        precondition(skip() && !skip(true) && !skip(submitted: "https://other.example/"))
+        w.code.library = try ConnectedExample.library("2025-11-01")
+        precondition(!skip())
+        w.code.library = nil
+        w.history.send(for: "alex", in: info)
+        precondition(!skip())
+        w.history = saved
+        w.refused = .ended
+        precondition(!skip())
+        w.refused = nil
+        for (id, generation) in [("other", 1), ("one", 2)] {
+            let data = try JSONSerialization.data(withJSONObject: ["contract": 2, "album": "Test",
+                "members": [], "albumId": id, "generation": generation])
+            w.album = try JSONDecoder().decode(AlbumInfo.self, from: data)
+            precondition(!skip())
+        }
+        w.album = info
+        saved.send(for: nil, in: info)
+        precondition(!skip())
+        print("Only a verified saved connection without another decision skips Continue")
+    }
+
 }
 #endif

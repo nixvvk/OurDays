@@ -26,7 +26,7 @@ struct SearchChoice: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Toggle(previewText("Find family in photos without names", "Знайти родину на фото без імен"), isOn: $enabled)
+            Toggle(FamilySearch.choiceTitle, isOn: $enabled)
             Text(previewText("When on, the check can send small copies of unnamed photos to your album. You choose what to send in full.",
                              "Якщо ввімкнено, під час перевірки до альбому можуть надсилатися малі копії фото без імен. Ви обираєте, що надсилати в повному розмірі."))
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)

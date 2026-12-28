@@ -133,8 +133,19 @@ final class Wizard: ObservableObject {
             comparisonTask = nil
         }
     }
+    @Published private(set) var restartCount: Int?
     @Published var history = History() {
-        didSet { if history.library != oldValue.library { sentNames = [:] } }
+        didSet {
+            if history.library != oldValue.library { sentNames = [:] }
+            guard !history.sameTransfer(as: oldValue) else { return }
+            restartCount = nil
+            guard history.unfinished else { return }
+            let saved = history
+            Task {
+                let count = await Task.detached { RestartReceipts.count(saved) }.value
+                if history.sameTransfer(as: saved) { restartCount = count }
+            }
+        }
     }
     // A person whose computer is connected with a code. See ConnectedComputer.swift and Returning.swift.
     var keys: any AlbumKeys = KeychainKeys()

@@ -19,17 +19,16 @@ struct ReviewGrid: View {
     typealias Item = ReviewChoices.Item
 
     var body: some View {
-        let photos = model.reviewCandidates.map(Item.photo)
+        let photos = model.gridPhotos
         let clips = (model.videos?.ready ?? []).map(Item.video)
         let items = photos + clips
         if !items.isEmpty {
             let excluded = model.reviewChoices?.exclusions ?? []
-            let count = excluded.isEmpty ? photos.count : photos.lazy.filter { !excluded.contains($0) }.count
-            let movies = excluded.isEmpty ? clips.count : clips.lazy.filter { !excluded.contains($0) }.count
+            let unsure = Set(model.search?.unsure ?? []).subtracting(model.search?.chosen ?? [])
+            let count = items.lazy.filter { !excluded.contains($0) && ($0.kind != .photo || !unsure.contains($0.id)) }.count
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    Text(previewText("Photos · \(count.formatted())    Videos · \(movies.formatted())",
-                                     "Фото · \(count.formatted())    Відео · \(movies.formatted())")).font(.title2.bold())
+                    Text(previewText("Selected · \(count.formatted())", "Вибрано · \(count.formatted())")).font(.title2.bold())
                     Spacer()
                     Text(previewText("Photo size", "Розмір фото"))
                     Slider(value: $display.width, in: 155...335).frame(width: 136)
@@ -39,8 +38,8 @@ struct ReviewGrid: View {
                      (model.chosenDays.isEmpty ? previewText(" · All years", " · Усі роки") : model.chosenDays))
                     .foregroundStyle(.secondary)
                 if model.reviewChoices?.reset == true {
-                    Text(previewText("Saved choices were damaged, so everything is ticked again — review the photos and videos before sending.",
-                                     "Збережений вибір пошкоджено, тож усе знову позначено — перевірте фото й відео перед надсиланням."))
+                    Text(previewText("Saved choices were damaged, so review the reset ticks before sending.",
+                                     "Збережений вибір пошкоджено, тому перед надсиланням перевірте відновлені позначки."))
                         .foregroundStyle(wizardWarning).fixedSize(horizontal: false, vertical: true)
                 }
                 ScrollView {
@@ -50,9 +49,6 @@ struct ReviewGrid: View {
                         }
                     }.padding(4)
                 }.containerRelativeFrame(.vertical) { height, _ in max(310, height - 220) }
-                if let extra = model.search?.sends, extra > 0 {
-                    Text(previewText("Also selected by family search · \(extra)", "Додано пошуком родини · \(extra)"))
-                }
                 Text(previewText("Click a picture to enlarge it. Untick anything you want to leave out.",
                                  "Натисніть зображення, щоб збільшити його. Зніміть позначку з того, що хочете пропустити."))
                     .foregroundStyle(.secondary)
@@ -69,11 +65,19 @@ struct ReviewGrid: View {
     }
 
     private func selection(_ item: Item) -> Binding<Bool> {
-        Binding(get: { model.included(item) }, set: { if model.included(item) != $0 { model.toggleReview(item) } })
+        Binding(get: { model.reviewTick(item) }, set: { if model.reviewTick(item) != $0 { model.toggleReview(item) } })
+    }
+
+    private func mark(_ item: Item) -> String? {
+        guard item.kind == .photo, let search = model.search, search.isOn else { return nil }
+        if search.sure.contains(item.id) { return previewText("Family match", "Збіг із родиною") }
+        if search.unsure.contains(item.id) { return previewText("Possible match", "Можливий збіг") }
+        return nil
     }
 
     private func label(_ item: Item) -> String {
-        item.kind == .video ? previewText("Include this video", "Додати це відео") : previewText("Include this photo", "Додати це фото")
+        if let mark = mark(item) { return previewText("Include photo · ", "Додати фото · ") + mark }
+        return item.kind == .video ? previewText("Include this video", "Додати це відео") : previewText("Include this photo", "Додати це фото")
     }
 
     private func tile(_ item: Item) -> some View {
@@ -88,15 +92,18 @@ struct ReviewGrid: View {
                     } else {
                         GeometryReader { tile in
                             LocalThumbnail(id: item.id, since: nil, takeout: model.source?.takeout,
-                                           includingArchived: model.policy.includesArchived, side: tile.size.width, flexible: true)
+                                           includingArchived: model.policy.includesArchived, side: tile.size.width, cloud: mark(item) != nil && model.search?.fromCloud == true, flexible: true)
                                 .frame(width: tile.size.width, height: tile.size.height)
                         }
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 9))
-                .opacity(model.included(item) ? 1 : 0.42)
+                .opacity(model.reviewTick(item) ? 1 : 0.42)
                 .overlay(alignment: .bottomLeading) {
-                    if item.kind == .video {
+                    if let mark = mark(item) {
+                        Text(mark).font(.caption.bold()).foregroundStyle(.white).padding(5)
+                            .background(.black.opacity(0.75), in: Capsule()).padding(6)
+                    } else if item.kind == .video {
                         Image(systemName: "video.fill").padding(6).foregroundStyle(.white).background(.black.opacity(0.65), in: Capsule()).padding(6)
                     }
                 }
@@ -120,7 +127,7 @@ struct ReviewGrid: View {
                 if item.kind == .video, let files = model.fileVideos {
                     FileFrame(files: files, id: item.id)
                 } else {
-                    LocalPhoto(id: item.id, cloud: model.download, takeout: model.source?.takeout,
+                    LocalPhoto(id: item.id, cloud: model.download || (mark(item) != nil && model.search?.fromCloud == true), takeout: model.source?.takeout,
                                includingArchived: model.policy.includesArchived)
                 }
             }.id(item).frame(maxWidth: .infinity, maxHeight: .infinity)
