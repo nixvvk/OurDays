@@ -36,8 +36,9 @@ NOTES = ("notes.html", "notes-uk.html")
 POLICY = ("privacy.html", "privacy-uk.html")
 TEXTS = NOTES + POLICY
 ALLOWED_HOSTS = {"github.com", "raw.githubusercontent.com", "ourdays.dev",
-                 # The privacy policy links to the policies of the services that setup downloads from.
-                 "docs.github.com", "huggingface.co", "policies.python.org", "www.docker.com"}
+                 # The privacy policy links to the policies of the services that setup downloads from,
+                 # and Get started links directly to supported Python downloads.
+                 "docs.github.com", "huggingface.co", "policies.python.org", "www.python.org", "www.docker.com"}
 # Follow links in the footer: plain links to the project's own accounts, never loaded by the page.
 FOLLOW_HOSTS = {"x.com", "mastodon.social"}
 MAX_IMAGE_BYTES = 200 * 1024
@@ -50,6 +51,7 @@ TRACKING_PATTERNS = (
     "umami.", "mixpanel", "segment.com", "fonts.googleapis.com",
     "cdnjs.cloudflare.com", "unpkg.com", "jsdelivr.net",
 )
+PENDING_MAC_SHA256 = "REPLACE_WITH_PREVIEW_6_MAC_DMG_SHA256"
 
 
 def image_dimensions(path: Path) -> tuple[int, int]:
@@ -238,13 +240,17 @@ def check_search() -> list[str]:
     return errors
 
 
-def check_site(online: bool = False, agent_setup_path: str | None = None) -> list[str]:
+def check_site(
+    online: bool = False,
+    agent_setup_path: str | None = None,
+    allow_pending_checksum: bool = False,
+) -> list[str]:
     errors: list[str] = []
     parsed: dict[str, SiteHTMLParser] = {}
     external_urls: set[str] = set()
     referenced_images: set[Path] = set()
-    release = "v0.1.0-preview.5"
-    mac = "v0.1.0-preview.5.1"  # Preview 5 with a corrected Mac app; the album is the same
+    release = "v0.1.0-preview.6"
+    mac = release
     windows = "v0.1.0-preview.4.4"  # until the next Windows app is in the Microsoft Store
     label = "Preview " + release.split("-preview.")[-1]
 
@@ -335,7 +341,12 @@ def check_site(online: bool = False, agent_setup_path: str | None = None) -> lis
                     clean = val.split("#", 1)[0].split("?", 1)[0].lstrip("/")
                     if clean in ("", ".", "./"):
                         clean = "index.html"
+                    elif clean.endswith("/"):
+                        clean += "index.html"
                     target = (ROOT / clean).resolve()
+                    if clean in ("demo/index.html", "demo/uk.html") and not (ROOT / "demo").is_dir():
+                        # /demo/ is published from its own draft PR once the owner approves it.
+                        continue
                     if not target.is_file():
                         errors.append(f"{page_name}:{elem['line']}: missing local asset {val!r}")
                     elif elem["tag"] == "img":
@@ -383,7 +394,7 @@ def check_site(online: bool = False, agent_setup_path: str | None = None) -> lis
             continue
         if page_name in HOME:
             setup = raw_html.partition('id="import-apps"')[2].partition('class="downloads"')[0]
-            if not all(word in setup for word in ("Git", "Python 3.12+", label)):
+            if not all(word in setup for word in ("Git", "Python 3.12–3.14", label)):
                 errors.append(f"{page_name}: missing album requirements beside downloads")
             terms = ("Під’єднатися" if uk else "Connect",
                      "Необов’язкові застосунки для імпорту" if uk else "Optional importers")
@@ -394,7 +405,7 @@ def check_site(online: bool = False, agent_setup_path: str | None = None) -> lis
             if any(word not in intro for word in ("MIT", label, "Linux", "Windows", "Mac")):
                 errors.append(f"{page_name}: missing preview or host details in intro")
         else:
-            terms = ("Rules", label, "Surprise me",
+            terms = ("Правила" if uk else "Rules", label, "Surprise me",
                      "Вибрати папку з фото…" if uk else "Choose photo folder…",
                      "Перевірити зміни…" if uk else "Check for changes…",
                      "Створити всіх як нових учасників" if uk else "Create all as new members")
@@ -411,11 +422,26 @@ def check_site(online: bool = False, agent_setup_path: str | None = None) -> lis
             notes = f"https://github.com/nixvvk/OurDays/releases/tag/{release}"
             if not any(el["attrs"].get("href") == notes for el in p.elements):
                 errors.append(f"{page_name}: missing release notes for {release}")
-            for asset in ("OurDays-macOS-arm64.zip", "OurDays-Windows-x64.zip", "SHA256SUMS.txt"):
+            for asset in ("OurDays-macOS-arm64.dmg", "OurDays-Windows-x64.zip", "SHA256SUMS.txt"):
                 of = windows if "Windows" in asset else mac
                 url = f"https://github.com/nixvvk/OurDays/releases/download/{of}/{asset}"
                 if not any(el["attrs"].get("href") == url for el in p.elements):
                     errors.append(f"{page_name}: missing {asset} for {of}")
+            if "&lt;version&gt;" in raw_html or "<version>" in raw_html:
+                errors.append(f"{page_name}: command still contains <version> placeholder")
+            sha_match = re.search(r'id="mac-sha256">([^<]+)</code>', raw_html)
+            if not sha_match:
+                errors.append(f"{page_name}: missing #mac-sha256 checksum element in #install")
+            else:
+                sha_val = sha_match.group(1).strip()
+                if sha_val == PENDING_MAC_SHA256:
+                    if not allow_pending_checksum:
+                        errors.append(
+                            f"{page_name}: Mac DMG SHA-256 placeholder ({PENDING_MAC_SHA256}) "
+                            "must be replaced before release"
+                        )
+                elif not re.fullmatch(r"[0-9a-fA-F]{64}", sha_val):
+                    errors.append(f"{page_name}: #mac-sha256 must be a 64-character hex SHA-256 (got {sha_val!r})")
 
     # JS checks (local assets, lazy loading, no third-party/tracking)
     for js_name in ("trip.js", "tv-demo.js", "story.js", "assistant.js", "language.js"):
@@ -516,6 +542,12 @@ def check_site(online: bool = False, agent_setup_path: str | None = None) -> lis
             prompt = parsed[page_name].text_by_id.get("setup-prompt", "")
             if "https://ourdays.dev/llms.txt" not in prompt:
                 errors.append(f"{page_name}: #setup-prompt missing https://ourdays.dev/llms.txt")
+        sha_vals = {
+            page_name: (re.search(r'id="mac-sha256">([^<]+)</code>', (ROOT / page_name).read_text(encoding="utf-8")) or [None, ""])[1].strip()
+            for page_name in HOME
+        }
+        if len(set(sha_vals.values())) > 1:
+            errors.append(f"EN/UK #mac-sha256 mismatch: {sha_vals}")
 
     for name, page in parsed.items():
         for element in page.elements:
@@ -658,9 +690,18 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Verify the Our Days static website (gh-pages).")
     ap.add_argument("--online", action="store_true", help="Also verify external HTTPS links with HTTP HEAD.")
     ap.add_argument("--agent-setup", help="Path to docs/Agent-setup.md from main for alignment checks.")
+    ap.add_argument(
+        "--allow-pending-checksum",
+        action="store_true",
+        help="Allow the pre-release Mac DMG SHA-256 placeholder (for pre-release verification only).",
+    )
     args = ap.parse_args()
 
-    errors = check_site(online=args.online, agent_setup_path=args.agent_setup)
+    errors = check_site(
+        online=args.online,
+        agent_setup_path=args.agent_setup,
+        allow_pending_checksum=args.allow_pending_checksum,
+    )
     if errors:
         print(f"FAIL ({len(errors)} issue(s)):", file=sys.stderr)
         for err in errors:
