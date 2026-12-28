@@ -41,6 +41,9 @@ public partial class MainWindow
         string sourceKey = LastImport.SourceKey(library.Source, library.Root);
         bool unfinished = LoadCurrentState()?.HasUnfinishedWork == true;
         familyState.Attach(selection, sourceKey, hasUnfinishedWork: unfinished);
+        if (selection.Rules.Count > 0 && selection.Count == 0 && selection.UntickedRelatives.Count == 0
+            && selection.Rules.Values.Any(r => !r.KeepOut && r.Include != null))
+            rulesChanged = true;
     }
 
     private void OnFamilyMoreOptions()
@@ -63,7 +66,8 @@ public partial class MainWindow
             familyView?.Sync();
             return;
         }
-        if (rulesChanged)
+        if (rulesChanged || (selection.Rules.Count > 0 && selection.Count == 0 && selection.UntickedRelatives.Count == 0
+            && selection.Rules.Values.Any(r => !r.KeepOut && r.Include != null)))
         {
             if (selection.Rules.Count > 0) selection.ApplyRules();
             else selection.ReapplyWithOthersToChoices();
