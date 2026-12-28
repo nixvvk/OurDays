@@ -10,10 +10,12 @@ import time
 
 try:
     from .import_suggestions import Suggestions
-    from .uploads import clean_hints, person_key
+    from .edit_rules import person_key
+    from .upload_hints import clean_hints
 except ImportError:
     from import_suggestions import Suggestions
-    from uploads import clean_hints, person_key
+    from edit_rules import person_key
+    from upload_hints import clean_hints
 
 LIMIT = 2000
 LIFETIME = 1800

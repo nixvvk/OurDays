@@ -29,7 +29,6 @@ cycle filter_holds
 cycle forget
 cycle forget_history
 cycle grown_up
-cycle guessed_dates
 cycle held_names
 cycle highlight_video
 cycle highlights

@@ -23,8 +23,8 @@ def store_suggestion(db,event,suggestion,revision):
  as a client endpoint. The same row and revision protect edits and names.
  """
  if not db.in_transaction:raise RuntimeError('A title write needs a transaction')
- try:from .uploads import title_source
- except ImportError:from uploads import title_source
+ try:from .trip_rules import title_source
+ except ImportError:from trip_rules import title_source
  key=event['id']
  row=db.execute('SELECT payload,revision FROM edits WHERE id=?',(key,)).fetchone()
  old,current=(json.loads(row[0]),row[1]) if row else ({},0)

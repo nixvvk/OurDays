@@ -3014,10 +3014,10 @@ class Handler(BaseHTTPRequestHandler):
     self.connection.settimeout(45)
     # An import app may say what its library records about the photo; it fills gaps in what the file itself says.
     try:
-     from .uploads import clean_hints
+     from .upload_hints import clean_hints
      from . import guessed_dates
     except ImportError:
-     from uploads import clean_hints
+     from upload_hints import clean_hints
      import guessed_dates
     hints=clean_hints(*(self.headers.get(k) for k in ('X-Source-Id','X-Source-Rev','X-Taken-At','X-Location')))
     ft=guessed_dates.clean_file_time(self.headers.get('X-File-Time'))

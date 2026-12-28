@@ -16,10 +16,10 @@ BAD_CLOCK_DAYS = frozenset({'1970-01-01', '1980-01-01', '2000-01-01'})
 
 def _uploads():
     if __package__:
-        from . import uploads
+        from . import upload_hints
     else:
-        import uploads
-    return uploads
+        import upload_hints
+    return upload_hints
 
 
 def clean_file_time(raw):

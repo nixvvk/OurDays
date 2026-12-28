@@ -3,7 +3,7 @@ import datetime as dt, hashlib, io, json, math, os, re, shutil, sqlite3
 import subprocess, threading, time, unicodedata, uuid, warnings
 from contextlib import closing, nullcontext, suppress
 from pathlib import Path
-from PIL import Image, ImageFilter, ImageOps, ImageStat, IptcImagePlugin
+from PIL import Image, ImageFilter, ImageOps, ImageStat
 from pillow_heif import register_heif_opener
 
 try:from .home_rules import MAX_AWAY_KM
@@ -14,6 +14,10 @@ try:from .photo_place import _embedded_location,located
 except ImportError:from photo_place import _embedded_location,located
 try:from .photo_prints import MATCH_BITS,_BandHashDict,fingerprint,same_rendering,screen_rgb,sharpness,similarity
 except ImportError:from photo_prints import MATCH_BITS,_BandHashDict,fingerprint,same_rendering,screen_rgb,sharpness,similarity
+try:from .trip_rules import MONTHS,NO_LOCATION,PLACE_UNSET,TRIP_EVIDENCE,TripDoubt,_clone_events,_within_bbox,distance,edited_event,home_on,point_inside,regroup_fields,span,title_source,travellers,trip_doubts,whereabouts
+except ImportError:from trip_rules import MONTHS,NO_LOCATION,PLACE_UNSET,TRIP_EVIDENCE,TripDoubt,_clone_events,_within_bbox,distance,edited_event,home_on,point_inside,regroup_fields,span,title_source,travellers,trip_doubts,whereabouts
+try:from .upload_hints import capture_date,clean_hints,instant,metadata
+except ImportError:from upload_hints import capture_date,clean_hints,instant,metadata
 if __package__:from . import error_log, guessed_dates, photo_shoots, stills, trip_evidence, trip_places
 else:import error_log, guessed_dates, photo_shoots, stills, trip_evidence, trip_places
 register_heif_opener()
@@ -30,35 +34,7 @@ PRIVACY_START = 120  # the first picture: the program starts and loads its model
 PRIVACY_SECONDS = 30
 REMOVED_REASON = 'This photo was deleted from the album for good and cannot be added again'
 REMOVED_SIMILARITY = 4  # similarity() score below which a new file is the same picture as a removed one (re-saved or resized copies score about 0-3.5; other frames usually 5+)
-TRIP_EVIDENCE = 5  # photos taken away from home with people in them, before the trip rule judges photos without coordinates
-
-# What the service writes when a photo has no location or an event has no place yet.
-NO_LOCATION='No location';PLACE_UNSET='Location not yet set'
-
 def person_key(name):return unicodedata.normalize('NFC',str(name)).strip().lower()
-def _within_bbox(plat,plon,qlat,qlon,limit_km):
- max_dlat=limit_km/110.0
- if abs(qlat-plat)>max_dlat:return False
- max_lat=abs(plat)+max_dlat
- if max_lat<85.0:
-  max_dlon=limit_km/(105.0*math.cos(math.radians(max_lat)))
-  if max_dlon<=60.0:
-   dlon=abs(qlon-plon)
-   if dlon>180.0:dlon=360.0-dlon
-   if dlon>max_dlon:return False
- return True
-
-def _clone_events(evs):
- out=[]
- for e in evs:
-  c=e.copy()
-  c['photos']=[{**p,'people':p['people'].copy(),**({'selections':p['selections'].copy()} if 'selections' in p else {})}
-               if 'people' in p else p.copy() for p in e['photos']]
-  if 'hiddenPhotos' in c:c['hiddenPhotos']=list(c['hiddenPhotos'])
-  if 'absorbed' in c:c['absorbed']=[a.copy() for a in c['absorbed']]
-  out.append(c)
- return out
-
 def ensure_upload_revision_triggers(con):
  tables={r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
  if 'settings' not in tables:return
@@ -81,7 +57,6 @@ def ensure_upload_revision_triggers(con):
  if seeded:
   con.executemany("INSERT OR IGNORE INTO settings(key,value,updated_at) VALUES(?,'1','')",[(k,) for k in sorted(seeded)])
 
-MONTHS=('January','February','March','April','May','June','July','August','September','October','November','December')
 COPY_SCORE=1.0     # similarity() below this: the same picture saved twice (another frame of the moment scores higher)
 FRAME_SECONDS=60   # a held upload taken this close in time to an album photo shows the same moment
 SERIES_SECONDS=60  # frames of one series are taken at most this far from the previous frame
@@ -483,44 +458,6 @@ def ocr(path,languages,*,features=None):
  result=subprocess.run(args,**options,capture_output=True,timeout=OCR_SECONDS,check=True,env={**os.environ,'OMP_THREAD_LIMIT':'1'})
  return read_document(result.stdout.decode('utf-8',errors='replace'),path,features=features)
 
-def capture_date(value):
- if not value:return ''
- value=str(value).strip()
- if re.match(r'^\d{4}:\d{2}:\d{2}',value):value=value[:10].replace(':','-')+value[10:]
- try:return dt.datetime.fromisoformat(value).replace(tzinfo=None).isoformat(timespec='seconds')
- except ValueError:return ''
-
-def distance(a,b):
- if not all(k in p for p in (a,b) for k in ('lat','lon')):return None
- x,y=map(math.radians,(a['lat'],b['lat']));dl=math.radians(b['lon']-a['lon'])
- return 6371*2*math.asin(min(1,math.sqrt(math.sin((y-x)/2)**2+math.cos(x)*math.cos(y)*math.sin(dl/2)**2)))
-
-# --- The trip rule: a trip holds only photos taken on the trip; photos taken at home stay at home. -----------------
-# With coordinates, the place decides: farther than `away_km` from the home of that day is "away". Without
-# coordinates, a name alone never places the photo on a trip.
-def home_on(day,homes):
- return next((h for h in homes if h['from']<=str(day)[:10]<=h['until']),None)
-def whereabouts(photo,homes,away_km):
- """'away' or 'home' for a photo with coordinates; '' when it has none or no home is known for its day."""
- home=home_on(photo.get('date',''),homes)
- if not home or not located(photo):return ''
- return 'away' if distance(photo,home)>away_km else 'home'
-def travellers(photos,homes,away_km,family):
- """Only located frames establish travellers. A shared tag cannot extend a journey."""
- away=[set(family(p)) for p in photos if whereabouts(p,homes,away_km)=='away']
- return set().union(*away),sum(bool(w) for w in away)
-
-def trip_doubts(event_photos,incoming,homes,away_km,family):
- """Require confirmation for home or unlocated frames in a GPS-backed trip."""
- everything=list(event_photos)+list(incoming)
- if not homes or not any(whereabouts(p,homes,away_km)=='away' for p in everything):return {}
- who,evidence=travellers(everything,homes,away_km,family);out={}
- for p in incoming:
-  people=set(family(p))
-  if whereabouts(p,homes,away_km)=='home':out[p['id']]='home'
-  elif not located(p) and not p.get('onTrip'):
-   out[p['id']]='nobody' if evidence>=TRIP_EVIDENCE and people and not people&who else 'unknown'
- return out
 def _writable_db(path):
  s=str(path)
  return bool(s and s!=':memory:' and 'mode=memory' not in s and 'mode=ro' not in s)
@@ -547,76 +484,11 @@ def save_homes(db,settings,*,startup=False):
   con.execute('INSERT OR REPLACE INTO settings VALUES(?,?,?)',('grouping.bridgeKm',json.dumps(bridge_km),stamp))
   con.execute('INSERT OR REPLACE INTO settings VALUES(?,?,?)',('grouping.weeklyHomeGroups',json.dumps(weekly),stamp))
  return len(homes)
-# --- What an import app may say about a file, next to its bytes. -----------------------------------------------------
-def instant(value):
- """An ISO 8601 time such as 2026-07-04T18:30:00Z, with or without fractions of a second and an offset."""
- m=re.fullmatch(r'(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:?\d{2})?',str(value).strip())
- if not m:raise ValueError('Expected a time such as 2026-07-04T18:30:00Z')
- zone=m[4] or '';zone='+00:00' if zone=='Z' else zone if ':' in zone or not zone else zone[:3]+':'+zone[3:]
- return dt.datetime.fromisoformat(m[1]+'T'+m[2]+'.'+(m[3] or '0')[:6].ljust(6,'0')+zone)
-def clean_hints(source_id=None,rev=None,taken=None,location=None):
- """Check what a sender says about a file: its id and edit time in the sender's library (X-Source-Id, X-Source-Rev),
- and the capture time and place the library records (X-Taken-At, X-Location). Returns only the values given, as
- {'asset','rev','taken','lat','lon'}. `rev` is kept in one fixed UTC form, so two of them compare as text. `taken`
- keeps the clock time as the sender wrote it; a time sent in UTC therefore stays in UTC."""
- out={}
- try:
-  if source_id:
-   if not re.fullmatch(r'[\x21-\x7e]{1,200}',source_id):raise ValueError
-   out['asset']=source_id
-  if rev:
-   t=instant(rev);out['rev']=(t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)).astimezone(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.%fZ')
-  if taken:out['taken']=instant(taken).replace(tzinfo=None).isoformat(timespec='seconds')
-  if location:
-   lat,lon=(float(v) for v in location.split(','))
-   if not (math.isfinite(lat) and math.isfinite(lon) and abs(lat)<=90 and abs(lon)<=180):raise ValueError
-   if lat or lon:out.update(lat=lat,lon=lon)
- except (ValueError,TypeError,OverflowError):raise ValueError('Check the details sent with the file: its source id, edit time, capture time or location')
- if ('asset' in out)!=('rev' in out):raise ValueError('A source id and its edit time are sent together')
- return out
-def span(a,b):
- """A range of days in words, as event titles carry it: 7–13 December 2026."""
- if a==b:return f'{a.day} {MONTHS[a.month-1]} {a.year}'
- if a.year!=b.year:return f'{a.day} {MONTHS[a.month-1]} {a.year} — {b.day} {MONTHS[b.month-1]} {b.year}'
- if a.month==b.month:return f'{a.day}–{b.day} {MONTHS[a.month-1]} {a.year}'
- return f'{a.day} {MONTHS[a.month-1]} — {b.day} {MONTHS[b.month-1]} {b.year}'
-def title_source(event):
- """Keep every explicit or ambiguous title. Compare legacy text byte for byte."""
- if 'titleSource' in event:
-  return 'auto' if event['titleSource']=='auto' else 'person'
- try:
-  start,end=(dt.date.fromisoformat(event[k]) for k in ('start','end'))
- except (TypeError,KeyError,ValueError):
-  return 'person'
- if end<start:return 'person'
- place=event.get('place','')
- if place in ('',PLACE_UNSET,NO_LOCATION):place='Family day' if start==end else 'Family days'
- return 'auto' if event.get('title')==f'{place} · {span(start,end)}' else 'person'
-
-def regroup_fields(event,title,place,kind):
- # Never use a regrouping request to rename a manual destination. An
- # explicit rename goes through the versioned event editor.
- origin=title_source(event)
- event['titleSource']=origin
- before=(event.get('title'),event.get('place',''),event.get('kind'))
- if origin=='auto':event['title']=title.strip()[:200]
- event['place']=(place or event.get('place',''))[:200]
- if kind in ('day','trip'):event['kind']=kind
- # The Ukrainian title and the place-list mark describe the old name, so they go with it.
- if (event.get('title'),event.get('place',''),event.get('kind'))!=before:
-  event.pop('titleUk',None);event.pop('placeSource',None)
- return origin=='auto'
-
 # An import that is still at work: its files are being checked, or its app has not finished the batch. The album has not
 # chosen yet which of these photos need a person. A batch that an app left open for a day counts as given up.
 ARRIVING="""SELECT b.id FROM upload_batches b WHERE b.published=0 AND (json_type(b.payload,'$.import')='object' AND b.created>?
  OR EXISTS(SELECT 1 FROM upload_files q WHERE q.batch=b.id AND q.status IN ('queued','processing')))"""
 def day_ago():return (dt.datetime.now(dt.timezone.utc)-dt.timedelta(days=1)).isoformat()
-class TripDoubt(ValueError):
- """Photos were refused for a trip. `photos` is {photo id: 'home' | 'nobody'}; the caller may confirm them with onTrip."""
- message='Some photos do not look like part of this trip: they were taken at home or show nobody who travelled. Add them to another event, or confirm that they were taken on the trip'
- def __init__(self,photos):
-  super().__init__(self.message);self.photos=photos
 def stacks_follow(con,source,into,moved):
  """Keep stacks of similar photos with their photos when the photos `moved` leave the event `source` for `into`.
  A stack that moves whole goes along. A stack that is split stays with its shown photo and keeps the photos on
@@ -632,33 +504,6 @@ def stacks_follow(con,source,into,moved):
   if not others:con.execute('DELETE FROM photo_stacks WHERE id=?',(ident,))
   else:con.execute('UPDATE photo_stacks SET event=?,alternate=?,members=? WHERE id=?',(into if cover in moved else source,others[0],json.dumps([cover,*others]),ident))
  return touched
-
-def point_inside(x,y,ring):
- result=False;j=len(ring)-1
- for i,(xi,yi,*_) in enumerate(ring):
-  xj,yj=ring[j][:2]
-  if (yi>y)!=(yj>y) and x<(xj-xi)*(y-yi)/(yj-yi)+xi:result=not result
-  j=i
- return result
-
-def metadata(im,known):
- """Date, place and names inside a photo. `known`: FamilyRules.aliases of the album."""
- exif=im.getexif();nested=exif.get_ifd(34665) if 34665 in exif else {}
- date=capture_date(nested.get(36867) or exif.get(36867) or nested.get(36868))
- data={'date':date,'people':[],'selections':[]}
- # Only known labels are accepted; missing face metadata is never inferred.
- iptc=IptcImagePlugin.getiptcinfo(im) or {};keywords=iptc.get((2,25),[])
- if not isinstance(keywords,list):keywords=[keywords]
- for word in keywords:
-  name=word.decode('utf-8',errors='replace') if isinstance(word,bytes) else str(word)
-  if unicodedata.normalize('NFC',name).lower() in known:data['people'].append(name)
- data.update(_embedded_location(im,exif))
- return data
-
-def edited_event(event):
- """A trip that gains another photo or changes to a day is no longer a short trip."""
- if event.get('kind')!='trip' or len(event['photos'])!=1:event.pop('shortTrip',None)
- return json.dumps(event)
 
 def archive_readers():
  """The two functions of the album service that say where the first archive is read from (its files, or the database
