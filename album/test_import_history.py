@@ -164,10 +164,10 @@ class HistoryTests(test_import_connect.KeyTests):
 
     def test_of_two_imports_in_one_second_the_later_one_is_the_last(self):
         body = {'photos': True, 'videos': False, 'members': ['anna'], 'minimum': 1, 'start': None, 'reach': '2026-12-01'}
-        first, second = import_history.told(1000), {**import_history.told(1000), 'failed': 1}
-        days = import_history.after(import_history.empty(), body, set(), first)
-        self.assertEqual(import_history.after(days, body, {'photos'}, second)['last'], second)
-        self.assertEqual(import_history.after(days, body, set(), import_history.told(999))['last'], first)
+        first, second = h.told(1000), {**h.told(1000), 'failed': 1}
+        days = h.after(h.empty(), body, set(), first)
+        self.assertEqual(h.after(days, body, {'photos'}, second)['last'], second)
+        self.assertEqual(h.after(days, body, set(), h.told(999))['last'], first)
 
     def test_a_photo_that_did_not_arrive_whole_holds_the_day(self):
         server = self.start(needed=False)
