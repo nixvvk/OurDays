@@ -134,14 +134,28 @@ public sealed record SavedSearchMemory(
             : baseMem with { On = false, Ticked = null, Found = null };
     }
 
-    public static SavedSearchMemory WithUnticked(SavedSearchMemory? current, IEnumerable<string> relatives)
+    public static SavedSearchMemory WithUnticked(SavedSearchMemory? current, IEnumerable<string> relatives) =>
+        SyncUnticked(current, relatives, []) ?? new SavedSearchMemory();
+
+    /// Merges newly unticked photos into Unticked and removes any photos that the user ticked again.
+    public static SavedSearchMemory? SyncUnticked(
+        SavedSearchMemory? current,
+        IEnumerable<string> untickedRelatives,
+        IEnumerable<string> tickedRelatives)
     {
         var merged = new HashSet<string>(current?.Unticked ?? [], StringComparer.OrdinalIgnoreCase);
-        foreach (string rel in relatives)
+        foreach (string rel in tickedRelatives)
+        {
+            if (!string.IsNullOrWhiteSpace(rel))
+                merged.Remove(rel);
+        }
+        foreach (string rel in untickedRelatives)
         {
             if (!string.IsNullOrWhiteSpace(rel))
                 merged.Add(rel);
         }
+        if (current == null && merged.Count == 0)
+            return null;
         var baseMem = current ?? new SavedSearchMemory();
         string[]? unticked = merged.Count > 0 ? merged.Order(StringComparer.OrdinalIgnoreCase).ToArray() : null;
         string[]? ticked = baseMem.Ticked?.Where(r => !merged.Contains(r)).ToArray();

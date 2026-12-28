@@ -273,6 +273,11 @@
                         <WrapPanel Name="PeopleNav"/>
                     </StackPanel>
                     <StackPanel Name="ReviewPage" Visibility="Collapsed">
+                        <Border x:Name="ReviewSearchNoticeCard" Background="{DynamicResource CardPanelBg}"
+                                BorderBrush="{DynamicResource NoticeFg}" BorderThickness="1"
+                                CornerRadius="8" Padding="12,8" Margin="0,0,0,8" Visibility="Collapsed">
+                            <TextBlock x:Name="ReviewSearchNotice" Foreground="{DynamicResource NoticeFg}" TextWrapping="Wrap"/>
+                        </Border>
                         <WrapPanel>
                             <ComboBox Name="Filter" SelectedIndex="0" Width="172" Margin="0,0,8,0" Padding="6" AutomationProperties.Name="Photo filter">
                                 <ComboBoxItem x:Name="FilterAllItem">All available</ComboBoxItem>

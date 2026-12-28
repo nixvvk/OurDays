@@ -666,9 +666,11 @@ public sealed class Selection
             ? new Dictionary<string, SavedReceipt>(existing.Receipts, StringComparer.Ordinal)
             : new Dictionary<string, SavedReceipt>(StringComparer.Ordinal);
         var knownFiles = Library.Photos.Select(p => p.Relative).ToArray();
-        var searchMemory = removedByUser.Count > 0
-            ? SavedSearchMemory.WithUnticked(existing?.Search, removedByUser.Select(p => p.Relative))
-            : existing?.Search;
+        var activeTicked = chosen.Keys.Concat(aloneOnly.Keys).Concat(tooFew.Keys).Select(p => p.Relative);
+        var searchMemory = SavedSearchMemory.SyncUnticked(
+            existing?.Search,
+            removedByUser.Select(p => p.Relative),
+            activeTicked);
         return new SavedAlbumState(
             SavedAlbumState.VersionFor(Minimum),
             Album.Address.AbsoluteUri,

@@ -191,14 +191,24 @@ static class ImportMediaChecks
         Check(!lookState.CanOfferFamilySearch && !lookState.FamilySearchEnabled && lookState.ShowFamilySearchLearningNote,
             "Learning album must hide family search toggle and show learning note");
 
-        // Silent end keeps answers and formats notice sentence.
+        // Silent end keeps answers and formats notice sentence; unreadable count & HEIC hint also included.
         lookState.ConfigureFamilySearch(connectedWithCode: true, saved: laterSaved, hasUnnamedPhotos: true, learning: false);
-        lookState.ApplyLookResult(new LookResult(LookEnd.Silent, ["u1.jpg", "u2.jpg"], ["u3.jpg"], ["u4.jpg"], new LookProgress(4, 3, 2, 1, false)));
+        lookState.ApplyLookResult(new LookResult(LookEnd.Silent, ["u1.jpg", "u2.jpg"], ["u3.jpg"], ["u4.jpg"],
+            new LookProgress(4, 3, 2, 1, false), UnreadableCount: 2, UnreadableHeicCount: 1));
         string? silentNotice = lookState.FamilySearchNotice(uk: false);
         Check(silentNotice != null
             && silentNotice.Contains("The album does not answer. The next import looks at the rest.")
-            && silentNotice.Contains("3 matches kept so far."),
-            $"Unexpected Silent notice: '{silentNotice}'");
+            && silentNotice.Contains("3 matches kept so far.")
+            && silentNotice.Contains("2 photos could not be opened")
+            && silentNotice.Contains("HEIC"),
+            $"Unexpected Silent+HEIC notice: '{silentNotice}'");
+
+        // Finished with unreadable photo still reports unreadable sentence.
+        lookState.ApplyLookResult(new LookResult(LookEnd.Finished, ["u1.jpg"], [], ["u2.jpg"],
+            new LookProgress(2, 1, 1, 0, false), UnreadableCount: 1, UnreadableHeicCount: 0));
+        string? unreadOnly = lookState.FamilySearchNotice(uk: false);
+        Check(unreadOnly != null && unreadOnly.Contains("1 photo could not be opened") && !unreadOnly.Contains("HEIC"),
+            $"Unexpected Finished+unreadable notice: '{unreadOnly}'");
 
         Console.WriteLine("Windows Fluent media & check state checks (media picker, dates, auto video lookup, single bar, Stop keeps answers, Review now, family look) passed.");
     }

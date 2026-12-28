@@ -84,10 +84,12 @@ public partial class MainWindow
 
         var saved = LoadCurrentSavedAlbum();
         var unticked = CombinedUnticked(selection, saved);
-        bool hasUnnamed = FamilyLookRunner.EligibleUnnamedPhotos(selection, unticked).Length > 0;
+        var alreadySent = FamilyLookRunner.AlreadySentRelatives(selection.Library, ProfileKey(), saved);
+        bool hasUnnamed = FamilyLookRunner.EligibleUnnamedPhotos(selection, unticked, alreadySent).Length > 0;
         bool connectedWithCode = !string.IsNullOrWhiteSpace(client.ConnectedMember);
         mediaState.ConfigureFamilySearch(connectedWithCode, saved, hasUnnamed, learning: false);
         familyLookProbed = false;
+        SyncReviewSearchNotice();
 
         // A folder or export with videos needs no question before looking at local videos.
         if (mediaState.NeedsAutoVideoLookup && !autoVideoLookupStarted && active == null)
@@ -107,12 +109,20 @@ public partial class MainWindow
         if (mediaState == null || selection == null) return;
         var saved = LoadCurrentSavedAlbum();
         var unticked = CombinedUnticked(selection, saved);
-        bool hasUnnamed = FamilyLookRunner.EligibleUnnamedPhotos(selection, unticked).Length > 0;
+        var alreadySent = FamilyLookRunner.AlreadySentRelatives(selection.Library, ProfileKey(), saved);
+        bool hasUnnamed = FamilyLookRunner.EligibleUnnamedPhotos(selection, unticked, alreadySent).Length > 0;
         bool connectedWithCode = !string.IsNullOrWhiteSpace(client.ConnectedMember);
         bool currentOn = mediaState.FamilySearchOn;
         mediaState.ConfigureFamilySearch(connectedWithCode, saved, hasUnnamed, learning: mediaState.FamilySearchLearning);
         if (connectedWithCode && saved?.Search?.On == null)
             mediaState.SetFamilySearchOn(currentOn);
+    }
+
+    internal void SyncReviewSearchNotice()
+    {
+        string? notice = mediaState?.FamilySearchNotice();
+        ReviewSearchNotice.Text = notice ?? "";
+        ReviewSearchNoticeCard.Visibility = !string.IsNullOrWhiteSpace(notice) ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void SyncMediaDateNote()
@@ -253,6 +263,7 @@ public partial class MainWindow
         entryState.SwitchToClassic(rememberPreference: false);
         SyncEntryHostVisibility();
         ShowStep(3);
+        SyncReviewSearchNotice();
     }
 
     internal async Task ProbeFamilyLookAvailabilityAsync()
@@ -420,7 +431,8 @@ public partial class MainWindow
             {
                 var saved = LoadCurrentSavedAlbum();
                 var unticked = CombinedUnticked(selection, saved);
-                var candidates = FamilyLookRunner.EligibleUnnamedPhotos(selection, unticked);
+                var alreadySent = FamilyLookRunner.AlreadySentRelatives(selection.Library, ProfileKey(), saved);
+                var candidates = FamilyLookRunner.EligibleUnnamedPhotos(selection, unticked, alreadySent);
                 var lookFor = LookFor.From(selection);
                 var lookList = store.LookListFor(selection.Album.Address, selection.Album.Info.AlbumId);
                 var runner = FamilyLookRunner.Create(
@@ -452,14 +464,17 @@ public partial class MainWindow
 
                     if (mediaState.BackgroundCheckContinuing)
                     {
-                        // User already moved to Review via "Review selection now"; keep answers quietly.
+                        // User already moved to Review via "Review selection now"; keep answers and update notice quietly.
                         mediaState.FinishCheck();
+                        SyncReviewSearchNotice();
                         return;
                     }
 
-                    if (lookResult.End != LookEnd.Finished)
+                    // Only explicit user Stop returns to Media. Silent, Broken, Tomorrow, and Learning
+                    // proceed on to Review with their sentence and answers so far so named photos are never held up.
+                    if (lookResult.End == LookEnd.Stopped)
                     {
-                        mediaState.FinishCheck();
+                        mediaState.StopCheck();
                         mediaView?.Sync();
                         return;
                     }
@@ -477,6 +492,7 @@ public partial class MainWindow
             else
             {
                 ShowStep(3);
+                SyncReviewSearchNotice();
             }
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)

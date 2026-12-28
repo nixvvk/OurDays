@@ -48,7 +48,9 @@ public sealed record LookResult(
     HashSet<string> Unsure,
     HashSet<string> Unanswered,
     LookProgress Progress,
-    DateTimeOffset? RetryAfterUtc = null);
+    DateTimeOffset? RetryAfterUtc = null,
+    int UnreadableCount = 0,
+    int UnreadableHeicCount = 0);
 
 public enum LookPictureKind { Copy, Nobody, Later }
 public sealed record LookPicture(LookPictureKind Kind, byte[]? Jpeg = null, bool Guess = false)
@@ -260,6 +262,44 @@ public sealed class FamilyLookRunner
             .ToArray();
     }
 
+    public static bool IsHeic(Photo photo) =>
+        photo.Extension is ".heic" or ".heif";
+
+    /// Returns the relative paths of photos in `library` that this app has already sent to this album
+    /// (matching receipt revision with non-failed outcome, or already sent in an active delivery).
+    public static HashSet<string> AlreadySentRelatives(Library library, string localKey, SavedAlbumState? saved)
+    {
+        var sent = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (saved == null) return sent;
+        bool hasReceipts = saved.Receipts.Count > 0;
+        bool hasDelivery = saved.Delivery?.Sent.Length > 0;
+        if (!hasReceipts && !hasDelivery) return sent;
+
+        string key = library.LibraryId(localKey);
+        Dictionary<string, string>? deliveryRevs = hasDelivery
+            ? saved.Delivery!.Sent.ToDictionary(s => s.Id, s => s.Revision, StringComparer.Ordinal)
+            : null;
+
+        foreach (var photo in library.Photos)
+        {
+            string id = Library.Digest(key + "\n" + photo.Relative);
+            if (saved.Receipts.TryGetValue(id, out var receipt)
+                && string.Equals(receipt.Revision, photo.Revision, StringComparison.Ordinal)
+                && !string.Equals(receipt.Outcome, "failed", StringComparison.OrdinalIgnoreCase))
+            {
+                sent.Add(photo.Relative);
+                continue;
+            }
+            if (deliveryRevs != null
+                && deliveryRevs.TryGetValue(id, out string? sentRev)
+                && string.Equals(sentRev, photo.Revision, StringComparison.Ordinal))
+            {
+                sent.Add(photo.Relative);
+            }
+        }
+        return sent;
+    }
+
     public static DateOnly? EffectiveDay(Photo photo)
     {
         if (photo.Data.TakenAt is { } taken)
@@ -297,6 +337,23 @@ public sealed class FamilyLookRunner
         return ImportStateText(uk,
             $"That is enough for one day. An import after {when} looks at the rest.",
             $"На сьогодні досить. Решту перегляне імпорт після {when}.");
+    }
+
+    public static string UnreadableSentence(int unreadableCount, int unreadableHeicCount, bool uk)
+    {
+        if (unreadableCount <= 0) return "";
+        string count = unreadableCount.ToString("N0", CultureInfo.GetCultureInfo(uk ? "uk-UA" : "en-US"));
+        string baseText = unreadableCount == 1
+            ? ImportStateText(uk,
+                "1 photo could not be opened and was left for later.",
+                "1 фото не вдалося відкрити — його залишено на потім.")
+            : ImportStateText(uk,
+                $"{count} photos could not be opened and were left for later.",
+                $"Не вдалося відкрити фото ({count}) — їх залишено на потім.");
+        if (unreadableHeicCount <= 0) return baseText;
+        return baseText + " " + ImportStateText(uk,
+            "Install the HEIF and HEVC extensions from Microsoft Store to read iPhone HEIC photos.",
+            "Щоб читати фото HEIC з iPhone, установіть розширення HEIF та HEVC із Microsoft Store.");
     }
 
     private static string ImportStateText(bool uk, string en, string ukText) => uk ? ukText : en;
@@ -385,6 +442,8 @@ public sealed class FamilyLookRunner
 
         int left = findable.Left;
         int readerFailures = 0;
+        int unreadableCount = 0;
+        int unreadableHeicCount = 0;
         bool anyAnswered = false;
         var waiting = new List<(Photo Photo, LookCopy Copy)>();
         var doubtful = new List<Photo>();
@@ -415,6 +474,8 @@ public sealed class FamilyLookRunner
                             onProgress?.Invoke(new LookProgress(total, done, familyCount, unsureCount, false));
                             break;
                         case LookPictureKind.Later:
+                            unreadableCount++;
+                            if (IsHeic(photo)) unreadableHeicCount++;
                             break;
                     }
                 }
@@ -521,7 +582,8 @@ public sealed class FamilyLookRunner
         }
         var finalProgress = new LookProgress(total, done, familySet.Count, unsureSet.Count, false);
         onProgress?.Invoke(finalProgress);
-        return new LookResult(end, familySet, unsureSet, unansweredSet, finalProgress, retryAfterUtc);
+        return new LookResult(end, familySet, unsureSet, unansweredSet, finalProgress, retryAfterUtc,
+            unreadableCount, unreadableHeicCount);
     }
 
     private async Task<T> CallWithSilentRetriesAsync<T>(Func<Task<T>> call, CancellationToken stop)

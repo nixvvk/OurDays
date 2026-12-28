@@ -451,6 +451,8 @@ internal static partial class DesktopUiCheck
                     $"P4 run 12 (media-ui {tag}) failed: {rMedia.Error}");
                 if (tag == "hc")
                     Assert(rMedia.Steps.Contains("media-hc-200-verified"), $"Expected media-hc-200-verified in {tag}");
+                else
+                    Assert(rMedia.Steps.Contains("family-look-all-endings-verified"), $"Expected family-look-all-endings-verified in {tag}");
             }
         }
     }

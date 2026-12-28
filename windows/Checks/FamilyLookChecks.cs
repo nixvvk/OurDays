@@ -135,10 +135,13 @@ static class FamilyLookChecks
         CheckLookScopeAndCache(dir);
         await CheckNoSearchWithoutCodeAndWhileLearningAsync(dir);
         await CheckUntickedNeverSentAgainAsync(dir);
+        CheckRetickedPhotoStaysTicked(dir);
+        await CheckLaterUnreadableAndHeicHintAsync(dir);
+        CheckAlreadySentSkipped(dir);
         await CheckSilentAlbumEndsAfterThreeTriesKeepingAnswersAsync(dir);
         await CheckBinaryFramingBusyReaderLimitAndStopAsync(dir);
 
-        Console.WriteLine("Windows /api/import/look checks (unticked exclusion, toggle memory, code & learning guards, 3-try silent end, framing, cache) passed.");
+        Console.WriteLine("Windows /api/import/look checks (unticked/reticked, toggle memory, code & learning guards, Later+HEIC, alreadySent, 3-try silent end, framing, cache) passed.");
     }
 
     private static void CheckFixtureSizes()
@@ -530,5 +533,157 @@ static class FamilyLookChecks
             Check(res.End == LookEnd.Stopped && res.Family.Count == 1 && res.Unanswered.Count == 2,
                 $"Stop after batch 1 must keep 1 family answer and leave 2 unanswered; got {res.End}/{res.Family.Count}/{res.Unanswered.Count}");
         }
+    }
+
+    private static void CheckRetickedPhotoStaysTicked(string dir)
+    {
+        string photosDir = Path.Combine(dir, "retick-photos");
+        var named = MakeNamedPhoto(photosDir, "named.jpg", "Anna");
+        var unnamed = MakeUnnamedPhoto(photosDir, "unnamed.jpg", day: 12);
+        var dest = MakeDestination();
+        var lib = new Library(photosDir, true, [named, unnamed], 0);
+        var sel = new Selection(lib, dest);
+        sel.Rules["Anna"].Include = DefaultMembers[0];
+        sel.SetIncludeUnlabelled(true);
+        sel.ApplyRules();
+        Check(sel.Reviewed().Length == 2, "Both named and unnamed start chosen");
+
+        // Pre-seed another folder's unticked photo to verify it is not wiped.
+        var prior = sel.ExportState(null) with
+        {
+            Search = new SavedSearchMemory(On: true, Unticked: ["other-folder/kept-out.jpg"])
+        };
+
+        // 1) Untick both photos and export -> both added to Unticked.
+        sel.Remove(named);
+        sel.Remove(unnamed);
+        var afterUntick = sel.ExportState(prior);
+        var unticked1 = SavedSearchMemory.UntickedSet(afterUntick);
+        Check(unticked1.Contains("named.jpg") && unticked1.Contains("unnamed.jpg") && unticked1.Contains("other-folder/kept-out.jpg"),
+            "Unticked photos must be recorded in SavedSearchMemory.Unticked");
+
+        // 2) Restore into a new Selection, then tick both photos again -> export -> restore!
+        var reopened = new Selection(lib, dest);
+        reopened.RestoreFrom(afterUntick);
+        Check(reopened.Reviewed().Length == 0, "Unticked photos stay out after restore");
+
+        reopened.Assign(named, [DefaultMembers[0]], null);
+        reopened.AssignUnlabelled(unnamed, null);
+        var afterRetick = reopened.ExportState(afterUntick);
+        var unticked2 = SavedSearchMemory.UntickedSet(afterRetick);
+        Check(!unticked2.Contains("named.jpg") && !unticked2.Contains("unnamed.jpg"),
+            "Re-ticked photos must be removed from SavedSearchMemory.Unticked");
+        Check(unticked2.Contains("other-folder/kept-out.jpg"),
+            "Unrelated unticked photo from another folder must remain in Unticked");
+
+        // 3) Next start restores both re-ticked photos as chosen!
+        var nextStart = new Selection(lib, dest);
+        nextStart.RestoreFrom(afterRetick);
+        var chosenRels = nextStart.Reviewed().Select(c => c.Photo.Relative).ToHashSet(StringComparer.Ordinal);
+        Check(chosenRels.Contains("named.jpg") && chosenRels.Contains("unnamed.jpg"),
+            $"Re-ticked photos must remain chosen after restore; got [{string.Join(", ", chosenRels)}]");
+    }
+
+    private static async Task CheckLaterUnreadableAndHeicHintAsync(string dir)
+    {
+        string photosDir = Path.Combine(dir, "later-photos");
+        var good = MakeUnnamedPhoto(photosDir, "good.jpg", day: 10);
+        var offline = MakeUnnamedPhoto(photosDir, "offline.jpg", day: 11);
+        var heic = MakeUnnamedPhoto(photosDir, "iphone.heic", day: 12);
+        var list = new LookList(Path.Combine(dir, "later.looks.jsonl"));
+        var people = new LookFor(["anna"], [], 1);
+
+        int postCalls = 0;
+        var sentCounts = new List<int>();
+        var (coded, codedDest) = await ConnectCodedClientAsync((req, _) =>
+        {
+            if (req.Method == HttpMethod.Get)
+                return Task.FromResult(JsonWire(new { members = new[] { "anna" }, left = 100, rule = 1 }));
+            postCalls++;
+            var (head, jpegs) = ParseBinaryLookPayload(req);
+            using (head)
+            {
+                sentCounts.Add(jpegs.Length);
+                string[] answers = Enumerable.Repeat("family", jpegs.Length).ToArray();
+                return Task.FromResult(JsonWire(new { answers, left = 100 - jpegs.Length }));
+            }
+        });
+
+        using (coded)
+        {
+            bool failUnreadable = true;
+            var runner = FamilyLookRunner.Create(coded, codedDest, people, list, (photo, _) =>
+            {
+                if (failUnreadable && photo.Relative is "offline.jpg" or "iphone.heic")
+                    return Task.FromResult(LookPicture.Later);
+                return Task.FromResult(LookPicture.Copy(Encoding.UTF8.GetBytes($"jpg:{photo.Relative}"), false));
+            })!;
+            runner.Delay = (_, _) => Task.CompletedTask;
+
+            // Pass 1: offline.jpg & iphone.heic return Later -> NOT cached as Nobody, reported with HEIC hint!
+            var pass1 = await runner.RunAsync([good, offline, heic], new HashSet<string>());
+            Check(pass1.End == LookEnd.Finished && pass1.Family.Count == 1
+                && pass1.UnreadableCount == 2 && pass1.UnreadableHeicCount == 1
+                && pass1.Unanswered.Contains("offline.jpg") && pass1.Unanswered.Contains("iphone.heic"),
+                $"Pass 1 Later mismatch: end={pass1.End}, unread={pass1.UnreadableCount}/{pass1.UnreadableHeicCount}");
+            string cacheText = File.ReadAllText(list.FilePath);
+            Check(cacheText.Contains("good.jpg") && !cacheText.Contains("offline.jpg") && !cacheText.Contains("iphone.heic"),
+                "Later photos must NOT be cached in .looks.jsonl");
+
+            string hintEn = FamilyLookRunner.UnreadableSentence(2, 1, uk: false);
+            string hintUk = FamilyLookRunner.UnreadableSentence(2, 1, uk: true);
+            Check(hintEn.Contains("2 photos could not be opened") && hintEn.Contains("HEIC") && hintEn.Contains("HEVC"),
+                $"Unexpected EN HEIC unreadable hint: '{hintEn}'");
+            Check(hintUk.Contains("Не вдалося відкрити фото (2)") && hintUk.Contains("HEIC") && hintUk.Contains("HEVC"),
+                $"Unexpected UK HEIC unreadable hint: '{hintUk}'");
+            string noHeicEn = FamilyLookRunner.UnreadableSentence(1, 0, uk: false);
+            Check(noHeicEn.Contains("1 photo could not be opened") && !noHeicEn.Contains("HEIC"),
+                $"Non-HEIC hint must not mention HEIC: '{noHeicEn}'");
+
+            // Pass 2: once drive is back / HEVC extension is installed, BOTH are looked at!
+            failUnreadable = false;
+            var pass2 = await runner.RunAsync([good, offline, heic], new HashSet<string>());
+            Check(pass2.End == LookEnd.Finished && postCalls == 2 && sentCounts.SequenceEqual([1, 2])
+                && pass2.Family.Count == 3 && pass2.UnreadableCount == 0 && pass2.Unanswered.Count == 0,
+                $"Pass 2 must ask the 2 previously-Later photos and finish with 3 family matches");
+        }
+    }
+
+    private static void CheckAlreadySentSkipped(string dir)
+    {
+        string photosDir = Path.Combine(dir, "sent-photos");
+        var sentConfirmed = MakeUnnamedPhoto(photosDir, "sent1.jpg", day: 10);
+        var sentDelivered = MakeUnnamedPhoto(photosDir, "delivered1.jpg", day: 11);
+        var failedPrev = MakeUnnamedPhoto(photosDir, "failed1.jpg", day: 12);
+        var editedSince = MakeUnnamedPhoto(photosDir, "edited1.jpg", day: 13);
+        var fresh = MakeUnnamedPhoto(photosDir, "fresh1.jpg", day: 14);
+
+        var dest = MakeDestination();
+        var lib = new Library(photosDir, true, [sentConfirmed, sentDelivered, failedPrev, editedSince, fresh], 0);
+        var sel = new Selection(lib, dest);
+        const string localKey = "test-profile";
+        string libId = lib.LibraryId(localKey);
+
+        var receipts = new Dictionary<string, SavedReceipt>(StringComparer.Ordinal)
+        {
+            [Library.Digest(libId + "\n" + sentConfirmed.Relative)] = new(sentConfirmed.Revision, "confirmed"),
+            [Library.Digest(libId + "\n" + failedPrev.Relative)] = new(failedPrev.Revision, "failed"),
+            [Library.Digest(libId + "\n" + editedSince.Relative)] = new("2020-01-01T00:00:00.000000Z", "confirmed")
+        };
+        var delivery = new SavedDelivery("run-1", lib.Source, libId, lib.Root, ["b1"],
+            [new SavedSentItem(Library.Digest(libId + "\n" + sentDelivered.Relative), sentDelivered.Revision)]);
+        var saved = sel.ExportState(null) with { Receipts = receipts, Delivery = delivery };
+
+        var alreadySent = FamilyLookRunner.AlreadySentRelatives(lib, localKey, saved);
+        Check(alreadySent.Contains("sent1.jpg") && alreadySent.Contains("delivered1.jpg"),
+            "Already-sent photos from Receipts and Delivery must be identified");
+        Check(!alreadySent.Contains("failed1.jpg") && !alreadySent.Contains("edited1.jpg") && !alreadySent.Contains("fresh1.jpg"),
+            "Failed, edited, and fresh photos must not be marked already sent");
+
+        var eligible = FamilyLookRunner.EligibleUnnamedPhotos(sel, new HashSet<string>(), alreadySent);
+        var rels = eligible.Select(p => p.Relative).ToHashSet(StringComparer.Ordinal);
+        Check(!rels.Contains("sent1.jpg") && !rels.Contains("delivered1.jpg")
+            && rels.Contains("failed1.jpg") && rels.Contains("edited1.jpg") && rels.Contains("fresh1.jpg"),
+            $"EligibleUnnamedPhotos must skip already-sent photos only; got [{string.Join(", ", rels)}]");
     }
 }

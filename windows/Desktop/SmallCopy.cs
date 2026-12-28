@@ -1,4 +1,5 @@
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using OurDays.Import;
@@ -7,9 +8,14 @@ namespace OurDays.Desktop;
 
 /// Builds stripped small JPEG copies (longest side <= 1600 px, <= 2 MB, zero EXIF/GPS metadata)
 /// for POST /api/import/look using native Windows Imaging Component (WPF BitmapDecoder).
+/// - Transient I/O, permission, or missing-codec failures return LookPicture.Later (never cached as Nobody).
+/// - Damaged/corrupt image files return LookPicture.Nobody so one bad file never ends the search.
 internal static class SmallCopy
 {
     private static readonly int[] QualitySteps = [82, 70, 58, 45];
+    private const int WincodecErrComponentNotFound = unchecked((int)0x88982F50);
+    private const int WincodecErrUnsupportedOperation = unchecked((int)0x88982F07);
+    private const int WincodecErrComponentInitializeFailure = unchecked((int)0x88982F8B);
 
     public static Task<LookPicture> ReadAsync(Photo photo, CancellationToken stop) =>
         Task.Run(() => Read(photo, stop), stop);
@@ -37,8 +43,7 @@ internal static class SmallCopy
                 source = new TransformedBitmap(source, new ScaleTransform(scale, scale));
             }
 
-            // Convert to plain Bgra32/Bgr24 pixel buffer if needed and wrap in a metadata-free BitmapFrame
-            // so zero EXIF, GPS, camera or thumbnail metadata ever leaves this PC.
+            // Wrap in a metadata-free BitmapFrame so zero EXIF, GPS, camera or thumbnail metadata ever leaves this PC.
             var cleanFrame = BitmapFrame.Create(source);
             byte[]? encoded = EncodeWithinLimit(cleanFrame, stop);
             if (encoded == null) return LookPicture.Nobody;
@@ -50,12 +55,28 @@ internal static class SmallCopy
         {
             throw;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException
-            or InvalidDataException or FileFormatException or UnreadablePhotoException or ImportProblem)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ImportProblem)
         {
+            // Drive offline, locked file, permissions, or missing Windows codec (e.g. HEVC for HEIC):
+            // leave for later and never cache as Nobody.
+            return LookPicture.Later;
+        }
+        catch (COMException com) when (IsMissingCodecError(com, photo))
+        {
+            return LookPicture.Later;
+        }
+        catch (Exception ex) when (ex is FileFormatException or InvalidDataException or UnreadablePhotoException
+            or COMException or ArgumentException or OverflowException)
+        {
+            // Truly damaged image file: mark as Nobody so one bad file never aborts the search.
             return LookPicture.Nobody;
         }
     }
+
+    internal static bool IsMissingCodecError(COMException com, Photo photo) =>
+        com.HResult == WincodecErrComponentNotFound
+        || (FamilyLookRunner.IsHeic(photo)
+            && com.HResult is WincodecErrUnsupportedOperation or WincodecErrComponentInitializeFailure);
 
     private static BitmapSource ApplyExifOrientation(BitmapFrame frame)
     {

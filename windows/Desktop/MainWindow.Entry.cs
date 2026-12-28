@@ -225,6 +225,7 @@ public partial class MainWindow
             library?.ReleaseArchives();
             familyState?.ClearForNewSource();
             mediaState?.Clear();
+            SyncReviewSearchNotice();
             autoVideoLookupStarted = false;
             familyLookProbed = false;
             ForgetVideos();

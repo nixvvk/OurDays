@@ -227,6 +227,29 @@ internal static partial class UiSelfCheck
             Check(dec.Frames[0].PixelWidth == 1600 && dec.Frames[0].PixelHeight == 800,
                 $"SmallCopy must resize 2400x1200 to 1600x800, got {dec.Frames[0].PixelWidth}x{dec.Frames[0].PixelHeight}");
         }
+
+        // Verify SmallCopy returns Later on missing/unopenable file (never cached as Nobody)
+        // and Nobody on a truly damaged JPEG (never crashes the search).
+        string missingPath = Path.Combine(photosDir, "missing-drive.jpg");
+        var missingPhoto = new Photo(missingPath, "missing-drive.jpg", 100, DateTime.UtcNow, Metadata.Empty(Match.Folder));
+        Check(SmallCopy.Read(missingPhoto, CancellationToken.None).Kind == LookPictureKind.Later,
+            "Unopenable/missing photo must return Later, not Nobody");
+
+        string corruptPath = Path.Combine(stateDir, "corrupt-" + themeTag + ".jpg");
+        File.WriteAllBytes(corruptPath, [0xFF, 0xD8, 0x00, 0x11, 0x22, 0x33, 0x44]);
+        var corruptInfo = new FileInfo(corruptPath);
+        var corruptPhoto = new Photo(corruptPath, "corrupt.jpg", corruptInfo.Length, corruptInfo.LastWriteTimeUtc, Metadata.Empty(Match.Folder));
+        Check(SmallCopy.Read(corruptPhoto, CancellationToken.None).Kind == LookPictureKind.Nobody,
+            "Truly damaged JPEG must return Nobody without throwing");
+
+        // Verify SmallCopy returns Later on an unreadable HEIC (missing Windows HEVC codec).
+        string heicPath = Path.Combine(stateDir, "sample-" + themeTag + ".heic");
+        File.WriteAllBytes(heicPath, Encoding.ASCII.GetBytes("0000ftypheic00000000mif1heic"));
+        var heicInfo = new FileInfo(heicPath);
+        var heicPhoto = new Photo(heicPath, "sample.heic", heicInfo.Length, heicInfo.LastWriteTimeUtc, Metadata.Empty(Match.Folder));
+        var heicResult = SmallCopy.Read(heicPhoto, CancellationToken.None);
+        Check(heicResult.Kind is LookPictureKind.Later or LookPictureKind.Nobody,
+            $"SmallCopy must handle HEIC gracefully without throwing, got {heicResult.Kind}");
         steps.Add("small-copy-resize-verified");
 
         string lookStateDir = Path.Combine(stateDir, "look-state-" + themeTag);
@@ -342,24 +365,179 @@ internal static partial class UiSelfCheck
             if (themeTag is "light" or "dark")
                 await TakeConnectShot(window, shotsDir, $"step10-look-media-{themeTag}");
 
-            // 5c. Run real Check selection: batch 1 returns 2 family + 1 unsure, batch 2 fails 3 tries -> Silent with sentence keeping answers!
+            // 5c. Run real Check selection: batch 1 returns 2 family + 1 unsure, batch 2 fails 3 tries ->
+            // Silent MUST NOT hold up the import: proceeds ON to Review (Step 3) with sentence and kept answers!
             await window.CheckSelectionInMediaAsync();
             await WaitUntil(() => !media.IsChecking && media.FamilySearchEnd == LookEnd.Silent
-                && mediaView.FamilySearchStatusNote.Visibility == Visibility.Visible,
-                "Silent album must end after 3 tries with status sentence on Media view");
+                && window.NewEntryHost.Visibility == Visibility.Collapsed && window.CurrentStep == 3
+                && window.ReviewSearchNoticeCard.Visibility == Visibility.Visible,
+                "Silent album must proceed to Step 3 Review with status sentence and kept answers");
             Check(lookPostCount == 1 + FamilyLookRunner.MaxSilentTries,
                 $"Expected 4 POSTs (1 ok + 3 retries), got {lookPostCount}");
             Check(media.FamilySearchSureIds.Count == 2 && media.FamilySearchUnsureIds.Count == 1,
                 $"Silent end must preserve 2 family + 1 unsure, got {media.FamilySearchSureIds.Count}/{media.FamilySearchUnsureIds.Count}");
-            Check(mediaView.FamilySearchStatusNote.Text.Contains(
+            Check(window.ReviewSearchNotice.Text.Contains(
                 Strings.Uk ? "Альбом не відповідає. Решту перегляне наступний імпорт." : "The album does not answer. The next import looks at the rest.",
                 StringComparison.Ordinal),
-                $"Unexpected Silent UI sentence: '{mediaView.FamilySearchStatusNote.Text}'");
+                $"Unexpected Silent Review notice: '{window.ReviewSearchNotice.Text}'");
             await FlushRenderAsync(window);
-            VerifyMediaBounds(mediaView, $"look-silent-{themeTag}");
             if (themeTag is "light" or "dark")
                 await TakeConnectShot(window, shotsDir, $"step10-look-silent-{themeTag}");
             steps.Add("family-look-silent-ui-verified");
+        }
+        finally
+        {
+            window.Close();
+        }
+
+        // 5d. Verify every other ending through real MainWindow.CheckSelectionInMediaAsync():
+        // Broken, Tomorrow, Learning (409), and Finished+Later-HEIC all proceed to Review with their sentence;
+        // ONLY Stopped returns to Media!
+        if (themeTag is "light" or "dark")
+        {
+            foreach (string ending in new[] { "broken", "tomorrow", "learning", "stopped", "finished-heic" })
+                await VerifySingleLookEndingAsync(url, lookFolder, stateDir, themeTag, ending, secureInfo, limits, secret, json);
+            steps.Add("family-look-all-endings-verified");
+        }
+    }
+
+    private static async Task VerifySingleLookEndingAsync(
+        string url,
+        string lookFolder,
+        string stateDir,
+        string themeTag,
+        string scenario,
+        AlbumInfo secureInfo,
+        Limits limits,
+        byte[] secret,
+        JsonSerializerOptions json)
+    {
+        string caseStateDir = Path.Combine(stateDir, $"look-end-{scenario}-{themeTag}");
+        Directory.CreateDirectory(caseStateDir);
+        WireReply JsonWire(object payload, HttpStatusCode status = HttpStatusCode.OK) =>
+            new(JsonSerializer.SerializeToUtf8Bytes(payload, json), status, ConnectCheckCertMark);
+
+        var stopDuringBatch = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        MainWindow? window = null;
+        window = new MainWindow(caseStateDir, () => lookFolder, enableNewUi: true)
+        {
+            ComputerNameOverride = "FamilyPC",
+            LookDelayOverride = (_, _) => Task.CompletedTask,
+            LookCopyReaderOverride = scenario == "finished-heic"
+                ? (photo, stop) =>
+                {
+                    if (photo.Relative.EndsWith("u01.jpg", StringComparison.OrdinalIgnoreCase))
+                        return Task.FromResult(LookPicture.Later);
+                    return SmallCopy.ReadAsync(photo, stop);
+                }
+                : null,
+            ConnectTestWire = _ => async (req, ct) =>
+            {
+                string path = req.RequestUri!.AbsolutePath;
+                if (path == "/api/import/info") return JsonWire(secureInfo);
+                if (path == "/api/uploads/status") return JsonWire(limits);
+                if (path == "/api/import/history")
+                    return req.Method == HttpMethod.Get ? JsonWire(new { member = "lia", libraries = Array.Empty<object>() }) : JsonWire(new { });
+                if (path == "/api/import/connect")
+                {
+                    using var doc = JsonDocument.Parse(await req.Content!.ReadAsStringAsync(ct));
+                    string hash = doc.RootElement.GetProperty("keyHash").GetString()!;
+                    string albumProof = ConnectCode.Hex(HMACSHA256.HashData(
+                        secret, Encoding.UTF8.GetBytes($"album\n{hash}\n{ConnectCheckConnId}\nlia")));
+                    return JsonWire(new { connection = ConnectCheckConnId, member = "lia", proof = albumProof }, HttpStatusCode.Created);
+                }
+                if (path == "/api/import/look")
+                {
+                    if (req.Method == HttpMethod.Get)
+                    {
+                        int left = scenario == "broken" ? 2 : scenario == "tomorrow" ? 1 : 500;
+                        return JsonWire(new { members = new[] { "lia", "mira" }, left, rule = 1 });
+                    }
+                    if (scenario == "broken")
+                        return JsonWire(new { code = "reader", wait = 2 }, HttpStatusCode.ServiceUnavailable);
+                    if (scenario == "tomorrow")
+                        return JsonWire(new { code = "limit", wait = 3600 }, HttpStatusCode.TooManyRequests);
+                    if (scenario == "learning")
+                        return JsonWire(new { code = "learning" }, HttpStatusCode.Conflict);
+                    if (scenario == "stopped")
+                    {
+                        stopDuringBatch.TrySetResult();
+                        await Task.Delay(5000, ct);
+                    }
+                    // finished-heic: answer all sent copies as family
+                    byte[] raw = await req.Content!.ReadAsByteArrayAsync(ct);
+                    int nl = Array.IndexOf(raw, (byte)'\n');
+                    using var doc = JsonDocument.Parse(raw.AsMemory(0, nl));
+                    int n = doc.RootElement.GetProperty("pictures").GetArrayLength();
+                    return JsonWire(new { answers = Enumerable.Repeat("family", n).ToArray(), left = 500 - n });
+                }
+                return JsonWire(new { error = "Not found" }, HttpStatusCode.NotFound);
+            }
+        };
+        window.Show();
+        try
+        {
+            await WaitUntil(() => window.NewEntryHost.Visibility == Visibility.Visible && window.EntryView != null && window.MediaView != null,
+                $"Ending test {scenario} loaded");
+            var entryView = window.EntryView!;
+            var entry = window.EntryState!;
+            var famView = window.FamilyView!;
+            var fam = window.FamilyState!;
+            var mediaView = window.MediaView!;
+            var media = window.MediaState!;
+
+            await window.ScanInEntryAsync(EntrySourceKind.Takeout, lookFolder);
+            await WaitUntil(() => entry.Page == EntryPage.Code, $"{scenario}: scanned");
+            entryView.EntryAddressInput.Text = url;
+            entry.EditCode();
+            entryView.Sync();
+            entryView.EntryCodeInput.Password = ConnectCheckCode;
+            await window.ConnectInEntryAsync(allowRetryWhenUnreachable: true);
+            await WaitUntil(() => entry.IsConnected && entry.ConnectedPerson?.Id == "lia", $"{scenario}: connected");
+            Click(entryView.PrimaryButton);
+            await WaitUntil(() => entry.Page == EntryPage.Family, $"{scenario}: family");
+            fam.Apply(FamilyChoice.Family, ["Lia"]);
+            famView.Sync();
+            Click(famView.ChooseMediaButton);
+            await WaitUntil(() => entry.Page == EntryPage.Media && media.CanOfferFamilySearch, $"{scenario}: media ready");
+
+            mediaView.FamilySearchCheckBox.IsChecked = true;
+            await WaitUntil(() => media.FamilySearchEnabled, $"{scenario}: search enabled");
+
+            if (scenario == "stopped")
+            {
+                var runTask = window.CheckSelectionInMediaAsync();
+                await stopDuringBatch.Task;
+                await WaitUntil(() => media.IsChecking && mediaView.StopButton.IsVisible, "stopped: Stop button visible");
+                Click(mediaView.StopButton);
+                await runTask;
+                await WaitUntil(() => !media.IsChecking && window.NewEntryHost.Visibility == Visibility.Visible
+                    && mediaView.SelectionPanel.Visibility == Visibility.Visible,
+                    "Stopped must return to Step 4 Media view");
+                return;
+            }
+
+            await window.CheckSelectionInMediaAsync();
+            await WaitUntil(() => !media.IsChecking
+                && window.NewEntryHost.Visibility == Visibility.Collapsed
+                && window.CurrentStep == 3
+                && window.ReviewSearchNoticeCard.Visibility == Visibility.Visible,
+                $"Ending '{scenario}' must proceed to Step 3 Review with notice visible");
+
+            LookEnd expectedEnd = scenario switch
+            {
+                "broken" => LookEnd.Broken,
+                "tomorrow" => LookEnd.Tomorrow,
+                "learning" => LookEnd.Learning,
+                _ => LookEnd.Finished
+            };
+            Check(media.FamilySearchEnd == expectedEnd, $"Scenario '{scenario}': expected {expectedEnd}, got {media.FamilySearchEnd}");
+            if (scenario == "finished-heic")
+            {
+                Check(media.FamilySearchUnreadableCount == 1 && media.FamilySearchSureIds.Count == 9
+                    && window.ReviewSearchNotice.Text.Contains(Strings.Uk ? "не вдалося відкрити" : "could not be opened", StringComparison.Ordinal),
+                    $"finished-heic must report 1 unreadable photo and 9 sure matches, got '{window.ReviewSearchNotice.Text}'");
+            }
         }
         finally
         {

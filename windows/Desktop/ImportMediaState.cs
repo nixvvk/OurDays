@@ -40,6 +40,8 @@ public sealed class ImportMediaState
     public bool FamilySearchWaiting { get; private set; }
     public LookEnd? FamilySearchEnd { get; private set; }
     public DateTimeOffset? FamilySearchRetryAfterUtc { get; private set; }
+    public int FamilySearchUnreadableCount { get; private set; }
+    public int FamilySearchUnreadableHeicCount { get; private set; }
     public HashSet<string> FamilySearchSureIds { get; } = new(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> FamilySearchUnsureIds { get; } = new(StringComparer.OrdinalIgnoreCase);
 
@@ -190,6 +192,8 @@ public sealed class ImportMediaState
         FamilySearchWaiting = false;
         FamilySearchEnd = result.End;
         FamilySearchRetryAfterUtc = result.RetryAfterUtc;
+        FamilySearchUnreadableCount = result.UnreadableCount;
+        FamilySearchUnreadableHeicCount = result.UnreadableHeicCount;
         FamilySearchSureIds.Clear();
         foreach (string id in result.Family) FamilySearchSureIds.Add(id);
         FamilySearchUnsureIds.Clear();
@@ -306,6 +310,8 @@ public sealed class ImportMediaState
         FamilySearchWaiting = false;
         FamilySearchEnd = null;
         FamilySearchRetryAfterUtc = null;
+        FamilySearchUnreadableCount = 0;
+        FamilySearchUnreadableHeicCount = 0;
         FamilySearchSureIds.Clear();
         FamilySearchUnsureIds.Clear();
         IsChecking = false;
@@ -339,24 +345,39 @@ public sealed class ImportMediaState
             FamilySearchUnsureIds.Clear();
             FamilySearchEnd = null;
             FamilySearchRetryAfterUtc = null;
+            FamilySearchUnreadableCount = 0;
+            FamilySearchUnreadableHeicCount = 0;
         }
     }
 
     public string? FamilySearchNotice(bool? uk = null)
     {
-        if (FamilySearchEnd is not { } end || end == LookEnd.Finished) return null;
-        string sentence = FamilyLookRunner.EndSentence(end, FamilySearchRetryAfterUtc, ImportEntryState.IsUkrainian(uk));
-        if (string.IsNullOrWhiteSpace(sentence)) return null;
-        int found = FamilySearchSureIds.Count + FamilySearchUnsureIds.Count;
-        if (found > 0 && end is LookEnd.Silent or LookEnd.Broken or LookEnd.Tomorrow or LookEnd.Stopped)
+        bool isUk = ImportEntryState.IsUkrainian(uk);
+        var parts = new List<string>();
+        if (FamilySearchEnd is { } end && end != LookEnd.Finished)
         {
-            string count = ImportEntryState.FormatCount(found, uk);
-            string kept = found == 1
-                ? ImportEntryState.T(uk, "1 match kept so far.", "Збережено 1 збіг.")
-                : ImportEntryState.T(uk, $"{count} matches kept so far.", $"Збережено збігів: {count}.");
-            return $"{sentence} {kept}";
+            string sentence = FamilyLookRunner.EndSentence(end, FamilySearchRetryAfterUtc, isUk);
+            if (!string.IsNullOrWhiteSpace(sentence))
+            {
+                int found = FamilySearchSureIds.Count + FamilySearchUnsureIds.Count;
+                if (found > 0 && end is LookEnd.Silent or LookEnd.Broken or LookEnd.Tomorrow or LookEnd.Stopped)
+                {
+                    string count = ImportEntryState.FormatCount(found, uk);
+                    string kept = found == 1
+                        ? ImportEntryState.T(uk, "1 match kept so far.", "Збережено 1 збіг.")
+                        : ImportEntryState.T(uk, $"{count} matches kept so far.", $"Збережено збігів: {count}.");
+                    parts.Add($"{sentence} {kept}");
+                }
+                else
+                {
+                    parts.Add(sentence);
+                }
+            }
         }
-        return sentence;
+        string unreadable = FamilyLookRunner.UnreadableSentence(FamilySearchUnreadableCount, FamilySearchUnreadableHeicCount, isUk);
+        if (!string.IsNullOrWhiteSpace(unreadable))
+            parts.Add(unreadable);
+        return parts.Count > 0 ? string.Join(" ", parts) : null;
     }
 
     public string MediaChoiceTitle(bool? uk = null) => MediaMode switch
