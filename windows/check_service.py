@@ -343,7 +343,7 @@ def run_connect(base):
                 folder, None if folder.exists() else family, port=port, this_computer_only=True,
                 document_check=NOT_A_DOCUMENT, apps_port=0)
             self.server.apps.needed = True
-            self.server.admin.configured = lambda: True
+            self.server.admin.accounts.configured = lambda: True
             self.calls = calls = []
             apps = self.server.apps
 
