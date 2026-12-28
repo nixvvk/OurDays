@@ -113,7 +113,18 @@ internal static partial class UiSelfCheck
                 if (path == "/api/import/batches")
                     return JsonWire(new { id = batchId }, HttpStatusCode.Created);
                 if (req.Method == HttpMethod.Get && path == $"/api/uploads/batches/{batchId}")
-                    return JsonWire(new { published = false, files = uploadedIds.Select(id => new { id }).ToArray() });
+                {
+                    object[] files;
+                    lock (uploadedIds)
+                    {
+                        files = uploadedIds.Select((id, idx) => (object)new
+                        {
+                            id,
+                            status = idx < Math.Max(0, uploadedIds.Count - 2) ? "published" : "ready"
+                        }).ToArray();
+                    }
+                    return JsonWire(new { published = allowFinishBg, files });
+                }
                 if (req.Method == HttpMethod.Post && path == $"/api/uploads/batches/{batchId}/files")
                 {
                     string fileId = req.Headers.TryGetValues("X-Upload-Id", out var vals) ? vals.FirstOrDefault() ?? "" : "";
