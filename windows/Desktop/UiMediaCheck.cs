@@ -150,18 +150,21 @@ internal static partial class UiSelfCheck
             Check(media.CheckDone == 816 && mediaView.ReviewNowButton.IsVisible,
                 "Resumed check must reuse 816 saved answers");
 
-            // Clicking "Review selection now" hands off to Review while keeping background search alive.
+            // Clicking "Review selection now" hands off to Fluent Step 11 Review while keeping background search alive.
             Click(mediaView.ReviewNowButton);
-            await WaitUntil(() => window.NewEntryHost.Visibility == Visibility.Collapsed && window.CurrentStep == 3,
-                "Review selection now opened Step 3 Review");
+            await WaitUntil(() => entry.Page == EntryPage.Review && ReferenceEquals(window.NewEntryHost.Content, window.ReviewView),
+                "Review selection now opened Fluent Step 11 Review");
             Check(media.BackgroundCheckContinuing && media.SavedAnswersCount == 816,
                 "Background search and saved answers must remain alive during Review");
             steps.Add("media-review-now-verified");
 
-            // 5. Real end-to-end /api/import/look flow with code, SmallCopy resizing, learning guard, and 3-try Silent end.
+            // 5. Real end-to-end /api/import/look flow with code, SmallCopy resizing, learning guard, and all endings.
             await VerifyFamilyLookUiAsync(url, stateDir, shotsDir, themeTag, steps);
 
-            return $"Step 10 Fluent media, check & family look ({themeTag}, {(Strings.Uk ? "UK" : "EN")}) verified";
+            // 6. Step 11 Fluent Review grid, Large view, and non-disruptive live tail-append from "Review selection now".
+            await VerifyReviewUiAsync(url, stateDir, shotsDir, themeTag, steps);
+
+            return $"Step 10+11 Fluent media, family look & review ({themeTag}, {(Strings.Uk ? "UK" : "EN")}) verified";
         }
         finally
         {
@@ -366,20 +369,21 @@ internal static partial class UiSelfCheck
                 await TakeConnectShot(window, shotsDir, $"step10-look-media-{themeTag}");
 
             // 5c. Run real Check selection: batch 1 returns 2 family + 1 unsure, batch 2 fails 3 tries ->
-            // Silent MUST NOT hold up the import: proceeds ON to Review (Step 3) with sentence and kept answers!
+            // Silent MUST NOT hold up the import: proceeds ON to Fluent Review with notice banner and kept answers!
+            var reviewView = window.ReviewView!;
             await window.CheckSelectionInMediaAsync();
             await WaitUntil(() => !media.IsChecking && media.FamilySearchEnd == LookEnd.Silent
-                && window.NewEntryHost.Visibility == Visibility.Collapsed && window.CurrentStep == 3
-                && window.ReviewSearchNoticeCard.Visibility == Visibility.Visible,
-                "Silent album must proceed to Step 3 Review with status sentence and kept answers");
+                && entry.Page == EntryPage.Review && ReferenceEquals(window.NewEntryHost.Content, reviewView)
+                && reviewView.ReviewBannerCard.Visibility == Visibility.Visible,
+                "Silent album must proceed to Fluent Review with status sentence and kept answers");
             Check(lookPostCount == 1 + FamilyLookRunner.MaxSilentTries,
                 $"Expected 4 POSTs (1 ok + 3 retries), got {lookPostCount}");
             Check(media.FamilySearchSureIds.Count == 2 && media.FamilySearchUnsureIds.Count == 1,
                 $"Silent end must preserve 2 family + 1 unsure, got {media.FamilySearchSureIds.Count}/{media.FamilySearchUnsureIds.Count}");
-            Check(window.ReviewSearchNotice.Text.Contains(
+            Check(reviewView.ReviewBannerText.Text.Contains(
                 Strings.Uk ? "Альбом не відповідає. Решту перегляне наступний імпорт." : "The album does not answer. The next import looks at the rest.",
                 StringComparison.Ordinal),
-                $"Unexpected Silent Review notice: '{window.ReviewSearchNotice.Text}'");
+                $"Unexpected Silent Review notice: '{reviewView.ReviewBannerText.Text}'");
             await FlushRenderAsync(window);
             if (themeTag is "light" or "dark")
                 await TakeConnectShot(window, shotsDir, $"step10-look-silent-{themeTag}");
@@ -517,12 +521,13 @@ internal static partial class UiSelfCheck
                 return;
             }
 
+            var reviewView = window.ReviewView!;
             await window.CheckSelectionInMediaAsync();
             await WaitUntil(() => !media.IsChecking
-                && window.NewEntryHost.Visibility == Visibility.Collapsed
-                && window.CurrentStep == 3
-                && window.ReviewSearchNoticeCard.Visibility == Visibility.Visible,
-                $"Ending '{scenario}' must proceed to Step 3 Review with notice visible");
+                && entry.Page == EntryPage.Review
+                && ReferenceEquals(window.NewEntryHost.Content, reviewView)
+                && reviewView.ReviewBannerCard.Visibility == Visibility.Visible,
+                $"Ending '{scenario}' must proceed to Fluent Review with notice visible");
 
             LookEnd expectedEnd = scenario switch
             {
@@ -535,8 +540,8 @@ internal static partial class UiSelfCheck
             if (scenario == "finished-heic")
             {
                 Check(media.FamilySearchUnreadableCount == 1 && media.FamilySearchSureIds.Count == 9
-                    && window.ReviewSearchNotice.Text.Contains(Strings.Uk ? "не вдалося відкрити" : "could not be opened", StringComparison.Ordinal),
-                    $"finished-heic must report 1 unreadable photo and 9 sure matches, got '{window.ReviewSearchNotice.Text}'");
+                    && reviewView.ReviewBannerText.Text.Contains(Strings.Uk ? "не вдалося відкрити" : "could not be opened", StringComparison.Ordinal),
+                    $"finished-heic must report 1 unreadable photo and 9 sure matches, got '{reviewView.ReviewBannerText.Text}'");
             }
         }
         finally

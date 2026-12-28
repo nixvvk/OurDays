@@ -447,12 +447,16 @@ internal static partial class DesktopUiCheck
                     && rMedia.Steps.Contains("media-review-now-verified")
                     && rMedia.Steps.Contains("small-copy-resize-verified")
                     && rMedia.Steps.Contains("family-look-learning-verified")
-                    && rMedia.Steps.Contains("family-look-silent-ui-verified"),
+                    && rMedia.Steps.Contains("family-look-silent-ui-verified")
+                    && rMedia.Steps.Contains("review-one-grid-verified")
+                    && rMedia.Steps.Contains("review-large-view-verified"),
                     $"P4 run 12 (media-ui {tag}) failed: {rMedia.Error}");
                 if (tag == "hc")
-                    Assert(rMedia.Steps.Contains("media-hc-200-verified"), $"Expected media-hc-200-verified in {tag}");
+                    Assert(rMedia.Steps.Contains("media-hc-200-verified") && rMedia.Steps.Contains("review-hc-200-verified"),
+                        $"Expected media+review 200% DPI HC verified in {tag}");
                 else
-                    Assert(rMedia.Steps.Contains("family-look-all-endings-verified"), $"Expected family-look-all-endings-verified in {tag}");
+                    Assert(rMedia.Steps.Contains("family-look-all-endings-verified") && rMedia.Steps.Contains("review-live-append-no-scroll-verified"),
+                        $"Expected family-look endings and live review append verified in {tag}");
             }
         }
     }

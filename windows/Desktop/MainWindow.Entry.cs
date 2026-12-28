@@ -47,6 +47,7 @@ public partial class MainWindow
         NewEntryHost.Content = entryView;
         InitNewFamilyUi();
         InitNewMediaUi();
+        InitNewReviewUi();
         SyncEntryHostVisibility();
         SyncEntryResumeBanner();
     }
@@ -56,6 +57,7 @@ public partial class MainWindow
         entryView?.ApplyFluentTheme();
         familyView?.ApplyFluentTheme();
         mediaView?.ApplyFluentTheme();
+        reviewView?.ApplyFluentTheme();
     }
 
     private void SyncEntryHostVisibility()
@@ -63,6 +65,15 @@ public partial class MainWindow
         if (!newUiEnabled || entryState == null || entryView == null)
         {
             NewEntryHost.Visibility = Visibility.Collapsed;
+            return;
+        }
+        if (entryState.Page == EntryPage.Review && reviewView != null && selection != null && library != null && demo == null)
+        {
+            if (!ReferenceEquals(NewEntryHost.Content, reviewView))
+                AttachReviewGrid();
+            NewEntryHost.Content = reviewView;
+            NewEntryHost.Visibility = Visibility.Visible;
+            reviewView.Sync();
             return;
         }
         if (entryState.Page == EntryPage.Media && mediaView != null && selection != null && library != null && demo == null)
@@ -110,6 +121,7 @@ public partial class MainWindow
         if (!newUiEnabled || entryState == null) return;
         familyState?.ClearForNewSource();
         mediaState?.Clear();
+        reviewState?.Clear();
         autoVideoLookupStarted = false;
         entryState.ResetToSource();
         SyncEntryResumeBanner();
@@ -225,6 +237,7 @@ public partial class MainWindow
             library?.ReleaseArchives();
             familyState?.ClearForNewSource();
             mediaState?.Clear();
+            reviewState?.Clear();
             SyncReviewSearchNotice();
             autoVideoLookupStarted = false;
             familyLookProbed = false;
