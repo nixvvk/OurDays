@@ -91,11 +91,15 @@ internal static partial class UiSelfCheck
             famView.Sync();
             steps.Add("family-people-verified");
 
-            // 4. Send names for approval -> Awaiting approval + Refresh link, then verify Back persistence (#832).
+            // 4. Send names for approval -> Send becomes quiet, Refresh becomes primary, single-line Refresh link, Back persistence (#832).
             Click(famView.SendNamesButton);
             await WaitUntil(() => !fam.Busy && fam.SentNames.Count == 3 && fam.NextAction()?.Kind == FamilyNextKind.Refresh,
                 "Send names for approval persisted 3 sent names and pointed to Refresh");
             await FlushRenderAsync(window);
+            Check(!famView.SendNamesButton.IsEnabled && famView.RefreshAlbumButton.IsEnabled && famView.RefreshAlbumButton.Style != null,
+                "After sending list, Send names must become quiet and Refresh must be the main button");
+            Check(famView.NextActionText.ActualHeight < 34,
+                $"Shorter Refresh link should stay on one line, got height {famView.NextActionText.ActualHeight:F1}");
             VerifyFamilyBounds(famView, $"approval-{themeTag}");
             if (themeTag == "light")
             {
@@ -145,10 +149,10 @@ internal static partial class UiSelfCheck
                 "Hide collapsed folded matched rows");
             steps.Add("family-matches-folded-verified");
 
-            // 6. Choose media hands off cleanly to Step 2 (classic Media/Review until Step 10).
+            // 6. Choose media advances cleanly to Step 4 (Fluent Media page).
             Click(famView.ChooseMediaButton);
-            await WaitUntil(() => window.NewEntryHost.Visibility == Visibility.Collapsed && window.CurrentStep == 2,
-                "Choose media handed off cleanly");
+            await WaitUntil(() => entry.Page == EntryPage.Media && ReferenceEquals(window.NewEntryHost.Content, window.MediaView),
+                "Choose media advanced to Fluent Media page");
             steps.Add("family-choose-media-verified");
 
             return $"Step 9 Fluent family ({themeTag}, {(Strings.Uk ? "UK" : "EN")}) verified";

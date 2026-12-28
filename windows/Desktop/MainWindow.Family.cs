@@ -70,11 +70,9 @@ public partial class MainWindow
             rulesChanged = false;
         }
         SaveChoices();
-        // Step 10 will replace this handoff with the Fluent Media page.
-        entryState.SwitchToClassic(rememberPreference: false);
+        // Advance to Step 4 (Fluent Media & Check page).
+        entryState.EnterMedia();
         SyncEntryHostVisibility();
-        BuildTags();
-        ShowStep(2);
     }
 
     internal async Task SendFamilyNamesAsync()

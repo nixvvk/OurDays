@@ -46,6 +46,7 @@ public partial class MainWindow
         };
         NewEntryHost.Content = entryView;
         InitNewFamilyUi();
+        InitNewMediaUi();
         SyncEntryHostVisibility();
         SyncEntryResumeBanner();
     }
@@ -54,6 +55,7 @@ public partial class MainWindow
     {
         entryView?.ApplyFluentTheme();
         familyView?.ApplyFluentTheme();
+        mediaView?.ApplyFluentTheme();
     }
 
     private void SyncEntryHostVisibility()
@@ -61,6 +63,14 @@ public partial class MainWindow
         if (!newUiEnabled || entryState == null || entryView == null)
         {
             NewEntryHost.Visibility = Visibility.Collapsed;
+            return;
+        }
+        if (entryState.Page == EntryPage.Media && mediaView != null && selection != null && library != null && demo == null)
+        {
+            AttachMediaSelection();
+            NewEntryHost.Content = mediaView;
+            NewEntryHost.Visibility = Visibility.Visible;
+            mediaView.Sync();
             return;
         }
         if (entryState.Page == EntryPage.Family && familyView != null && selection != null && library != null && demo == null)
@@ -99,6 +109,8 @@ public partial class MainWindow
     {
         if (!newUiEnabled || entryState == null) return;
         familyState?.ClearForNewSource();
+        mediaState?.Clear();
+        autoVideoLookupStarted = false;
         entryState.ResetToSource();
         SyncEntryResumeBanner();
         SyncEntryHostVisibility();
@@ -210,6 +222,8 @@ public partial class MainWindow
             });
             library?.ReleaseArchives();
             familyState?.ClearForNewSource();
+            mediaState?.Clear();
+            autoVideoLookupStarted = false;
             ForgetVideos();
             ResetLastImportState();
             libraryReadDay = LocalDay.Today();

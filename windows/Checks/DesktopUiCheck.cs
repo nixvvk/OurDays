@@ -409,6 +409,44 @@ internal static partial class DesktopUiCheck
                 if (tag == "hc")
                     Assert(rFam.Steps.Contains("family-hc-200-verified"), $"Expected family-hc-200-verified in {tag}");
             }
+
+            // 12. Step 10 Fluent Media & Check UI (Light EN, Dark UK, High Contrast 200% DPI + screenshots).
+            foreach (var (theme, tag, uk) in new[] { ("light", "light", false), ("dark", "dark", true), ("high-contrast", "hc", false) })
+            {
+                await using var mediaAlbum = new LoopbackAlbumServer
+                {
+                    AlbumName = "Willow family",
+                    UnlabelledImport = true,
+                    CustomMembers =
+                    [
+                        new { id = "lia", name = "Lia", aliases = Array.Empty<string>(), kind = "person", group = "family" },
+                        new { id = "mira", name = "Mira", aliases = Array.Empty<string>(), kind = "person", group = "family" },
+                        new { id = "theo", name = "Theo", aliases = Array.Empty<string>(), kind = "person", group = "relatives" },
+                        new { id = "alex", name = "Alex", aliases = Array.Empty<string>(), kind = "person", group = "family" }
+                    ]
+                };
+                var mediaArgs = new List<string>
+                {
+                    "--verify-ui", "--url", mediaAlbum.Url, "--folder", familyFolder,
+                    "--state-dir", Path.Combine(parentRoot, $"p4-state-media-{tag}"),
+                    "--mode", "media-ui", "--theme-tag", tag
+                };
+                if (!string.IsNullOrWhiteSpace(shotsDir))
+                {
+                    mediaArgs.Add("--shots-dir");
+                    mediaArgs.Add(shotsDir);
+                }
+                if (uk) mediaArgs.Add("--uk");
+                var rMedia = RunDesktop(exePath, [.. mediaArgs], Path.Combine(parentRoot, $"p4-result-media-{tag}.json"),
+                    new Dictionary<string, string> { ["OURDAYS_WINDOWS_THEME"] = theme });
+                Assert(rMedia.Ok
+                    && rMedia.Steps.Contains("media-selection-verified")
+                    && rMedia.Steps.Contains("media-check-stop-verified")
+                    && rMedia.Steps.Contains("media-review-now-verified"),
+                    $"P4 run 12 (media-ui {tag}) failed: {rMedia.Error}");
+                if (tag == "hc")
+                    Assert(rMedia.Steps.Contains("media-hc-200-verified"), $"Expected media-hc-200-verified in {tag}");
+            }
         }
     }
 

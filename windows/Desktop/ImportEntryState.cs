@@ -12,6 +12,7 @@ public enum EntryPage
     Reading,
     Code,
     Family,
+    Media,
     Classic
 }
 
@@ -70,6 +71,7 @@ public sealed class ImportEntryState
     {
         EntryPage.Code => 2,
         EntryPage.Family => 3,
+        EntryPage.Media => 4,
         _ => 1
     };
 
@@ -331,10 +333,21 @@ public sealed class ImportEntryState
         Page = EntryPage.Classic;
     }
 
-    public bool GoBack()
+    public void EnterMedia()
+    {
+        if (Busy) return;
+        Page = EntryPage.Media;
+    }
+
+    public bool GoBack(bool videosOnly = false)
     {
         if (Busy) return false;
         if (Page == EntryPage.Source) return false;
+        if (Page == EntryPage.Media)
+        {
+            Page = videosOnly ? EntryPage.Code : EntryPage.Family;
+            return true;
+        }
         if (Page == EntryPage.Family)
         {
             Page = EntryPage.Code;

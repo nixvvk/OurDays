@@ -512,6 +512,17 @@ public sealed class ImportFamilyState
         return null;
     }
 
+    public bool HasUnsentRequestedChanges
+    {
+        get
+        {
+            if (Selection == null) return false;
+            var requested = RequestedRules();
+            return requested.Count > 0
+                && requested.Any(r => !sentNames.TryGetValue(r.Label, out var g) || g != requestedGroups[r.Label]);
+        }
+    }
+
     public FamilyNextAction? NextAction(bool? uk = null)
     {
         if (Selection == null || ConflictingLabels().Count > 0 || !CanAdvance) return null;
@@ -543,7 +554,7 @@ public sealed class ImportFamilyState
                 ImportEntryState.T(uk, "Choose a group for the names first.", "Спершу виберіть групу для імен."));
         }
 
-        if (requested.Any(r => !sentNames.TryGetValue(r.Label, out var g) || g != requestedGroups[r.Label]))
+        if (requested.Count > 0 && HasUnsentRequestedChanges)
         {
             return new FamilyNextAction(FamilyNextKind.Send, null,
                 ImportEntryState.T(uk, "Send the names to the album first.", "Спершу надішліть імена до альбому."));
@@ -566,8 +577,8 @@ public sealed class ImportFamilyState
 
         return new FamilyNextAction(FamilyNextKind.Refresh, null,
             ImportEntryState.T(uk,
-                "Approve the names in Admin → Family, then Refresh.",
-                "Схваліть імена в розділі «Керування → Родина», потім натисніть «Оновити»."));
+                "Approve the names in the album, then Refresh.",
+                "Схваліть імена в альбомі й натисніть «Оновити»."));
     }
 
     public string? BlockedReason(bool? uk = null)

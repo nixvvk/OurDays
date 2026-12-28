@@ -72,8 +72,10 @@ static class ImportFamilyChecks
         Check(state.BlockedReason(uk: false) == "Send the names to the album first.", "EN send guidance");
 
         state.RememberSubmission();
-        Check(state.SentNames.Count == 4 && state.NextAction()?.Kind == FamilyNextKind.Refresh,
-            "After sending list, NextAction must point to Refresh");
+        Check(state.SentNames.Count == 4 && !state.HasUnsentRequestedChanges && state.NextAction()?.Kind == FamilyNextKind.Refresh,
+            "After sending list, Send becomes quiet and NextAction points to Refresh");
+        Check(state.NextAction(uk: false)?.Title == "Approve the names in the album, then Refresh.",
+            $"Expected shorter single-line Refresh link, got '{state.NextAction(uk: false)?.Title}'");
 
         // 4. PR #832 regression: Sent names MUST survive Back (re-attaching same source + same albumId + generation)!
         state.Attach(sel, "src-1");
