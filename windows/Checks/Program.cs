@@ -135,6 +135,8 @@ try
     await LibraryDaysChecks.Run(root.FullName);
     await GuessedDateChecks.Run(root.FullName);
     Console.WriteLine("Windows guessed-date X-File-Time checks passed for Takeout, photo folders, scans and old albums.");
+    ImportEntryChecks.Run();
+    Console.WriteLine("Windows Fluent entry state checks (source, folder confirm, access denied, code, offline, same-library) passed.");
 
     // P4: Real WPF MainWindow walk-through (all 5 steps, mid-import window close, Resume import, second run, Ukrainian).
     if (OperatingSystem.IsWindows())

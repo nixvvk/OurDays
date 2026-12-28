@@ -37,6 +37,11 @@ public partial class App : Application
     {
         if (e.Category is UserPreferenceCategory.General or UserPreferenceCategory.Color
             or UserPreferenceCategory.VisualStyle or UserPreferenceCategory.Accessibility)
-            Dispatcher.InvokeAsync(() => Theme.Sync(Resources));
+            Dispatcher.InvokeAsync(() =>
+            {
+                Theme.Sync(Resources);
+                foreach (Window w in Windows)
+                    if (w is MainWindow mw) mw.SyncNewEntryTheme();
+            });
     }
 }

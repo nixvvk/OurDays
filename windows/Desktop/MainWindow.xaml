@@ -387,5 +387,6 @@
                 </Grid>
             </ScrollViewer>
         </DockPanel>
+        <ContentControl x:Name="NewEntryHost" Grid.ColumnSpan="2" Visibility="Collapsed" Panel.ZIndex="10"/>
     </Grid>
 </Window>
