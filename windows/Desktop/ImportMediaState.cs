@@ -165,6 +165,10 @@ public sealed class ImportMediaState
             FamilySearchEnd = LookEnd.Learning;
             FamilySearchWaiting = false;
         }
+        else if (FamilySearchEnd == LookEnd.Learning)
+        {
+            FamilySearchEnd = null;
+        }
     }
 
     public void SetFamilySearchOn(bool on)

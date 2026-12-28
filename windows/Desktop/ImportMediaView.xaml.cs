@@ -328,6 +328,9 @@ public partial class ImportMediaView : UserControl
 
         WhyTimeTitle.Text = T("Why this takes time", "Чому це потребує часу");
         WhyTimeDetail.Text = state.WhyTakesTimeDetail(uk);
+        WhyTimeIcon.Data = Geometry.Parse(state.CheckPhase == MediaCheckPhase.FamilySearch
+            ? "M10.5,4 A6.5,6.5 0 1 1 10.49,4 Z M15.5,15.5 L20,20"
+            : "M4,5 A2,2 0 0 1 6,3 L18,3 A2,2 0 0 1 20,5 L20,17 A2,2 0 0 1 18,19 L6,19 A2,2 0 0 1 4,17 Z M10,8 L16,11 L10,14 Z");
 
         bool showSearchNote = state.CheckPhase == MediaCheckPhase.FamilySearch;
         CheckingSearchNote.Text = state.CanReviewNow

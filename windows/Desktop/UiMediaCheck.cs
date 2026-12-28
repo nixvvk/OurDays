@@ -323,15 +323,18 @@ internal static partial class UiSelfCheck
                 "Learning album must hide FamilySearchCheckBox and show learning note");
             await FlushRenderAsync(window);
             VerifyMediaBounds(mediaView, $"look-learning-{themeTag}");
+            if (themeTag == "light")
+                await TakeConnectShot(window, shotsDir, $"step10-look-learning-{themeTag}");
             steps.Add("family-look-learning-verified");
 
-            // 5b. Album ready -> probe shows FamilySearchCheckBox (default OFF on first import), toggle ON persists!
+            // 5b. Album ready -> probe shows FamilySearchCheckBox (default OFF on first import, no stale learning note!), toggle ON persists!
             albumLearning = false;
             await window.ProbeFamilyLookAvailabilityAsync();
             await WaitUntil(() => media.CanOfferFamilySearch && mediaView.FamilySearchCheckBox.Visibility == Visibility.Visible,
                 "Ready coded album shows FamilySearchCheckBox");
-            Check(!media.FamilySearchOn && mediaView.FamilySearchCheckBox.IsChecked == false,
-                "First import must default FamilySearchCheckBox OFF");
+            Check(!media.FamilySearchOn && mediaView.FamilySearchCheckBox.IsChecked == false
+                && mediaView.FamilySearchStatusNote.Visibility == Visibility.Collapsed,
+                "First import must default FamilySearchCheckBox OFF with no stale status note");
             mediaView.FamilySearchCheckBox.IsChecked = true;
             await WaitUntil(() => media.FamilySearchOn && media.FamilySearchEnabled, "Toggled FamilySearchCheckBox ON");
             await FlushRenderAsync(window);
