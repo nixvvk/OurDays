@@ -9,12 +9,14 @@ from urllib.parse import parse_qs,quote,urlsplit,unquote
 if __package__:
  from . import admin_cookies,document_scan,downloads,error_log,held_names,import_review,home_rules,photo_shoots,photo_turns,privacy_scan,private_answers,space,stills,unreadable_files
  from .database import _readonly_db,_writable_db,now,opened
+ from .versions import check_compatible,schema_number
  from .backup import (
   Backup,BACKUP_DATABASES,BACKUP_EVERY,BACKUP_FOLDER,BACKUP_MARK,BACKUP_README,BACKUP_RETRY,BACKUP_SILENCE,BAD_CATALOG,CHANGED_CATALOG,MISSING_SOURCE,OUTSIDE_ASSETS,PENDING_UPLOADS,
   archive_digests,backup_directory,backup_opener,backup_write,catalog_file,check_archive_copy,file_sha256,media_entry,media_list,missing_originals,same_file,selected_catalog,tree)
 else:
  import admin_cookies,document_scan,downloads,error_log,held_names,import_review,home_rules,photo_shoots,photo_turns,privacy_scan,private_answers,space,stills,unreadable_files
  from database import _readonly_db,_writable_db,now,opened
+ from versions import check_compatible,schema_number
  from backup import (
   Backup,BACKUP_DATABASES,BACKUP_EVERY,BACKUP_FOLDER,BACKUP_MARK,BACKUP_README,BACKUP_RETRY,BACKUP_SILENCE,BAD_CATALOG,CHANGED_CATALOG,MISSING_SOURCE,OUTSIDE_ASSETS,PENDING_UPLOADS,
   archive_digests,backup_directory,backup_opener,backup_write,catalog_file,check_archive_copy,file_sha256,media_entry,media_list,missing_originals,same_file,selected_catalog,tree)
@@ -143,12 +145,6 @@ def store_suggestion(db,event,suggestion,revision):
 ALBUM_VERSION='0.1.0-preview.5'
 SCHEMA_VERSION=18
 
-def schema_number(db):
- version=db.execute('PRAGMA user_version').fetchone()[0]
- if version>SCHEMA_VERSION or version<0:
-  raise RuntimeError(f'Unsupported album database version {version}. This album supports up to {SCHEMA_VERSION}. Use a compatible release or restore a matching backup in a new folder.')
- return version
-
 LAN_NETWORKS=(
  ipaddress.IPv4Network((0xc0a80000,16)),
  *(ipaddress.ip_network(n) for n in ('127.0.0.0/8','10.0.0.0/8','172.16.0.0/12','169.254.0.0/16','::1/128','fc00::/7','fe80::/10')),
@@ -165,17 +161,6 @@ def _loopback_ip(text):
  except ValueError:return False
  if addr.version==6 and addr.ipv4_mapped:addr=addr.ipv4_mapped
  return addr.is_loopback
-
-def check_compatible(path):
- path=Path(path).resolve()
- if not path.is_file():return
- with path.open('rb') as f:header=f.read(100)
- if len(header)>=64 and header[:16]==b'SQLite format 3\x00':
-  version=int.from_bytes(header[60:64],'big',signed=True)
-  if version<0 or version>SCHEMA_VERSION:
-   raise RuntimeError(f'Unsupported album database version {version}. This album supports up to {SCHEMA_VERSION}. Use a compatible release or restore a matching backup in a new folder.')
-  return
- with opened(path.as_uri()+'?mode=ro&immutable=1',uri=True) as db:schema_number(db)
 
 class Store:
  apply_title=staticmethod(apply_title)

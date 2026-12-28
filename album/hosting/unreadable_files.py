@@ -319,10 +319,10 @@ def route(admin, method, path, payload):
         return post_other_copy(admin, payload)
     if path == '/api/admin/tell-us':
         try:
-            from . import shared_edits, tell_us
+            from . import tell_us, versions
         except ImportError:
-            import shared_edits, tell_us
-        return tell_us.done(admin, payload) if method == 'POST' else tell_us.state(admin, shared_edits.ALBUM_VERSION, shared_edits.SCHEMA_VERSION)
+            import tell_us, versions
+        return tell_us.done(admin, payload) if method == 'POST' else tell_us.state(admin, versions.ALBUM_VERSION, versions.SCHEMA_VERSION)
     if path == '/api/admin/grown-up':
         try:
             from . import grown_up

@@ -943,11 +943,9 @@ class UploadStore:
   self.finish_in_background=None
   self.webroot=Path(webroot);self.db=Path(db);self.root=self.db.parent/'uploads'
   if self.db.is_file():
-   try:from . import shared_edits as _se
-   except ImportError:
-    try:import shared_edits as _se
-    except ImportError:_se=None
-   if _se is not None:_se.check_compatible(self.db)
+   try:from .versions import check_compatible
+   except ImportError:from versions import check_compatible
+   check_compatible(self.db)
   for part in ('raw','images','originals'): (self.root/part).mkdir(parents=True,exist_ok=True)
   self.lock=threading.RLock();self.wake=threading.Event();self.stop=threading.Event()
   self._world_lock=threading.Lock()

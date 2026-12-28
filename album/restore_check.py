@@ -147,7 +147,7 @@ def verify_processing(db, record, source_schema=None):
     """Use the source schema before any upgrades. No names or object ids in reports."""
     from hosting import processing_backup
     schema = db.execute('PRAGMA user_version').fetchone()[0]
-    from hosting.shared_edits import SCHEMA_VERSION
+    from hosting.versions import SCHEMA_VERSION
     if schema > SCHEMA_VERSION:
         raise BackupFault(f'Backup uses a newer database version {schema}. This release supports up to {SCHEMA_VERSION}.')
     if schema < processing_backup.FIRST_SCHEMA and 'processing' not in record:
