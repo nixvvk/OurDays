@@ -339,9 +339,12 @@ internal static partial class UiSelfCheck
 
             // Verify Review N opens /admin/ and Open album opens album origin.
             Click(sendView.ReviewWaitingButton);
-            Check(openedUrls.Count > 0 && openedUrls[^1].EndsWith("/admin/", StringComparison.Ordinal),
+            await WaitUntil(() => openedUrls.Count >= 1, "Review button dispatched OpenUrl");
+            Check(openedUrls[^1].EndsWith("/admin/", StringComparison.Ordinal),
                 $"Expected Review button to open /admin/, got '{openedUrls.LastOrDefault()}'");
+            int beforeOpen = openedUrls.Count;
             Click(sendView.OpenAlbumPrimaryButton);
+            await WaitUntil(() => openedUrls.Count > beforeOpen, "Open album button dispatched OpenUrl");
             Check(Uri.TryCreate(openedUrls[^1], UriKind.Absolute, out var openedOrigin) && openedOrigin.AbsolutePath == "/",
                 $"Expected Open album button to open album origin, got '{openedUrls[^1]}'");
             steps.Add("step12-finished-verified");
