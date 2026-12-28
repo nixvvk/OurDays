@@ -220,6 +220,19 @@ def extract_hosting_tables(hosting_sources):
     return tables
 
 
+def table_routes(text):
+    """The addresses of the table in admin_routes.py, without those with a part that differs, like the number of a photo."""
+    found, waiting = set(), re.findall(r"^    (?:get|post|both)\('([^']+)'", text, flags=re.M)
+    while waiting:
+        address = waiting.pop()
+        choice = re.search(r'\((?:\?:)?([a-z/|-]+)\)', address)
+        if choice:
+            waiting += [address[:choice.start()] + word + address[choice.end():] for word in choice[1].split('|')]
+        elif re.fullmatch('[a-z0-9/-]+', address):
+            found.add('/api/admin/' + address)
+    return found
+
+
 def coverage():
     """Everything a reader would look up must be on its reference page."""
     hosting_dir = ROOT / 'album/hosting'
@@ -227,6 +240,7 @@ def coverage():
     hosting_texts = [p.read_text(encoding='utf-8') for p in hosting_files]
     service = read('album/hosting/shared_edits.py') + read('album/hosting/uploads.py')
     routes = {r.rstrip('/') for r in re.findall(r"(?<![A-Za-z])'(/api/[a-z][a-z0-9/.-]*)'", '\n'.join(hosting_texts))}
+    routes |= table_routes('\n'.join(hosting_texts))
     check_routes('reference/http-api.md', routes - {'/api/admin', '/api/import', '/api/uploads'})
     tables = extract_hosting_tables(hosting_texts)
     check_code_identifiers('reference/data-model.md', tables, 'table')

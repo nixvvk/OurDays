@@ -67,11 +67,15 @@ class Store:
     if db.execute('PRAGMA journal_mode').fetchone()[0].lower()!='wal':db.execute('PRAGMA journal_mode=WAL')
     db.execute('PRAGMA synchronous=NORMAL')
     db.execute('PRAGMA busy_timeout=15000')
-   self.upgrade(db)
-   if _writable_db(self.db):self.ensure_revision_triggers(db)
-   try:from . import people_generation
-   except ImportError:import people_generation
-   people_generation.observe(db)
+   self.create_tables(db,_writable_db(self.db))
+ @classmethod
+ def create_tables(cls,db,writable=True):
+  """The tables, triggers and indexes of the album without its uploads, also from an older version of the database."""
+  cls.upgrade(db)
+  if writable:cls.ensure_revision_triggers(db)
+  try:from . import people_generation
+  except ImportError:import people_generation
+  people_generation.observe(db)
  @classmethod
  def ensure_revision_triggers(cls,db):
   db.execute('CREATE TABLE IF NOT EXISTS person_grown_up(member TEXT PRIMARY KEY,since INTEGER NOT NULL)')

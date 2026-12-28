@@ -157,6 +157,10 @@ def _track(db, ident):
     return dict(zip(COLUMNS, row))
 
 
+def removed_table(db):
+    db.execute('CREATE TABLE IF NOT EXISTS music_removed(file TEXT PRIMARY KEY)')
+
+
 def upload(store, handler):
     if not IMPORTING.acquire(blocking=False):
         raise RuntimeError('Another track is being checked. Try again shortly.')
@@ -213,7 +217,7 @@ def request(store, method, ident, delete, body):
             return {'error':'Remove this track from approved highlights and stop any active export first', 'usedBy': busy}
         db.execute('DELETE FROM music_track WHERE id=?', (ident,))
         # Only an explicit deletion may prune the final backed-up file. Keep no track names here.
-        db.execute('CREATE TABLE IF NOT EXISTS music_removed(file TEXT PRIMARY KEY)')
+        removed_table(db)
         db.execute('INSERT INTO music_removed VALUES(?)', (path.name,))
     # A backup may still need the old snapshot. Do not remove its source until copying finishes.
     store.backup.unlink_music(path)

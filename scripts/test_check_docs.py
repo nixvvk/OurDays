@@ -176,6 +176,20 @@ class CheckDocsTests(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertTrue(any('/api/admin/login' in p for p in problems), problems)
 
+    def test_an_address_in_the_table_of_routes_needs_its_heading(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            make_repo(repo)
+            (repo / 'album/hosting/admin_routes.py').write_text(
+                "TABLE = (\n    get('login', a),\n    post('stacks/(?:decide|undo)', b, kb=4),\n"
+                "    get('media/{photo}/(full|preview)', c),\n    post('events/**', d),\n)\n", encoding='utf-8')
+            code, problems, _ = run_checker(repo)
+            self.assertEqual(code, 1)
+            missing = [p for p in problems if '/api/' in p]
+            self.assertEqual(len(missing), 2, problems)
+            for address in ('/api/admin/stacks/decide', '/api/admin/stacks/undo'):
+                self.assertTrue(any(address in p for p in missing), problems)
+
     def test_verified_must_be_an_existing_git_revision(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)

@@ -6,7 +6,7 @@ import types
 import unittest
 from unittest.mock import patch
 
-from hosting import home_refs, home_rules
+from hosting import home_refs, home_rules, schema
 
 
 def _test_stacks_follow(db, source, into, moved):
@@ -35,36 +35,7 @@ def _test_stacks_follow(db, source, into, moved):
 
 def make_db():
     db = sqlite3.connect(':memory:')
-    db.executescript("""
-        CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL, at TEXT NOT NULL);
-        CREATE TABLE upload_events(id TEXT PRIMARY KEY, payload TEXT NOT NULL);
-        CREATE TABLE trip_questions(photo TEXT PRIMARY KEY, payload TEXT NOT NULL);
-        CREATE TABLE edits(id TEXT PRIMARY KEY, payload TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0, at TEXT NOT NULL DEFAULT '');
-        CREATE TABLE photo_dates(photo TEXT PRIMARY KEY, source TEXT NOT NULL, target TEXT NOT NULL, at TEXT NOT NULL DEFAULT '');
-        CREATE TABLE home_undo(token TEXT PRIMARY KEY, payload TEXT NOT NULL);
-        CREATE TABLE admin_log(id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, action TEXT, photo TEXT, event TEXT, kind TEXT, admin TEXT);
-        CREATE TABLE photo_stacks(
-            id TEXT PRIMARY KEY, event TEXT NOT NULL, cover TEXT NOT NULL, alternate TEXT NOT NULL,
-            batch TEXT NOT NULL, members TEXT NOT NULL DEFAULT '', score REAL,
-            at TEXT NOT NULL DEFAULT '', picked TEXT NOT NULL DEFAULT '');
-        CREATE TABLE series(
-            id TEXT PRIMARY KEY, event TEXT NOT NULL, photos TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'open',
-            created_at TEXT NOT NULL, decided_at TEXT NOT NULL DEFAULT '', admin TEXT NOT NULL DEFAULT '',
-            proposed TEXT NOT NULL DEFAULT '', kept TEXT NOT NULL DEFAULT '');
-        CREATE TABLE event_series_choices(
-            id INTEGER PRIMARY KEY AUTOINCREMENT, event TEXT NOT NULL, photos TEXT NOT NULL, kept TEXT NOT NULL,
-            action TEXT NOT NULL, admin TEXT NOT NULL, revision INTEGER NOT NULL, at TEXT NOT NULL,
-            source TEXT NOT NULL DEFAULT 'event');
-        CREATE TABLE event_cover_vote(
-            id INTEGER PRIMARY KEY AUTOINCREMENT, event TEXT UNIQUE NOT NULL, photo TEXT NOT NULL,
-            delta TEXT NOT NULL, actor TEXT NOT NULL);
-        CREATE TABLE cover_examples(event TEXT PRIMARY KEY, version INTEGER, choices TEXT);
-        CREATE TRIGGER forget_cover_choices AFTER DELETE ON event_cover_vote
-        BEGIN DELETE FROM cover_examples WHERE event=OLD.event; END;
-        CREATE TABLE automatic_cover(event TEXT PRIMARY KEY, photo TEXT, version INTEGER);
-        CREATE TRIGGER expire_automatic AFTER INSERT ON event_cover_vote
-        BEGIN DELETE FROM automatic_cover WHERE event=NEW.event; END;
-    """)
+    schema.create(db)
     return db
 
 

@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from re import _parser as sre
 from pathlib import Path
+from hosting import admin_routes
 from test_admin_base import HAVE_IMAGES, AdminBase, admin_cookie
 
 HOSTING = Path(__file__).parent / 'hosting'
@@ -22,26 +23,32 @@ KB = 1024
 RULES = {
     'anybody at home': {4: 'session login logout setup'},
     'an administrator': {
-        4: """accounts accounts/add accounts/password accounts/remove album-deletions backup backup/other-copy backup/run
-            dates dates/apply dates/preview dates/undo delete document-scan event-covers event-series/* event-series/*/decide
-            event-series/*/undo grown-up held held/add held/confirm held/name-old held/resume-cleared held/undo
-            held-media/** held-media/*/full held-media/*/preview held-media/*/print held-media/*/thumb hidden homes homes/** homes/dismiss-short homes/names/apply homes/names/preview homes/names/undo
-            homes/questions homes/questions/apply homes/questions/undo homes/undo import/people imports
-            imports/dispatch imports/hide imports/preview imports/progress imports/undo inbox media/** media/*/full
-            media/*/preview media/*/thumb music/* music/*/audio
-            music/*/delete optional-tools people people/*/crop people/*/picture people/auto-name
-            people/auto-name/added people/auto-name/audit people/auto-name/back people/auto-name/check
-            people/auto-name/forget people/auto-name/label people/auto-name/recover people/auto-name/remove
-            people/auto-name/seen people/auto-name/toggle people/decide people/other-faces people/other-faces/decide
-            people/relative people/videos pets/scan photo-counts places privacy-scan processing processing/retry ready
-            recognition/results restore restore-event restore-removed-event review series
-            series/decide series/scan series/wider series/wider/decide series/wider/undo settings settings/reset stacks
-            stacks/compact stacks/cover stacks/decide stacks/run stacks/undo tell-us training training/** unreadable
-            unreadable/done upload-media/** upload-media/*/full upload-media/*/play upload-media/*/preview upload-media/*/print
-            upload-media/*/thumb uploads/batches uploads/batches/*/discard videos/** videos/*/date videos/*/frame
-            videos/decide videos/group videos/held videos/keep-out videos/names""",
+        4: """accounts accounts/add accounts/password accounts/remove album-deletions backup backup/other-copy
+            backup/run dates dates/apply dates/preview dates/undo delete document-scan event-covers event-series/*
+            event-series/*/decide event-series/*/undo grown-up held held/add held/confirm held/name-old
+            held/resume-cleared held/undo held-media/** held-media/*/full held-media/*/preview held-media/*/print
+            held-media/*/thumb hidden homes homes/dismiss-short homes/names/apply homes/names/preview homes/names/undo
+            homes/questions homes/questions/apply homes/questions/undo homes/undo import/people import/people/code
+            import/people/code/cancel import/people/confirm import/people/disconnect imports imports/dispatch
+            imports/hide imports/preview imports/progress imports/undo inbox media/** media/*/full media/*/preview
+            media/*/thumb music/* music/*/audio music/*/delete optional-tools people people/*/crop people/*/picture
+            people/auto-name people/auto-name/added people/auto-name/audit people/auto-name/back
+            people/auto-name/check people/auto-name/forget people/auto-name/label people/auto-name/recover
+            people/auto-name/remove people/auto-name/seen people/auto-name/toggle people/decide people/other-faces
+            people/other-faces/decide people/relative people/videos pets/scan photo-counts places privacy-scan
+            processing processing/retry ready recognition/results recognition/results/* recognition/results/undo
+            recognition/results/*/not restore restore-event restore-removed-event review series series/decide
+            series/scan series/wider series/wider/decide series/wider/undo settings settings/reset stacks
+            stacks/compact stacks/cover stacks/decide stacks/run stacks/undo tell-us training training/hidden
+            training/hidden/return training/photo/*/preview training/*/round training/*/runs training/*/answer
+            training/*/back training/*/more training/*/audit training/*/toggle training/*/restore
+            training/*/runs/*/undo unreadable unreadable/done upload-media/** upload-media/*/full upload-media/*/play
+            upload-media/*/preview upload-media/*/print upload-media/*/thumb uploads/batches uploads/batches/*/discard
+            videos/*/date videos/*/frame videos/decide videos/group videos/held videos/keep-out videos/names""",
         32: 'held/decide import/suggestions members pets',
-        64: 'highlights highlights/** homes/place',
+        64: """homes/place highlights highlights/options highlights/* highlights/*/alternatives highlights/*/approve
+            highlights/*/build highlights/*/delete highlights/*/discard highlights/*/items highlights/*/render
+            highlights/*/render/delete highlights/*/render/stop highlights/*/undo highlights/*/unpublish highlights/*/video""",
         128: 'delete-many events/** events/*/merge events/*/move-out events/*/nearby events/*/separate restore-many review/decide',
         192: 'held/add-many',
         512: 'homes/apply homes/preview turns'},
@@ -86,10 +93,11 @@ def sample(choices):
             return chr(value)
 
 
-def in_the_code(folder=HOSTING):
-    """{address: file} of everything in the service that names an address of the admin page. Links that are put
-    together, f'/api/admin/media/{photo}', are for the page and answer nothing."""
-    found = {}
+def in_the_code(folder=HOSTING, table=admin_routes.TABLE):
+    """{address: file} of the table of routes, and of everything else in the service that names an address of the admin
+    page. Links that are put together, f'/api/admin/media/{photo}', are for the page and answer nothing."""
+    found = {address: 'admin_routes.py' for route in table
+             for address in spelled(admin_routes.pattern(route.address).removesuffix('(.*)'))}
     for path in sorted(folder.glob('*.py')):
         tree = ast.parse(path.read_text(encoding='utf-8'))
         links = {id(part) for node in ast.walk(tree) if isinstance(node, ast.JoinedStr) for part in node.values}
@@ -102,11 +110,14 @@ def in_the_code(folder=HOSTING):
 
 def rule(address):
     """The line of RULES for an address in the code. A beginning needs a line with /**, and such a line is good for
-    nothing else: 'people/**' does not cover a new 'people/something'."""
+    nothing else: 'people/**' does not cover a new 'people/something'. And * is good only for the samples of `spelled`,
+    not for a written word: 'highlights/*' does not cover a new 'highlights/something'."""
     if address.endswith('/'):
         return address + '**' if address + '**' in TABLE else None
+    if address in TABLE:
+        return address
     for known in TABLE:
-        if not known.endswith('/**') and re.fullmatch(re.escape(known).replace(r'\*', '[^/]+'), address):
+        if not known.endswith('/**') and re.fullmatch(re.escape(known).replace(r'\*', '(?:a+|A+|[01]+)'), address):
             return known
     return None
 
@@ -119,10 +130,10 @@ class AdminPaths(AdminBase):
         self.port = self.server.server_port
         self.home = f'127.0.0.1:{self.port}'
         self.signed_in = admin_cookie(self.server)
-        # Every line of RULES once, with an x for what differs, and addresses that do not exist.
-        self.rules = {known.replace('**', 'x/y').replace('*', 'x'): line for known, line in TABLE.items()}
+        # Every address of the code, with a sample for what differs, and addresses that do not exist.
+        self.rules = {a + 'x/y' if a.endswith('/') else a: TABLE[rule(a)] for a in in_the_code()}
         self.rules.update({x: ('an administrator', 4 * KB) for x in (
-            'nothing-here', 'people/nothing-here', 'import/people/x', 'recognition/results/undo', 'recognition/results/x/not')})
+            'nothing-here', 'people/nothing-here', 'import/people/x', 'highlights/x/y', 'training/x/y', 'videos/x/y')})
 
     def ask(self, method, address, *, cookie=None, origin=None, size=None, body=b'{}', kind='application/json', **more):
         """(status, answer). `size` is what the request promises to send."""
@@ -160,7 +171,11 @@ class AdminPaths(AdminBase):
                            "if path=='/api/admin/new-tool':pass", "re.fullmatch('/api/admin/stacks/(decide|burn)',path)",
                            "re.fullmatch(r'/api/admin/pets/([0-9]{1,9})/(face|name)',path)"):
                 (Path(folder) / 'new.py').write_text(source, encoding='utf-8')
-                self.assertTrue([a for a in in_the_code(Path(folder)) if rule(a) is None], source)
+                self.assertTrue([a for a in in_the_code(Path(folder), ()) if rule(a) is None], source)
+            (Path(folder) / 'new.py').unlink()
+            for address in ('people/new', 'highlights/new', 'stacks/**', 'pets/{face}/(name|crop)', 'videos/{file}/(?:frame|sound)'):
+                table = (admin_routes.get(address, None),)
+                self.assertTrue([a for a in in_the_code(Path(folder), table) if rule(a) is None], address)
 
     def test_nobody_gets_in_without_signing_in(self):
         self.everywhere(lambda who, method: None if who == 'anybody at home'

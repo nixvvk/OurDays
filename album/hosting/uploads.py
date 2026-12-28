@@ -921,6 +921,58 @@ class PrivacyGate:
    self.close()
    return 'unavailable'
 
+def create_tables(con,writable=True):
+ """The tables, triggers and indexes of uploads. A start of the album runs this each time, so every line leaves what is
+ there alone. The text of a statement is kept by SQLite: a change of its spaces makes a new album differ from an old one."""
+ con.executescript('''
+    CREATE TABLE IF NOT EXISTS pet_visual(file TEXT PRIMARY KEY, candidate INTEGER NOT NULL, vector BLOB NOT NULL);
+    CREATE TABLE IF NOT EXISTS privacy_gate(enabled INTEGER PRIMARY KEY CHECK(enabled=1));
+    CREATE TABLE IF NOT EXISTS upload_batches(id TEXT PRIMARY KEY, created TEXT NOT NULL, payload TEXT NOT NULL, published INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS upload_files(id TEXT PRIMARY KEY,batch TEXT NOT NULL,client TEXT NOT NULL,name TEXT NOT NULL,sha TEXT NOT NULL,status TEXT NOT NULL,payload TEXT NOT NULL,UNIQUE(batch,client));
+    CREATE TRIGGER IF NOT EXISTS delete_pet_visual AFTER DELETE ON upload_files
+      BEGIN DELETE FROM pet_visual WHERE file=OLD.id; END;
+    CREATE TRIGGER IF NOT EXISTS clear_pet_visual AFTER UPDATE OF status ON upload_files
+      WHEN NEW.status IN ('removed','deleted','dismissed','error','duplicate','queued')
+      BEGIN DELETE FROM pet_visual WHERE file=NEW.id; END;
+    CREATE TABLE IF NOT EXISTS upload_events(id TEXT PRIMARY KEY,payload TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS upload_folders(id TEXT PRIMARY KEY,payload TEXT NOT NULL);
+    CREATE VIEW IF NOT EXISTS upload_timeline AS SELECT * FROM upload_events UNION ALL SELECT * FROM upload_folders;
+    CREATE TRIGGER IF NOT EXISTS timeline_edit INSTEAD OF UPDATE OF payload ON upload_timeline BEGIN
+     UPDATE upload_events SET payload=NEW.payload WHERE id=OLD.id;
+     UPDATE upload_folders SET payload=NEW.payload WHERE id=OLD.id;
+    END;
+    CREATE TRIGGER IF NOT EXISTS timeline_remove INSTEAD OF DELETE ON upload_timeline BEGIN
+     DELETE FROM upload_events WHERE id=OLD.id;
+     DELETE FROM upload_folders WHERE id=OLD.id;
+    END;
+    CREATE TABLE IF NOT EXISTS photo_fingerprints(id TEXT PRIMARY KEY,source TEXT NOT NULL,payload TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS removed_photos(id TEXT PRIMARY KEY,sha TEXT,fingerprint TEXT,at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS upload_hints(file TEXT PRIMARY KEY,asset TEXT,rev TEXT,taken TEXT,lat REAL,lon REAL);
+    CREATE TABLE IF NOT EXISTS photo_dates(source TEXT NOT NULL,photo TEXT NOT NULL,target TEXT NOT NULL,day TEXT NOT NULL,PRIMARY KEY(source,photo));
+    CREATE TABLE IF NOT EXISTS date_undo(token TEXT PRIMARY KEY,payload TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS trip_questions(photo TEXT PRIMARY KEY,payload TEXT NOT NULL,
+        later INTEGER NOT NULL DEFAULT 0,visible INTEGER NOT NULL DEFAULT 0,current INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS trip_question_state(id INTEGER PRIMARY KEY CHECK(id=1),source TEXT NOT NULL,
+        version TEXT NOT NULL,deferred TEXT);
+    CREATE TABLE IF NOT EXISTS home_undo(token TEXT PRIMARY KEY,payload TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS trip_name_undo(token TEXT PRIMARY KEY,payload TEXT NOT NULL,at REAL NOT NULL);
+    CREATE TABLE IF NOT EXISTS import_hidden(batch TEXT NOT NULL,photo TEXT PRIMARY KEY,token TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS import_operations(
+      generation INTEGER,operation TEXT,actor TEXT,digest TEXT,receipt TEXT,source TEXT,library TEXT,
+      names TEXT,links TEXT,undone INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(generation,operation));
+    CREATE INDEX IF NOT EXISTS upload_hints_asset ON upload_hints(asset);
+    CREATE INDEX IF NOT EXISTS idx_upload_files_status ON upload_files(status);
+    CREATE INDEX IF NOT EXISTS idx_upload_files_sha ON upload_files(sha);
+    CREATE INDEX IF NOT EXISTS idx_removed_photos_sha ON removed_photos(sha);
+   ''')
+ try:from . import import_queue,people_generation,processing,videos
+ except ImportError:import import_queue,people_generation,processing,videos
+ import_queue.initialize(con)
+ videos.create_table(con)
+ processing.observe(con)
+ people_generation.observe(con)
+ if writable:ensure_upload_revision_triggers(con)
+
 class UploadStore:
  screening=None
  upload_room=MAX_FILE+512*1024**2
@@ -970,56 +1022,7 @@ class UploadStore:
     if con.execute('PRAGMA journal_mode').fetchone()[0].lower()!='wal':con.execute('PRAGMA journal_mode=WAL')
     con.execute('PRAGMA synchronous=NORMAL')
     con.execute('PRAGMA busy_timeout=15000')
-   con.executescript('''
-    CREATE TABLE IF NOT EXISTS pet_visual(file TEXT PRIMARY KEY, candidate INTEGER NOT NULL, vector BLOB NOT NULL);
-    CREATE TABLE IF NOT EXISTS privacy_gate(enabled INTEGER PRIMARY KEY CHECK(enabled=1));
-    CREATE TABLE IF NOT EXISTS upload_batches(id TEXT PRIMARY KEY, created TEXT NOT NULL, payload TEXT NOT NULL, published INTEGER NOT NULL DEFAULT 0);
-    CREATE TABLE IF NOT EXISTS upload_files(id TEXT PRIMARY KEY,batch TEXT NOT NULL,client TEXT NOT NULL,name TEXT NOT NULL,sha TEXT NOT NULL,status TEXT NOT NULL,payload TEXT NOT NULL,UNIQUE(batch,client));
-    CREATE TRIGGER IF NOT EXISTS delete_pet_visual AFTER DELETE ON upload_files
-      BEGIN DELETE FROM pet_visual WHERE file=OLD.id; END;
-    CREATE TRIGGER IF NOT EXISTS clear_pet_visual AFTER UPDATE OF status ON upload_files
-      WHEN NEW.status IN ('removed','deleted','dismissed','error','duplicate','queued')
-      BEGIN DELETE FROM pet_visual WHERE file=NEW.id; END;
-    CREATE TABLE IF NOT EXISTS upload_events(id TEXT PRIMARY KEY,payload TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS upload_folders(id TEXT PRIMARY KEY,payload TEXT NOT NULL);
-    CREATE VIEW IF NOT EXISTS upload_timeline AS SELECT * FROM upload_events UNION ALL SELECT * FROM upload_folders;
-    CREATE TRIGGER IF NOT EXISTS timeline_edit INSTEAD OF UPDATE OF payload ON upload_timeline BEGIN
-     UPDATE upload_events SET payload=NEW.payload WHERE id=OLD.id;
-     UPDATE upload_folders SET payload=NEW.payload WHERE id=OLD.id;
-    END;
-    CREATE TRIGGER IF NOT EXISTS timeline_remove INSTEAD OF DELETE ON upload_timeline BEGIN
-     DELETE FROM upload_events WHERE id=OLD.id;
-     DELETE FROM upload_folders WHERE id=OLD.id;
-    END;
-    CREATE TABLE IF NOT EXISTS photo_fingerprints(id TEXT PRIMARY KEY,source TEXT NOT NULL,payload TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS removed_photos(id TEXT PRIMARY KEY,sha TEXT,fingerprint TEXT,at TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS upload_hints(file TEXT PRIMARY KEY,asset TEXT,rev TEXT,taken TEXT,lat REAL,lon REAL);
-    CREATE TABLE IF NOT EXISTS photo_dates(source TEXT NOT NULL,photo TEXT NOT NULL,target TEXT NOT NULL,day TEXT NOT NULL,PRIMARY KEY(source,photo));
-    CREATE TABLE IF NOT EXISTS date_undo(token TEXT PRIMARY KEY,payload TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS trip_questions(photo TEXT PRIMARY KEY,payload TEXT NOT NULL,
-        later INTEGER NOT NULL DEFAULT 0,visible INTEGER NOT NULL DEFAULT 0,current INTEGER NOT NULL DEFAULT 0);
-    CREATE TABLE IF NOT EXISTS trip_question_state(id INTEGER PRIMARY KEY CHECK(id=1),source TEXT NOT NULL,
-        version TEXT NOT NULL,deferred TEXT);
-    CREATE TABLE IF NOT EXISTS home_undo(token TEXT PRIMARY KEY,payload TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS trip_name_undo(token TEXT PRIMARY KEY,payload TEXT NOT NULL,at REAL NOT NULL);
-    CREATE TABLE IF NOT EXISTS import_hidden(batch TEXT NOT NULL,photo TEXT PRIMARY KEY,token TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS import_operations(
-      generation INTEGER,operation TEXT,actor TEXT,digest TEXT,receipt TEXT,source TEXT,library TEXT,
-      names TEXT,links TEXT,undone INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(generation,operation));
-    CREATE INDEX IF NOT EXISTS upload_hints_asset ON upload_hints(asset);
-    CREATE INDEX IF NOT EXISTS idx_upload_files_status ON upload_files(status);
-    CREATE INDEX IF NOT EXISTS idx_upload_files_sha ON upload_files(sha);
-    CREATE INDEX IF NOT EXISTS idx_removed_photos_sha ON removed_photos(sha);
-   ''')
-   try:from . import processing
-   except ImportError:import processing
-   self.dispatch.initialize(con)
-   videos.create_table(con)
-   processing.observe(con)
-   try:from . import people_generation
-   except ImportError:import people_generation
-   people_generation.observe(con)
-   if _writable_db(self.db):ensure_upload_revision_triggers(con)
+   create_tables(con,_writable_db(self.db))
    # Remember activation across restarts. Losing the models must never switch protection off.
    root=Path(os.environ.get('OURDAYS_PRIVACY_DIR',self.db.parent/'privacy'))
    state=os.environ.get('OURDAYS_PRIVACY_STATE')

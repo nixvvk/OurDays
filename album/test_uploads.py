@@ -1052,7 +1052,7 @@ class HTTPUploadTests(unittest.TestCase):
    self.assertEqual(self.req('/api/uploads/batches',{'title':'Seaside'})[0],500)
    self.assertEqual(self.req('/api/library/year/2025')[0],503)
    self.assertEqual(self.req('/api/admin/album-deletions',headers={'Cookie':admin_cookie(server)})[0],500)
-  self.assertEqual(len(re.findall(r'^Unexpected error: OSError at shared_edits\.py:\d+$',log.getvalue(),re.M)),3,log.getvalue())
+  self.assertEqual(len(re.findall(r'^Unexpected error: OSError at (?:shared_edits|admin_routes)\.py:\d+$',log.getvalue(),re.M)),3,log.getvalue())
   self.assertNotIn('Lia',log.getvalue())
  def test_a_place_chosen_by_name_locates_photos_without_their_own(self):
   # An invented country and a second photo of the existing event that has no location.
