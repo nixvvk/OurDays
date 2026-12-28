@@ -342,6 +342,7 @@ internal static partial class DesktopUiCheck
                     && rEntry.Steps.Contains("default-switch-off-verified")
                     && rEntry.Steps.Contains("entry-source-verified")
                     && rEntry.Steps.Contains("entry-larger-text-verified")
+                    && rEntry.Steps.Contains("entry-reading-verified")
                     && rEntry.Steps.Contains("entry-folder-confirm-verified")
                     && rEntry.Steps.Contains("entry-denied-verified")
                     && rEntry.Steps.Contains("entry-code-validation-verified")

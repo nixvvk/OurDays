@@ -72,6 +72,24 @@ internal static partial class UiSelfCheck
             await FlushRenderAsync(window);
             steps.Add("entry-larger-text-verified");
 
+            // 2b. Reading state: indeterminate progress + non-primary Stop button.
+            st.BeginScan(EntrySourceKind.Folder, Path.Combine(stateDir, "Winter walks"));
+            st.StatusText = Strings.T("Scanning · 120 photos", "Сканування · 120 фото");
+            view.Sync();
+            await FlushRenderAsync(window);
+            Check(st.Page == EntryPage.Reading
+                && view.ReadingPanel.Visibility == Visibility.Visible
+                && view.PrimaryButton.Visibility == Visibility.Collapsed
+                && view.SecondaryButton.IsVisible,
+                "Reading page must show progress and non-primary Stop button");
+            VerifyEntryBounds(window, view, $"reading-{themeTag}");
+            if (themeTag == "light")
+                await TakeConnectShot(window, shotsDir, $"step8-reading-{themeTag}");
+            st.FinishScanCancelled();
+            view.Sync();
+            await FlushRenderAsync(window);
+            steps.Add("entry-reading-verified");
+
             // 3. Unlabelled photo folder -> FolderConfirm (Win-folder) -> checkbox gate -> Code.
             string folderDir = Path.Combine(stateDir, "Winter walks");
             Directory.CreateDirectory(folderDir);
@@ -137,7 +155,7 @@ internal static partial class UiSelfCheck
             steps.Add("entry-unreachable-verified");
 
             // Connect with simulated encrypted wire to verify Connected + SameLibrary + handoff to classic Step 3.
-            string albumId = "willow-entry-ui";
+            string albumId = "paper-coast-ui";
             var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
             byte[] secret = ConnectCode.Secret(ConnectCheckCode, albumId, ConnectCheckCertMark);
             var members = new[]
@@ -197,7 +215,7 @@ internal static partial class UiSelfCheck
             Check(st.IsConnected && st.ConnectedPerson?.Id == "mira"
                 && view.EntrySameLibraryCard.Visibility == Visibility.Visible
                 && !view.PrimaryButton.IsEnabled,
-                "Connected state with offered library must show SameLibrary card and hold Continue");
+                $"Connected state with offered library must show SameLibrary card and hold Continue (connected={st.IsConnected}, person={st.ConnectedPerson?.Id}, offered={st.OfferedLibrary?.Library}, problem={st.Problem})");
             VerifyEntryBounds(window, view, $"connected-{themeTag}");
             if (themeTag == "light")
                 await TakeConnectShot(window, shotsDir, $"step8-connected-{themeTag}");
