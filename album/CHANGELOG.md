@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-28 — Preview 6
+
+- **The version** is `0.1.0-preview.6` in the album and both apps. The known limits, the roadmap, the guides and the Docker file name it.
+- **What it brings** is in the entries below since Preview 5 and in the release text: the album learns a family from one import, adds what it is sure about and asks about the rest.
+- **The way back.** Preview 5 opens the same database version, but may show videos that still wait. The safe way back is the backup made before the update.
+- **Checked** on this exact commit: the complete run with every combination of system and Python version, and the update from Preview 5 on invented data. The owner updated a real family album to an earlier candidate and imported into it.
+- **Not checked.** The Windows app by hand, a real weak home server, Docker Desktop and NAS systems.
+
 ## 2026-12-28 — What was set aside can be deleted for good, and its space is shown
 
 - **Why.** Set-aside photos stayed on the server for ever, set-aside videos for 30 days, and no page listed either. Only the last step could be undone.
