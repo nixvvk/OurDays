@@ -1,5 +1,7 @@
 # Our Days for Mac · Library, connection, Family, Media, Preview and Send
 
+[Three walkthroughs](Walkthrough.md) · [MacBook checklist](MacBook.md)
+
 [Review findings for steps 5–7](review-5-7.md)
 
 Native SwiftUI views with fictional data. Open any picture at full size.
@@ -27,6 +29,11 @@ Native SwiftUI views with fictional data. Open any picture at full size.
 | **Preview** | [![review · light](en-review-light.jpg)](en-review-light.jpg) | [![review · dark](en-review-dark.jpg)](en-review-dark.jpg) | [![review · large](en-review-large.jpg)](en-review-large.jpg) |
 | **Larger view** | [![large · light](en-large-light.jpg)](en-large-light.jpg) | [![large · dark](en-large-dark.jpg)](en-large-dark.jpg) | [![large · large](en-large-large.jpg)](en-large-large.jpg) |
 | **Return visit** | [![returning · light](en-returning-light.jpg)](en-returning-light.jpg) | [![returning · dark](en-returning-dark.jpg)](en-returning-dark.jpg) | [![returning · large](en-returning-large.jpg)](en-returning-large.jpg) |
+| **Empty return** | [![walkempty · light](en-walkempty-light.jpg)](en-walkempty-light.jpg) | [![walkempty · dark](en-walkempty-dark.jpg)](en-walkempty-dark.jpg) | [![walkempty · large](en-walkempty-large.jpg)](en-walkempty-large.jpg) |
+| **Mixed return** | [![walkmixed · light](en-walkmixed-light.jpg)](en-walkmixed-light.jpg) | [![walkmixed · dark](en-walkmixed-dark.jpg)](en-walkmixed-dark.jpg) | [![walkmixed · large](en-walkmixed-large.jpg)](en-walkmixed-large.jpg) |
+| **Overnight return** | [![walknight · light](en-walknight-light.jpg)](en-walknight-light.jpg) | [![walknight · dark](en-walknight-dark.jpg)](en-walknight-dark.jpg) | [![walknight · large](en-walknight-large.jpg)](en-walknight-large.jpg) |
+| **Unfinished preview** | [![walkresume · light](en-walkresume-light.jpg)](en-walkresume-light.jpg) | [![walkresume · dark](en-walkresume-dark.jpg)](en-walkresume-dark.jpg) | [![walkresume · large](en-walkresume-large.jpg)](en-walkresume-large.jpg) |
+| **Possible matches** | [![walkunsure · light](en-walkunsure-light.jpg)](en-walkunsure-light.jpg) | [![walkunsure · dark](en-walkunsure-dark.jpg)](en-walkunsure-dark.jpg) | [![walkunsure · large](en-walkunsure-large.jpg)](en-walkunsure-large.jpg) |
 | **Reset choices** | [![damaged · light](en-damaged-light.jpg)](en-damaged-light.jpg) | [![damaged · dark](en-damaged-dark.jpg)](en-damaged-dark.jpg) | [![damaged · large](en-damaged-large.jpg)](en-damaged-large.jpg) |
 | **Tall window** | [![tall · light](en-tall-light.jpg)](en-tall-light.jpg) | [![tall · dark](en-tall-dark.jpg)](en-tall-dark.jpg) | [![tall · large](en-tall-large.jpg)](en-tall-large.jpg) |
 | **Sending** | [![sending · light](en-sending-light.jpg)](en-sending-light.jpg) | [![sending · dark](en-sending-dark.jpg)](en-sending-dark.jpg) | [![sending · large](en-sending-large.jpg)](en-sending-large.jpg) |
@@ -58,6 +65,11 @@ Native SwiftUI views with fictional data. Open any picture at full size.
 | **Preview** | [![review · light](uk-review-light.jpg)](uk-review-light.jpg) | [![review · dark](uk-review-dark.jpg)](uk-review-dark.jpg) | [![review · large](uk-review-large.jpg)](uk-review-large.jpg) |
 | **Larger view** | [![large · light](uk-large-light.jpg)](uk-large-light.jpg) | [![large · dark](uk-large-dark.jpg)](uk-large-dark.jpg) | [![large · large](uk-large-large.jpg)](uk-large-large.jpg) |
 | **Return visit** | [![returning · light](uk-returning-light.jpg)](uk-returning-light.jpg) | [![returning · dark](uk-returning-dark.jpg)](uk-returning-dark.jpg) | [![returning · large](uk-returning-large.jpg)](uk-returning-large.jpg) |
+| **Empty return** | [![walkempty · light](uk-walkempty-light.jpg)](uk-walkempty-light.jpg) | [![walkempty · dark](uk-walkempty-dark.jpg)](uk-walkempty-dark.jpg) | [![walkempty · large](uk-walkempty-large.jpg)](uk-walkempty-large.jpg) |
+| **Mixed return** | [![walkmixed · light](uk-walkmixed-light.jpg)](uk-walkmixed-light.jpg) | [![walkmixed · dark](uk-walkmixed-dark.jpg)](uk-walkmixed-dark.jpg) | [![walkmixed · large](uk-walkmixed-large.jpg)](uk-walkmixed-large.jpg) |
+| **Overnight return** | [![walknight · light](uk-walknight-light.jpg)](uk-walknight-light.jpg) | [![walknight · dark](uk-walknight-dark.jpg)](uk-walknight-dark.jpg) | [![walknight · large](uk-walknight-large.jpg)](uk-walknight-large.jpg) |
+| **Unfinished preview** | [![walkresume · light](uk-walkresume-light.jpg)](uk-walkresume-light.jpg) | [![walkresume · dark](uk-walkresume-dark.jpg)](uk-walkresume-dark.jpg) | [![walkresume · large](uk-walkresume-large.jpg)](uk-walkresume-large.jpg) |
+| **Possible matches** | [![walkunsure · light](uk-walkunsure-light.jpg)](uk-walkunsure-light.jpg) | [![walkunsure · dark](uk-walkunsure-dark.jpg)](uk-walkunsure-dark.jpg) | [![walkunsure · large](uk-walkunsure-large.jpg)](uk-walkunsure-large.jpg) |
 | **Reset choices** | [![damaged · light](uk-damaged-light.jpg)](uk-damaged-light.jpg) | [![damaged · dark](uk-damaged-dark.jpg)](uk-damaged-dark.jpg) | [![damaged · large](uk-damaged-large.jpg)](uk-damaged-large.jpg) |
 | **Tall window** | [![tall · light](uk-tall-light.jpg)](uk-tall-light.jpg) | [![tall · dark](uk-tall-dark.jpg)](uk-tall-dark.jpg) | [![tall · large](uk-tall-large.jpg)](uk-tall-large.jpg) |
 | **Sending** | [![sending · light](uk-sending-light.jpg)](uk-sending-light.jpg) | [![sending · dark](uk-sending-dark.jpg)](uk-sending-dark.jpg) | [![sending · large](uk-sending-large.jpg)](uk-sending-large.jpg) |
