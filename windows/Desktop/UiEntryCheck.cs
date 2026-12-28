@@ -80,7 +80,7 @@ internal static partial class UiSelfCheck
             Check(st.Page == EntryPage.Reading
                 && view.ReadingPanel.Visibility == Visibility.Visible
                 && view.PrimaryButton.Visibility == Visibility.Collapsed
-                && view.SecondaryButton.IsVisible,
+                && view.StopButton.IsVisible,
                 "Reading page must show progress and non-primary Stop button");
             VerifyEntryBounds(window, view, $"reading-{themeTag}");
             if (themeTag == "light")
@@ -312,6 +312,7 @@ internal static partial class UiSelfCheck
         Bounds(view.TitleText, "TitleText");
         if (view.PrimaryButton.IsVisible) Bounds(view.PrimaryButton, "PrimaryButton");
         if (view.SecondaryButton.IsVisible) Bounds(view.SecondaryButton, "SecondaryButton");
+        if (view.StopButton.IsVisible) Bounds(view.StopButton, "StopButton");
         if (view.GuidanceText.IsVisible && !string.IsNullOrEmpty(view.GuidanceText.Text))
         {
             Rect g = Bounds(view.GuidanceText, "GuidanceText");
