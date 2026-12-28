@@ -121,6 +121,16 @@ internal static partial class UiSelfCheck
             await FlushRenderAsync(window);
             Check(fam.SentNames.Count == 3 && fam.NextAction()?.Kind == FamilyNextKind.Refresh,
                 $"Sent names must survive Back (count={fam.SentNames.Count}, next={fam.NextAction()})");
+            // Editing a submitted group re-enables the action as "Replace pending list"; restoring makes it quiet again.
+            fam.Apply(FamilyChoice.Family, ["Theo"], individual: true);
+            famView.Sync();
+            Check(famView.SendNamesButton.IsEnabled
+                && string.Equals(famView.SendNamesButton.Content?.ToString(), Strings.T("Replace pending list", "Замінити список"), StringComparison.Ordinal),
+                $"Editing submitted group must show enabled Replace pending list, got '{famView.SendNamesButton.Content}'");
+            fam.Apply(FamilyChoice.Relative, ["Theo"], individual: true);
+            famView.Sync();
+            Check(!famView.SendNamesButton.IsEnabled && famView.RefreshAlbumButton.Style != null,
+                "Restoring original group must make Send quiet and Refresh primary again");
             steps.Add("family-back-persists-sent-verified");
 
             // 5. Simulate admin approving Lia, Mira, Theo, Alex -> Refresh -> folded matches "One new name" (Win-matches).

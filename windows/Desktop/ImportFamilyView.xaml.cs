@@ -314,7 +314,9 @@ public partial class ImportFamilyView : UserControl
         Style? accentStyle = TryFindResource("AccentButtonStyle") as Style;
         RefreshAlbumButton.Style = waitingForRefresh && !state.Busy ? accentStyle : null;
 
-        SendNamesButton.Content = T("Send names for approval", "Надіслати імена на схвалення");
+        SendNamesButton.Content = state.SentNames.Count > 0 && needsSend
+            ? T("Replace pending list", "Замінити список")
+            : T("Send names for approval", "Надіслати імена на схвалення");
         SendNamesButton.Visibility = suggestable && requested.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         SendNamesButton.Style = needsSend && !state.Busy && state.ConflictingLabels().Count == 0 && string.IsNullOrEmpty(limitReason)
             ? accentStyle : null;

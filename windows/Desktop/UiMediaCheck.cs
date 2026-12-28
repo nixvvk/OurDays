@@ -89,6 +89,8 @@ internal static partial class UiSelfCheck
             steps.Add("media-selection-verified");
 
             // 3. Checking view (Win-check): single progress bar, non-primary Stop on left, Stop keeps choices.
+            var simVideoLimits = new VideoLimits(1, 4_000_000_000L, 50, 4_000_000, 20_000_000_000L, ["mp4", "mov"], true, true);
+            media.UpdateVideos(new VideoOffer(simVideoLimits, null), videoLibrary: null);
             media.BeginCheck(MediaCheckPhase.CheckingVideos, total: 2048);
             media.UpdateProgress(MediaCheckPhase.CheckingVideos, 816, 2048);
             mediaView.Sync();

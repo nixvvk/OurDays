@@ -260,8 +260,14 @@ public partial class ImportMediaView : UserControl
         SubtitleText.Text = state.CheckPhase == MediaCheckPhase.FamilySearch
             ? T("Family search is on. The album compares small previews of unnamed photos. No originals sent.",
                 "Пошук родини ввімкнено. Альбом порівнює малі копії фото без імен. Оригінали не надсилаються.")
-            : T("We check your photos and videos before anything is sent.",
-                "Ми перевіряємо ваші фото й відео перед надсиланням.");
+            : state.VideosOnly
+                ? T("We check your videos before anything is sent.",
+                    "Ми перевіряємо ваші відео перед надсиланням.")
+                : state.WantsVideos && state.VideosSupported
+                    ? T("We check your photos and videos before anything is sent.",
+                        "Ми перевіряємо ваші фото й відео перед надсиланням.")
+                    : T("We check your photos before anything is sent.",
+                        "Ми перевіряємо ваші фото перед надсиланням.");
 
         string statusTitle = state.CheckingStatusTitle(uk);
         CheckStatusTitle.Text = statusTitle;

@@ -276,8 +276,8 @@ public sealed class ImportMediaState
         var parts = new List<string>();
         if (family > 0)
             parts.Add(family == 1
-                ? ImportEntryState.T(uk, "1 family member", "Сім’я · 1")
-                : ImportEntryState.T(uk, $"{family} family members", $"Сім’я · {family}"));
+                ? ImportEntryState.T(uk, "1 family member", "Родина · 1")
+                : ImportEntryState.T(uk, $"{family} family members", $"Родина · {family}"));
         if (relatives > 0)
             parts.Add(relatives == 1
                 ? ImportEntryState.T(uk, "1 relative", "Родичі · 1")
