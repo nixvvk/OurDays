@@ -11,7 +11,7 @@ and drawn pictures. It listens on 127.0.0.1 only and holds nothing real.
 Open the address it prints in a browser; connect an import app to the same address (IMPORT.md). Stop with Ctrl+C.
 The starting photos go in through the import routes, so the album places them the way it places any import.
 """
-import argparse, collections, copy, gzip, io, json, mimetypes, os, random, re, secrets, shutil, signal, subprocess, sys, tempfile, threading, time
+import argparse, copy, io, json, mimetypes, os, random, re, secrets, shutil, signal, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -92,66 +92,6 @@ def starting_photos(family, geometry=None, draw=None):
 
 
 HASHED_ASSET = re.compile(r'^(?:.+[.-])?[0-9a-f]{8,64}\.(?:js|css|woff2?|svg|png|jpg|webp)$')
-COMPRESSIBLE_ASSET_SUFFIXES = frozenset({'.js', '.css', '.svg'})
-GZIP_CACHE_MAX_BYTES = 4 * 1024 * 1024
-GZIP_MAX_FILE_BYTES = 2 * 1024 * 1024
-
-
-def _accepts_gzip(header):
-    if not header:
-        return False
-    best = None
-    for part in header.split(','):
-        pieces = [p.strip() for p in part.split(';') if p.strip()]
-        if not pieces or pieces[0].lower() not in ('gzip', 'x-gzip'):
-            continue
-        q = 1.0
-        for param in pieces[1:]:
-            k, sep, v = param.partition('=')
-            if sep and k.strip().lower() == 'q':
-                try:
-                    q = float(v.strip())
-                except ValueError:
-                    q = 0.0
-        best = q if best is None else max(best, q)
-    return bool(best and best > 0)
-
-
-class _GzipAssetCache:
-    """Bounded in-memory cache of gzip-compressed public text assets, keyed by (path, mtime_ns, size)."""
-    def __init__(self, max_bytes=GZIP_CACHE_MAX_BYTES):
-        self.max_bytes = max_bytes
-        self._lock = threading.Lock()
-        self._entries = collections.OrderedDict()
-        self._bytes = 0
-
-    def get(self, path, st):
-        if st.st_size <= 0 or st.st_size > GZIP_MAX_FILE_BYTES or self.max_bytes <= 0:
-            return None
-        key = (str(path), st.st_mtime_ns, st.st_size)
-        with self._lock:
-            hit = self._entries.get(key)
-            if hit is not None:
-                self._entries.move_to_end(key)
-                return hit
-        raw = path.read_bytes()
-        if len(raw) != st.st_size:
-            return None
-        compressed = gzip.compress(raw, compresslevel=6, mtime=0)
-        size = len(compressed)
-        if size > self.max_bytes:
-            return None
-        with self._lock:
-            hit = self._entries.get(key)
-            if hit is not None:
-                self._entries.move_to_end(key)
-                return hit
-            while self._entries and self._bytes + size > self.max_bytes:
-                _, old = self._entries.popitem(last=False)
-                self._bytes -= len(old)
-            self._entries[key] = compressed
-            self._bytes += size
-        return compressed
 
 
 def _media_rel(web, url):
@@ -209,16 +149,16 @@ def _exact_web_target(web, raw_rel):
     return target, '/'.join(parts)
 
 
-def local_handler(base, web, *, gzip_cache_bytes=GZIP_CACHE_MAX_BYTES):
+def local_handler(base, web, *, gzip_cache_bytes=None, etag_matches=None):
     web = web.resolve()
     assets_dir = web / 'assets'
     gate_lock = threading.RLock()
     gate_state = {'fp': None, 'assets_mark': None, 'disk_refs': frozenset(), 'blocked': frozenset()}
     json_cache = {'stamp': None, 'entries': {}}
-    gzip_cache = _GzipAssetCache(gzip_cache_bytes)
-    etag_matches = getattr(sys.modules.get(base.__module__), 'etag_matches', None)
+    from hosting import asset_gzip
     if etag_matches is None:
         from hosting.shared_edits import etag_matches
+    gzip_cache = asset_gzip.GzipAssetCache(asset_gzip.CACHE_MAX_BYTES if gzip_cache_bytes is None else gzip_cache_bytes)
 
     def current_assets_mark():
         try:
@@ -368,41 +308,6 @@ def local_handler(base, web, *, gzip_cache_bytes=GZIP_CACHE_MAX_BYTES):
     class Local(base):
         """The album service, which here also hands out the pages. At home a web server in front of it does that."""
         protocol_version = 'HTTP/1.1'
-        asset_gzip_cache = gzip_cache
-        def _stream_gzip_asset(self, path, content_type, cache):
-            try:
-                st = path.stat()
-            except OSError:
-                return False
-            if st.st_size <= 0 or st.st_size > GZIP_MAX_FILE_BYTES:
-                return False
-            tag = f'"{st.st_mtime_ns:x}-{st.st_size:x}-gzip"'
-            if etag_matches(self.headers.get('If-None-Match'), tag):
-                self.send_response(304)
-                self.send_header('Cache-Control', cache)
-                self.send_header('ETag', tag)
-                self.send_header('Vary', 'Accept-Encoding')
-                self.end_headers()
-                return True
-            try:
-                gz = gzip_cache.get(path, st)
-            except OSError:
-                return False
-            if gz is None:
-                return False
-            self.send_response(200)
-            self.send_header('Content-Type', content_type)
-            self.send_header('Content-Encoding', 'gzip')
-            self.send_header('Content-Length', str(len(gz)))
-            self.send_header('Cache-Control', cache)
-            self.send_header('ETag', tag)
-            self.send_header('Vary', 'Accept-Encoding')
-            self.send_header('X-Content-Type-Options', 'nosniff')
-            self.end_headers()
-            if self.command != 'HEAD':
-                self._write_body(gz)
-            return True
-
         def do_HEAD(self):
             # The signed TV launcher probes its page before navigating. Never
             # dispatch a HEAD request to the API, downloads or media handlers.
@@ -435,11 +340,8 @@ def local_handler(base, web, *, gzip_cache_bytes=GZIP_CACHE_MAX_BYTES):
                     return
             if rel_low.startswith('assets/') and HASHED_ASSET.fullmatch(target.name):
                 cache = 'public, max-age=31536000, immutable'
-                if target.suffix.lower() in COMPRESSIBLE_ASSET_SUFFIXES:
-                    if not self.headers.get('Range') and _accepts_gzip(self.headers.get('Accept-Encoding', '')):
-                        if self._stream_gzip_asset(target, kind, cache):
-                            return
-                    return self.stream_file(target, kind, cache, use_etag=True, headers=[('Vary', 'Accept-Encoding')])
+                if asset_gzip.serve(self, gzip_cache, target, kind, cache, etag_matches):
+                    return
                 return self.stream_file(target, kind, cache, use_etag=True)
             self.stream_file(target, kind, 'no-store')
     return Local

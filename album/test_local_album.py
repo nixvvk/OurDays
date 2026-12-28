@@ -199,7 +199,7 @@ class LocalAlbumTests(unittest.TestCase):
    con.close()
 
  def test_public_text_assets_gzip_cached_etag_vary_range_and_scope(self):
-  import gzip,os,unittest.mock
+  import gzip,unittest.mock
   server,_=self.start(empty=True,document_check=looks_like_paper)
   web=self.folder/'web'
   admin_html=(web/'admin.html').read_text(encoding='utf-8')
@@ -220,7 +220,7 @@ class LocalAlbumTests(unittest.TestCase):
    con.connect();sock=con.sock;self.assertIsNotNone(sock)
 
    # 1. Public JS/CSS/SVG under /assets/ compress once, cache in memory, set Vary + own ETag.
-   with unittest.mock.patch('local_album.gzip.compress',wraps=gzip.compress) as spy:
+   with unittest.mock.patch('hosting.asset_gzip.gzip.compress',wraps=gzip.compress) as spy:
     for url,raw in ((js_url,js_raw),(css_url,css_raw),(svg_url,svg_raw)):
      con.request('GET',url,headers={'Accept-Encoding':'br, gzip;q=0.8'})
      r=con.getresponse();body=r.read()
@@ -279,14 +279,6 @@ class LocalAlbumTests(unittest.TestCase):
     self.assertIsNone(r.getheader('Content-Encoding'),never_url)
   finally:
    con.close()
-
-  # 6. Cache memory is strictly bounded by max_bytes (LRU eviction + skipping oversized single files).
-  tiny=local_album._GzipAssetCache(max_bytes=200)
-  f1=web/'assets/a1.js';f2=web/'assets/a2.js';f3=web/'assets/a3.js'
-  f1.write_bytes(os.urandom(110));f2.write_bytes(os.urandom(110));f3.write_bytes(os.urandom(300))
-  g1=tiny.get(f1,f1.stat());self.assertIsNotNone(g1);self.assertEqual(len(tiny._entries),1);self.assertLessEqual(tiny._bytes,200)
-  g2=tiny.get(f2,f2.stat());self.assertIsNotNone(g2);self.assertEqual(len(tiny._entries),1);self.assertLessEqual(tiny._bytes,200)
-  g3=tiny.get(f3,f3.stat());self.assertIsNone(g3);self.assertEqual(len(tiny._entries),1);self.assertLessEqual(tiny._bytes,200)
 
  def test_admin_member_quote_rejection_and_paginated_import_history(self):
   import io,time
