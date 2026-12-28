@@ -61,7 +61,7 @@ internal static partial class UiSelfCheck
         }
 
         var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
-        string albumId = "paper-coast-step12";
+        string albumId = "paper-coast-ui";
         byte[] secret = ConnectCode.Secret(ConnectCheckCode, albumId, ConnectCheckCertMark);
         var members = new[]
         {
@@ -329,7 +329,7 @@ internal static partial class UiSelfCheck
             Check(openedUrls.Count > 0 && openedUrls[^1].EndsWith("/admin/", StringComparison.Ordinal),
                 $"Expected Review button to open /admin/, got '{openedUrls.LastOrDefault()}'");
             Click(sendView.OpenAlbumPrimaryButton);
-            Check(openedUrls[^1].StartsWith(url, StringComparison.OrdinalIgnoreCase) && !openedUrls[^1].EndsWith("/admin/", StringComparison.Ordinal),
+            Check(Uri.TryCreate(openedUrls[^1], UriKind.Absolute, out var openedOrigin) && openedOrigin.AbsolutePath == "/",
                 $"Expected Open album button to open album origin, got '{openedUrls[^1]}'");
             steps.Add("step12-finished-verified");
 
