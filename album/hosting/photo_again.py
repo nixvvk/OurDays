@@ -1,4 +1,4 @@
-"""One more look at waiting photos after an update brought new signs for private photos and documents.
+"""One more look at waiting photos when an update brought new signs for private photos and documents, or their scores are gone.
 
 A photo keeps the scores of the day on which it was checked. Without this, photos that wait in Sort imports would be judged
 by the old rule for ever, or until somebody opens a training round. The photos of the album are not read again. Nothing is
@@ -17,11 +17,13 @@ MODULES = 'documents', 'nudity'
 
 
 def unread(worker, db):
-    """Waiting photos whose saved scores lack a sign that the reader now knows. A photo without scores is not among them."""
-    if not worker.has_extra_head:
-        return []
-    saved = worker.cached(list(worker.waiting(db)), held=True)
-    return sorted(photo for photo, values in saved.items() if worker._needs_refresh(photo, values, worker.model))
+    """Waiting photos without saved scores that fit, or whose scores lack a sign that the reader now knows.
+
+    Scores no longer fit after the photo folder moved or came back from a backup. Then no new limit could reach the photo."""
+    waiting = worker.waiting(db)
+    saved = worker.cached(list(waiting), held=True)
+    return sorted(photo for photo in waiting if photo not in saved or
+                  worker.has_extra_head and worker._needs_refresh(photo, saved[photo], worker.model))
 
 
 def begin(uploads):

@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-28 — Photos lose "May be intimate" after a restart too
+
+- **What was wrong.** The album keeps the scores of each photo and a mark that says which file they belong to. The mark also held the number of the disk, and a computer may number its disks anew when it starts. Then no saved score fitted any more. New limits, learned from "Safe" answers or brought by an update, no longer reached the waiting photos, and ordinary photos kept "May be intimate".
+- **Now** the mark does not depend on the number of the disk. Marks of earlier versions still count where they fit, and are renewed on the way. Waiting photos whose scores do not fit are read once more in the background after the next start. A photo can only lose or get the mark. Nothing is added or shared by itself.
+- **Checked.** Tests with invented photos: a new disk number, an old mark, and scores that no longer fit.
+- **Not checked.** A family album on another computer. The limits themselves are the same as before.
+
 ## 2026-12-28 — Waiting photos are judged again after the update
 
 - **What was wrong:** Photos that already waited in Sort imports kept their old mark "May be intimate" after an update, beach and pool photos too. The new check only saw new imports, or the waiting photos when somebody opened a training round.

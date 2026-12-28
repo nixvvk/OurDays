@@ -1,8 +1,11 @@
 """Photos that wait in Sort imports get the new scores once after an update. Invented pictures and invented scores only."""
 from contextlib import closing
+from pathlib import Path
+import sqlite3
 import unittest
+from unittest.mock import patch
 
-from hosting import photo_again, processing, screening as s, training_journal as journal
+from hosting import document_scores as scores, photo_again, processing, screening as s, training_journal as journal
 from test_admin_base import HAVE_IMAGES
 from test_private_answers import PrivateBase
 
@@ -63,6 +66,58 @@ class PhotoAgain(PrivateBase):
         self.assertEqual(self.privacy([mine, other]), ['hold', 'clear'])
         self.assertFalse(s.has_scene_scores(self.worker.cached(shown)[shown[0]]))
 
+    def marks(self, photo=None, **values):
+        """Read the saved marks, or write one: how the album knows that saved scores belong to this file."""
+        with closing(sqlite3.connect(self.worker.cache.path)) as db, db:
+            if photo:
+                db.execute("UPDATE photo_score SET stamp=? WHERE photo=? AND module='nudity'", (values['mark'], 'upload-'+photo))
+            return dict(db.execute("SELECT photo,stamp FROM photo_score WHERE module='nudity'"))
+
+    def files(self, ident):
+        return self.store.media(ident, 'full'), self.store.scoring_original(ident)
+
+    def test_the_number_of_the_disk_is_no_part_of_the_mark(self):
+        ident, = self.waiting(1, context=.60)
+        before = scores.stamps(*self.files(ident))
+        real = Path.stat
+
+        class Moved:
+            """The same file after a start at which the system numbered its disks anew."""
+            def __init__(self, info):
+                self.info = info
+
+            def __getattr__(self, name):
+                return self.info.st_dev+1 if name == 'st_dev' else getattr(self.info, name)
+
+        files = self.files(ident)
+        with patch.object(Path, 'stat', lambda path, **kw: Moved(real(path, **kw))):
+            after = scores.stamps(*files)
+        self.assertEqual(before[0], after[0])
+        self.assertNotEqual(before[1], after[1])
+
+    def test_scores_with_the_old_mark_stay_good_and_get_the_new_one(self):
+        ids = self.waiting(2, context=.60)
+        self.work('index-new')
+        for ident in ids:
+            self.marks(ident, mark=scores.stamps(*self.files(ident))[1])
+        self.assertTrue(photo_again.begin(self.store))
+        self.assertEqual(self.jobs(), [])               # nothing has to be read again
+        self.assertEqual(self.marks(), {'upload-'+i: scores.stamp(*self.files(i)) for i in ids})
+
+    def test_a_waiting_photo_whose_scores_no_longer_fit_is_read_and_judged_again(self):
+        ids = self.waiting(3, context=.60)
+        self.work('index-new')
+        for ident in ids[:2]:
+            self.marks(ident, mark='0'*64)               # after a restart, a move of the folder or a restore
+        self.values = dict(context=.10)
+        self.assertTrue(photo_again.begin(self.store))
+        self.assertEqual(self.jobs(), [('nudity', 2)])
+        self.work('rescore-all')
+        self.assertEqual(self.privacy(ids), ['clear', 'clear', 'hold'])
+        self.assertEqual([self.payload(i)[0] for i in ids], ['similar']*3)
+        photo_again.begin(self.store)
+        self.assertEqual(len(self.jobs()), 1)
+
     def test_a_photo_that_leaves_the_list_meanwhile_does_not_stop_the_others(self):
         ids = self.waiting(3, context=.60)
         self.work('index-new')
@@ -91,7 +146,6 @@ class PhotoAgain(PrivateBase):
 
 def patch_work():
     """The album's own background worker takes no job inside this block."""
-    from unittest.mock import patch
     return patch.object(processing, 'work', return_value=False)
 
 

@@ -1307,7 +1307,7 @@ class PeopleReviewTests(AdminBase):
   self.assertEqual(code,200,result)
   self.assertIn('photo-a',store.purged())
   self.assertIsNone(cache.read('photo-a','documents','v1','mark'))
-  self.assertFalse(cache.all('documents','v1',current=lambda p:'mark'))
+  self.assertFalse(cache.all('documents','v1',current=lambda p:('mark','mark')))
   with store.connect() as db:
    self.assertEqual(db.execute("SELECT COUNT(*) FROM admin_log WHERE action='delete' AND photo='photo-a'").fetchone()[0],1)
 

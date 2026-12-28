@@ -494,7 +494,7 @@ class TrainingTests(AdminBase):
   with closing(admin.store.connect()) as db,patch.object(worker,'paths',wraps=worker.paths) as read:
    self.assertEqual(set(worker.audit_pool(db)[0]),{'photo-a'})
    self.assertEqual([call.args[0] for call in read.call_args_list],['photo-a'])
-   with patch.object(document_rounds.scores,'stamp',return_value='new-source'):
+   with patch.object(document_rounds.scores,'stamps',return_value=('new-source','old-source')):
     self.assertFalse(worker.audit_pool(db)[0])
 
  def checked_filter(self,db,worker,photos):

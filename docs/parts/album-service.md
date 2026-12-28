@@ -393,7 +393,7 @@ The service is one process with one SQLite file. It is made for one family.
 - `album/hosting/video_names.py`: `known`, `published`, `sure`, `wanted`, `by_hand`: the names on a card in "Videos to check". They stay in `details.named`, apart from the names of the import and of faces.
 - `album/hosting/video_groups.py`: `GROUPS`, `counts`, `listed`, `set_aside`: the videos without a face and those with only strangers, set aside many at once.
 - `album/hosting/video_album.py`: `groups`, `listed`, `correct`: videos in the album without a name or with one chosen by hand, and the correction of such a name.
-- `album/hosting/photo_again.py`: one more look at waiting photos whose saved scores lack a sign that the readers know since an update. It queues a `rescore-all` job (`again:…`) that runs after all others. It moves the mark, never a photo.
+- `album/hosting/photo_again.py`: one more look at waiting photos whose saved scores lack a sign that the readers know since an update, or no longer fit the photo (the folder moved or came back from a backup). Saved scores belong to a file by its inode, times and size (`document_scores.stamps`), not by the number of its disk, which can change at a restart. It queues a `rescore-all` job (`again:…`) that runs after all others. It moves the mark, never a photo.
 - `album/hosting/video_private.py`: when the pictures of a video hold it as private. `album/hosting/video_again.py`: the second look at videos that an older rule held.
 - `album/hosting/video_places.py`: `place`, `place_next`, `imported`: videos in events, and the videos of one import.
 - `album/hosting/video_twins.py`: `prints`, `same`, `earlier`, `together`, `stack`: a likely copy goes behind the first video.

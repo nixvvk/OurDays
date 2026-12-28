@@ -129,15 +129,26 @@ def mid_ocr_features(tokens):
     return dict(words_all=words_all, digits=digits, id_terms=id_terms, id_general=id_general)
 
 
-def stamp(*paths):
-    h = hashlib.sha256()
+def stamps(*paths):
+    """The mark of these files, and the mark that versions up to Preview 5 saved for them.
+
+    The old mark also held the number of the disk. A system may number its disks anew at each start, and then no saved
+    score fitted its photo any more."""
+    now, former = hashlib.sha256(b'2'), hashlib.sha256()
     for path in paths:
         if path is None:
-            h.update(b'-')
+            now.update(b'-')
+            former.update(b'-')
         else:
-            stat = path.stat()
-            h.update(f'{stat.st_dev}:{stat.st_ino}:{stat.st_ctime_ns}:{stat.st_size}:{stat.st_mtime_ns};'.encode('ascii'))
-    return h.hexdigest()
+            info = path.stat()
+            text = f'{info.st_ino}:{info.st_ctime_ns}:{info.st_size}:{info.st_mtime_ns};'
+            now.update(text.encode('ascii'))
+            former.update(f'{info.st_dev}:{text}'.encode('ascii'))
+    return now.hexdigest(), former.hexdigest()
+
+
+def stamp(*paths):
+    return stamps(*paths)[0]
 
 
 class Cache:
@@ -192,12 +203,23 @@ class Cache:
                 return db.execute('SELECT 1 FROM admin_purged WHERE photo=?', (photo,)).fetchone() is not None
             return {p for p, in db.execute('SELECT photo FROM admin_purged')}
 
-    def read(self, photo, module, model, fingerprint):
+    def read(self, photo, module, model, *marks):
         row = self._use(lambda db: db.execute("""SELECT scores FROM photo_score WHERE photo=? AND module=?
-                AND model=? AND stamp=?""", (photo, module, model, fingerprint)).fetchone())
+                AND model=? AND stamp IN (SELECT value FROM json_each(?))""",
+                (photo, module, model, json.dumps(marks))).fetchone())
         return json.loads(row[0]) if row and not self._purged(photo) else None
 
+    def _renew(self, module, model, old):
+        """Save today's mark where the old one still fits, so that a new disk number no longer matters."""
+        try:
+            self._use(lambda db: db.executemany(
+                'UPDATE photo_score SET stamp=? WHERE photo=? AND module=? AND model=? AND stamp=?',
+                [(now, photo, module, model, former) for photo, now, former in old]))
+        except (sqlite3.Error, OSError):
+            pass    # the scores are good, and the next reading tries again
+
     def all(self, module, model, ids=None, *, current=None, classify=None):
+        """The scores that still belong to their photo. `current` gives the stamps() of a photo, or None."""
         current = current or self.current
         if current is None:
             raise ValueError('Missing source stamp check')
@@ -207,12 +229,23 @@ class Cache:
             (module,model) if ids is None else (module,model,json.dumps(ids))).fetchall())
         # No SQLite cursor or cache lock during file system reads.
         purged = self._purged() if rows else set()
+        old = []
+
+        def fits(photo, mark):
+            marks = current(photo)
+            if marks and mark == marks[1]:
+                old.append((photo, *marks))
+            return bool(marks) and mark in marks
         if classify is not None:
             # Dashboard refreshes must not walk the whole photo drive. Only
             # discard records early. Every result still needs a fresh stamp.
             likely = ((p,mark,classify(p,json.loads(raw))) for p,mark,raw in rows if p not in purged)
-            return {p:kind for p,mark,kind in likely if kind and mark == current(p)}
-        return {p:json.loads(raw) for p,mark,raw in rows if p not in purged and mark == current(p)}
+            result = {p:kind for p,mark,kind in likely if kind and fits(p,mark)}
+        else:
+            result = {p:json.loads(raw) for p,mark,raw in rows if p not in purged and fits(p,mark)}
+        if old:
+            self._renew(module, model, old)
+        return result
 
     def erase(self, photo):
         self._use(lambda db: db.execute('DELETE FROM photo_score WHERE photo=?',(photo,)))

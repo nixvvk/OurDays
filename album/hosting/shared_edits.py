@@ -2998,8 +2998,8 @@ class Admin:
   def current(photo):
    # Check file stamps in one pass without reading image contents.
    try:
-    stamps[photo[7:]]=document_scores.stamp(uploads.media(photo[7:],'full'),uploads.scoring_original(photo[7:]))
-    return stamps[photo[7:]]
+    marks=document_scores.stamps(uploads.media(photo[7:],'full'),uploads.scoring_original(photo[7:]))
+    stamps[photo[7:]]=marks[0];return marks
    except (OSError,LookupError):return None
   def verdict(photo,raw):
    if (type(raw) is not dict or set(raw)!=set(screening.FIELDS)

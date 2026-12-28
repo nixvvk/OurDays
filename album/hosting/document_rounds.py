@@ -197,7 +197,7 @@ class Documents:
             if not item and not (self.uploads and photo.startswith('upload-')):
                 return None
             try:
-                return scores.stamp(*self.paths(photo, item[1] if item else None, held))
+                return scores.stamps(*self.paths(photo, item[1] if item else None, held))
             except (OSError, LookupError):
                 return None
         return self.cache.all(self.module, self.model, ids, current=current, classify=classify)
@@ -208,13 +208,13 @@ class Documents:
                   subprocess.SubprocessError)
         try:
             path, original = self.paths(photo, entry)
-            mark = scores.stamp(path, original)
+            mark, former = scores.stamps(path, original)
         except FileExistsError:
             raise
         except errors:
             self.failures.add(photo)
             return
-        existing = self.cache.read(photo, self.module, model, mark)
+        existing = self.cache.read(photo, self.module, model, mark, former)
         refresh = existing is not None and entry is None and self._needs_refresh(photo, existing, model)
         if existing is None or refresh:
             try:
