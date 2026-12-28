@@ -5,5 +5,6 @@
   <ItemGroup>
     <ProjectReference Include="../Import/Import.csproj" />
     <Compile Include="../Desktop/ImportEntryState.cs" Link="ImportEntryState.cs" />
+    <Compile Include="../Desktop/ImportFamilyState.cs" Link="ImportFamilyState.cs" />
   </ItemGroup>
 </Project>

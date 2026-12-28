@@ -149,8 +149,9 @@ public partial class ImportEntryView : UserControl
         ReadingPanel.Visibility = state.Page == EntryPage.Reading ? Visibility.Visible : Visibility.Collapsed;
         CodePanel.Visibility = state.Page == EntryPage.Code ? Visibility.Visible : Visibility.Collapsed;
 
-        // Defaults for footer controls
-        LeftSecondaryButton.Visibility = Visibility.Collapsed;
+        // Defaults for footer controls (Back is always on the left on every page that has it)
+        BackButton.Visibility = Visibility.Collapsed;
+        BackButton.Content = T("Back", "Назад");
         PrimaryButton.Visibility = Visibility.Visible;
         SecondaryButton.Visibility = Visibility.Collapsed;
         StopButton.Visibility = Visibility.Collapsed;
@@ -209,9 +210,8 @@ public partial class ImportEntryView : UserControl
 
                 PrimaryButton.Content = T("Connect to album…", "Під’єднати альбом…");
                 PrimaryButton.IsEnabled = blocked == null;
-                SecondaryButton.Content = T("Back", "Назад");
-                SecondaryButton.Visibility = Visibility.Visible;
-                SecondaryButton.IsEnabled = !state.Busy;
+                BackButton.Visibility = Visibility.Visible;
+                BackButton.IsEnabled = !state.Busy;
                 break;
 
             case EntryPage.Denied:
@@ -230,9 +230,8 @@ public partial class ImportEntryView : UserControl
 
                 PrimaryButton.Content = T("Choose folder…", "Вибрати папку…");
                 PrimaryButton.IsEnabled = true;
-                SecondaryButton.Content = T("Back", "Назад");
-                SecondaryButton.Visibility = Visibility.Visible;
-                SecondaryButton.IsEnabled = true;
+                BackButton.Visibility = Visibility.Visible;
+                BackButton.IsEnabled = true;
                 break;
 
             case EntryPage.Reading:
@@ -366,7 +365,9 @@ public partial class ImportEntryView : UserControl
         EntryHttpWarnCard.Visibility = state.IsConnected && state.ConnectedPerson == null && state.IsHttpAddress
             ? Visibility.Visible : Visibility.Collapsed;
 
-        // Footer buttons
+        // Footer buttons (Back is always on the left)
+        BackButton.Visibility = Visibility.Visible;
+        BackButton.IsEnabled = !state.Busy;
         if (unreachable && !state.EditingAddress && !state.EnteringCode)
         {
             PrimaryButton.Content = T("Match names", "Зіставити імена");
@@ -374,22 +375,16 @@ public partial class ImportEntryView : UserControl
             SecondaryButton.Content = T("Review locally", "Переглянути локально");
             SecondaryButton.Visibility = Visibility.Visible;
             SecondaryButton.IsEnabled = !state.Busy;
-            LeftSecondaryButton.Content = T("Back", "Назад");
-            LeftSecondaryButton.Visibility = Visibility.Visible;
-            LeftSecondaryButton.IsEnabled = !state.Busy;
         }
         else
         {
             PrimaryButton.Content = state.IsConnected ? T("Continue", "Далі") : T("Connect", "Під’єднатися");
             PrimaryButton.IsEnabled = blocked == null && !state.Busy;
-            SecondaryButton.Content = T("Back", "Назад");
-            SecondaryButton.Visibility = Visibility.Visible;
-            SecondaryButton.IsEnabled = !state.Busy;
             if (!state.IsConnected)
             {
-                LeftSecondaryButton.Content = T("Connect later", "Під’єднатися пізніше");
-                LeftSecondaryButton.Visibility = Visibility.Visible;
-                LeftSecondaryButton.IsEnabled = !state.Busy;
+                SecondaryButton.Content = T("Connect later", "Під’єднатися пізніше");
+                SecondaryButton.Visibility = Visibility.Visible;
+                SecondaryButton.IsEnabled = !state.Busy;
             }
         }
     }
@@ -527,21 +522,9 @@ public partial class ImportEntryView : UserControl
 
     private void PrimaryClick(object sender, RoutedEventArgs e) => PrimaryActionRequested?.Invoke();
 
-    private void SecondaryClick(object sender, RoutedEventArgs e)
-    {
-        if (state.Page == EntryPage.Code && state.Unreachable && !state.EditingAddress && !state.EnteringCode)
-            ConnectLaterRequested?.Invoke();
-        else
-            BackRequested?.Invoke();
-    }
+    private void BackClick(object sender, RoutedEventArgs e) => BackRequested?.Invoke();
 
-    private void LeftSecondaryClick(object sender, RoutedEventArgs e)
-    {
-        if (state.Page == EntryPage.Code && state.Unreachable && !state.EditingAddress && !state.EnteringCode)
-            BackRequested?.Invoke();
-        else
-            ConnectLaterRequested?.Invoke();
-    }
+    private void SecondaryClick(object sender, RoutedEventArgs e) => ConnectLaterRequested?.Invoke();
 
     private void StopClick(object sender, RoutedEventArgs e) => StopRequested?.Invoke();
 }

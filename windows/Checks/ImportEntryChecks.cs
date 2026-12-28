@@ -19,10 +19,10 @@ static class ImportEntryChecks
         Check(state.Page == EntryPage.Source && state.StepNumber == 1, "Initial state must be Source (Step 1)");
         Check(state.BlockedReason(uk: false) == "Choose a folder to continue.", "EN source blocked text");
         Check(state.BlockedReason(uk: true) == "Виберіть папку, щоб продовжити.", "UK source blocked text");
-        Check(state.StepStatusLine("Our Days 0.1.0", uk: false) == "Step 1 of 5 · Not connected with a code · Our Days 0.1.0",
-            $"Unexpected EN status line: {state.StepStatusLine("Our Days 0.1.0", uk: false)}");
-        Check(state.StepStatusLine("Our Days 0.1.0", uk: true) == "Крок 1 із 5 · Без під’єднання за кодом · Our Days 0.1.0",
-            $"Unexpected UK status line: {state.StepStatusLine("Our Days 0.1.0", uk: true)}");
+        Check(state.StepStatusLine("Our Days 0.1.0", uk: false) == "Step 1 of 5 · Our Days 0.1.0",
+            $"Unexpected EN status line before connect: {state.StepStatusLine("Our Days 0.1.0", uk: false)}");
+        Check(state.StepStatusLine("Our Days 0.1.0", uk: true) == "Крок 1 із 5 · Our Days 0.1.0",
+            $"Unexpected UK status line before connect: {state.StepStatusLine("Our Days 0.1.0", uk: true)}");
         Check(!state.BeginScan(EntrySourceKind.Takeout, ""), "Empty folder path must be rejected");
         Check(!state.GoBack(), "GoBack on Source must return false");
 
@@ -103,7 +103,10 @@ static class ImportEntryChecks
         Check(!state.BeginConnect(), "Continue blocked until same-library answered");
         state.ResolveSameLibrary();
         Check(state.BlockedReason(uk: false) == null, "Resolving same-library unblocks Continue");
-        Check(state.BeginConnect() && state.Page == EntryPage.Classic, "Continue from connected Code hands off to Classic steps 3-5");
+        Check(state.BeginConnect() && state.Page == EntryPage.Family && state.StepNumber == 3,
+            "Continue from connected Code advances to Family (Step 3)");
+        Check(state.GoBack() && state.Page == EntryPage.Code && state.IsConnected,
+            "Back from Family returns to connected Code without dropping connection");
 
         // 10. PrefersClassic ("Use previous layout") persists across ResetToSource.
         var classic = new ImportEntryState();

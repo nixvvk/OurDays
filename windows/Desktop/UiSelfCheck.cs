@@ -106,6 +106,16 @@ internal static partial class UiSelfCheck
                 return 0;
             }
 
+            if (mode == "family-ui")
+            {
+                string? shotsDir = opts.GetValueOrDefault("shots-dir");
+                string themeTag = opts.GetValueOrDefault("theme-tag") ?? "light";
+                string familyDetails = await VerifyFamilyUiAsync(window, url, folder, stateDir, shotsDir, themeTag, steps);
+                window.Close();
+                WriteResult(resultFile, new CheckResult(true, mode, [.. steps], familyDetails, null));
+                return 0;
+            }
+
             if (mode == "connect-mid-send")
             {
                 string midDetails = await VerifyConnectMidSendAsync(window, url, steps);

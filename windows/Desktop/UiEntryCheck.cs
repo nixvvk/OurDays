@@ -45,6 +45,9 @@ internal static partial class UiSelfCheck
             // 2. Source page (Win-source): verify layout, Fluent controls, accessibility, and capture screenshot.
             Check(st.Page == EntryPage.Source && !view.PrimaryButton.IsEnabled,
                 "Source page must start with Continue disabled");
+            Check(!view.StatusLine.Text.Contains("Not connected", StringComparison.OrdinalIgnoreCase)
+                && !view.StatusLine.Text.Contains("Без під’єднання", StringComparison.OrdinalIgnoreCase),
+                $"First page must not show 'Not connected with a code': '{view.StatusLine.Text}'");
             Check(AutomationProperties.GetHeadingLevel(view.TitleText) == AutomationHeadingLevel.Level1,
                 "TitleText must expose HeadingLevel Level1 for screen readers");
             Check(!string.IsNullOrWhiteSpace(AutomationProperties.GetName(view.OptionsButton)),
@@ -112,16 +115,16 @@ internal static partial class UiSelfCheck
             await FlushRenderAsync(window);
             steps.Add("entry-folder-confirm-verified");
 
-            // 4. Denied state (Win-denied) preserves folder name and returns to Source on Back.
+            // 4. Denied state (Win-denied) preserves folder name and returns to Source on Back (on the left).
             st.FinishScanDenied();
             view.Sync();
             await FlushRenderAsync(window);
-            Check(st.Page == EntryPage.Denied && view.PrimaryButton.IsEnabled && view.SecondaryButton.IsVisible,
-                "Denied page must show Choose folder… and Back");
+            Check(st.Page == EntryPage.Denied && view.PrimaryButton.IsEnabled && view.BackButton.IsVisible,
+                "Denied page must show Choose folder… and Back on the left");
             VerifyEntryBounds(window, view, $"denied-{themeTag}");
             if (themeTag == "light")
                 await TakeConnectShot(window, shotsDir, $"step8-denied-{themeTag}");
-            Click(view.SecondaryButton);
+            Click(view.BackButton);
             await WaitUntil(() => st.Page == EntryPage.Source, "Back from Denied returned to Source");
             steps.Add("entry-denied-verified");
 
@@ -226,8 +229,8 @@ internal static partial class UiSelfCheck
             Check(view.EntrySameLibraryCard.Visibility == Visibility.Collapsed && view.PrimaryButton.IsEnabled,
                 "Answering SameLibrary Yes must enable Continue");
             Click(view.PrimaryButton);
-            await WaitUntil(() => window.NewEntryHost.Visibility == Visibility.Collapsed && window.CurrentStep == 2,
-                "Continue from connected Code handed off to Step 3");
+            await WaitUntil(() => st.Page == EntryPage.Family && ReferenceEquals(window.NewEntryHost.Content, window.FamilyView),
+                "Continue from connected Code advanced to Fluent Family page");
             steps.Add("entry-connected-handoff-verified");
 
             return $"Step 8 Fluent entry ({themeTag}, {(Strings.Uk ? "UK" : "EN")}) verified";
@@ -311,16 +314,26 @@ internal static partial class UiSelfCheck
         Bounds(view.StatusLine, "StatusLine");
         Bounds(view.OptionsButton, "OptionsButton");
         Bounds(view.TitleText, "TitleText");
+        if (view.BackButton.IsVisible)
+        {
+            Rect b = Bounds(view.BackButton, "BackButton");
+            if (view.PrimaryButton.IsVisible)
+            {
+                Rect p = Bounds(view.PrimaryButton, "PrimaryButton");
+                Check(b.Right < p.Left, $"BackButton must stay on the left of PrimaryButton at {tag}: {b} vs {p}");
+            }
+        }
         if (view.PrimaryButton.IsVisible) Bounds(view.PrimaryButton, "PrimaryButton");
         if (view.SecondaryButton.IsVisible) Bounds(view.SecondaryButton, "SecondaryButton");
         if (view.StopButton.IsVisible) Bounds(view.StopButton, "StopButton");
         if (view.GuidanceText.IsVisible && !string.IsNullOrEmpty(view.GuidanceText.Text))
         {
             Rect g = Bounds(view.GuidanceText, "GuidanceText");
-            if (view.PrimaryButton.IsVisible)
+            FrameworkElement rightNeighbor = view.SecondaryButton.IsVisible ? view.SecondaryButton : view.PrimaryButton;
+            if (rightNeighbor.IsVisible)
             {
-                Rect p = Bounds(view.PrimaryButton, "PrimaryButton");
-                Check(g.Right <= p.Left + 1.0, $"GuidanceText overlapped PrimaryButton at {tag}: {g} vs {p}");
+                Rect r = Bounds(rightNeighbor, rightNeighbor.Name);
+                Check(g.Right <= r.Left + 1.0, $"GuidanceText overlapped {rightNeighbor.Name} at {tag}: {g} vs {r}");
             }
         }
     }

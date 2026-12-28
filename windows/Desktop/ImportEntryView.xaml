@@ -341,16 +341,16 @@
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <Button x:Name="LeftSecondaryButton" Grid.Column="0" VerticalAlignment="Center"
-                        Padding="14,7" Visibility="Collapsed" Click="LeftSecondaryClick"/>
+                <Button x:Name="BackButton" Grid.Column="0" VerticalAlignment="Center"
+                        MinWidth="92" Padding="14,7" Visibility="Collapsed" Click="BackClick"/>
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock x:Name="GuidanceText" VerticalAlignment="Center" Margin="0,0,14,0"
                                Foreground="{DynamicResource EntryMutedFg}" TextWrapping="Wrap" MaxWidth="300"
                                AutomationProperties.LiveSetting="Polite"/>
-                    <Button x:Name="PrimaryButton" Style="{DynamicResource AccentButtonStyle}"
-                            MinWidth="110" Padding="16,7" Margin="0,0,8,0" Click="PrimaryClick"/>
-                    <Button x:Name="SecondaryButton" MinWidth="92" Padding="14,7"
+                    <Button x:Name="SecondaryButton" MinWidth="92" Padding="14,7" Margin="0,0,8,0"
                             Visibility="Collapsed" Click="SecondaryClick"/>
+                    <Button x:Name="PrimaryButton" Style="{DynamicResource AccentButtonStyle}"
+                            MinWidth="110" Padding="16,7" Click="PrimaryClick"/>
                     <Button x:Name="StopButton" MinWidth="92" Padding="14,7"
                             Visibility="Collapsed" Click="StopClick"/>
                 </StackPanel>
