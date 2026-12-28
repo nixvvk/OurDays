@@ -1,0 +1,30 @@
+name: Architecture
+
+on:
+  pull_request:
+    paths: ['album/hosting/**/*.py', 'album/recognition/**/*.py', 'scripts/check-architecture.py', 'scripts/test_check_architecture.py', 'scripts/architecture-exceptions.txt', '.github/workflows/architecture.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: architecture-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  architecture:
+    name: ubuntu-latest · architecture boundaries
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Check import cycles, table write ownership, and recognition boundary
+        run: |
+          python -B scripts/check-architecture.py
+          python -B scripts/test_check_architecture.py

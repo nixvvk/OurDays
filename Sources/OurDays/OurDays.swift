@@ -71,16 +71,21 @@ extension Rule {
     }
 }
 
-struct WizardView: View {
+struct ClassicWizardView: View {
     @ObservedObject var model: Wizard
+    let guided: Bool
 
     var body: some View {
         HStack(spacing: 0) {
-            sidebar
+            if !guided { sidebar }
             VStack(alignment: .leading, spacing: 18) {
                 HStack {
-                    Text(model.stage == .result ? (model.sending == nil ? previewText("LOCAL PREPARATION", "ЛОКАЛЬНА ПІДГОТОВКА") : previewText("ALBUM IMPORT", "ІМПОРТ ДО АЛЬБОМУ")) : previewText("STEP \(model.stage.number) OF \(Stage.steps.count)", "КРОК \(model.stage.number) ІЗ \(Stage.steps.count)"))
-                        .tracking(1.7).font(.caption.bold()).foregroundStyle(rust)
+                    if guided {
+                        ImportStatus(model: model)
+                    } else {
+                        Text(model.stage == .result ? (model.sending == nil ? previewText("LOCAL PREPARATION", "ЛОКАЛЬНА ПІДГОТОВКА") : previewText("ALBUM IMPORT", "ІМПОРТ ДО АЛЬБОМУ")) : previewText("STEP \(model.stage.number) OF \(Stage.steps.count)", "КРОК \(model.stage.number) ІЗ \(Stage.steps.count)"))
+                            .tracking(1.7).font(.caption.bold()).foregroundStyle(rust)
+                    }
                     Spacer()
                     if model.stage != .start {
                         Label(model.demo ? previewText("Demo · fictional library", "Демо · вигадана медіатека") : model.fileSource == nil && model.source?.takeout == nil ? previewText("Apple Photos · this Mac", "Фото Apple · цей Mac") : model.plainFolder ? previewText("Local folder", "Локальна папка") : "Google Photos Takeout",
