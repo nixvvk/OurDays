@@ -9,9 +9,11 @@ import re
 import sqlite3
 
 if __package__:
-    from . import shared_edits as edits
+    from . import face_positions
+    from .database import now
 else:
-    import shared_edits as edits
+    import face_positions
+    from database import now
 
 SHOWN = 6    # for each person at a time
 
@@ -61,13 +63,13 @@ def answer(admin, db, index, member, payload, rows, actor):
     if not found:
         raise FileExistsError
     i, p = found
-    position, reason = edits.old_position(index, i, p, lambda k: admin.file_of(admin.people.visible[k][1], 'full'))
+    position, reason = face_positions.old_position(index, i, p, lambda k: admin.file_of(admin.people.visible[k][1], 'full'))
     previous = db.execute('SELECT photo,saved FROM person_face_link WHERE face=?', (i,)).fetchone()
     if reason or previous and previous[0] != p:
         raise FileExistsError
     if not previous or not previous[1]:
-        edits.save_position(db, index, i, p, position, None)
-    action, at = 'confirm' if says == 'yes' else 'reject', edits.now()
+        face_positions.save_position(db, index, i, p, position, None)
+    action, at = 'confirm' if says == 'yes' else 'reject', now()
     batch = db.execute("INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,'','','1',?)",
                        (at, 'person-'+action, actor)).lastrowid
     if says == 'no':

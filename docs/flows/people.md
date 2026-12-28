@@ -250,7 +250,7 @@ stateDiagram-v2
 
 ## Code and routes involved
 
-- `PeopleReview` (`refresh`, `queue`, `guide`, `check_state`, `state`, `change`, `picture`) in `album/hosting/shared_edits.py`.
+- `PeopleReview` (`refresh`, `queue`, `guide`, `check_state`, `state`, `change`, `picture`) in `album/hosting/people_review.py`.
 - `Store.confirmed_names`, `before_birth`, `birth_date`, `person_key`, `Admin.add_relative`, `Admin.save_members`, `Admin.inbox`.
 - `UploadStore.import_finish`, `_publish`, `add_people`, `metadata`, `set_members` in `album/hosting/uploads.py`.
 - Routes: `GET /api/admin/people`, `POST /api/admin/people/decide`, `POST /api/admin/people/relative`, `GET /api/admin/people/{id}/crop`, `GET /api/admin/people/{id}/picture`, `GET /api/import/info`, `POST /api/import/batches/{id}/finish`, `POST /api/uploads/people`.

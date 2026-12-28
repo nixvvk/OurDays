@@ -8,9 +8,11 @@ import secrets
 import sqlite3
 
 if __package__:
-    from . import shared_edits as edits
+    from . import face_positions
+    from .database import now
 else:
-    import shared_edits as edits
+    import face_positions
+    from database import now
 
 
 def migrate(db):
@@ -142,7 +144,7 @@ def decide(admin, data):
             positions = {}
             for i in selected:
                 p = rows[i]
-                pos,reason = edits.old_position(index,i,p,lambda k:admin.file_of(people.visible[k][1],'full'))
+                pos,reason = face_positions.old_position(index,i,p,lambda k:admin.file_of(people.visible[k][1],'full'))
                 if reason:
                     raise FileExistsError
                 positions[i] = pos
@@ -151,10 +153,10 @@ def decide(admin, data):
                     or db.execute(generation).fetchone() != current):
                 raise FileExistsError
             if family:
-                db.execute("INSERT OR REPLACE INTO settings VALUES('members',?,?)",(json.dumps(family,ensure_ascii=False),edits.now()))
+                db.execute("INSERT OR REPLACE INTO settings VALUES('members',?,?)",(json.dumps(family,ensure_ascii=False),now()))
             kind = 'person-confirm' if naming else 'person-'+action
             batch = db.execute("INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,'','',?,?)",
-                               (edits.now(),kind,str(len(selected) if naming else len(ids)),actor)).lastrowid
+                               (now(),kind,str(len(selected) if naming else len(ids)),actor)).lastrowid
             for i,p in rows.items():
                 if action=='return':
                     db.execute('DELETE FROM person_other WHERE face=?',(i,))
@@ -166,9 +168,9 @@ def decide(admin, data):
                     if previous and previous[0] != p:
                         raise FileExistsError
                     if not previous or not previous[1]:
-                        edits.save_position(db,index,i,p,positions[i],None)
+                        face_positions.save_position(db,index,i,p,positions[i],None)
                     db.execute("INSERT OR REPLACE INTO person_choice VALUES(?,?,'confirm',?,?,?,?,'')",
-                               (i,p,member,batch,actor,edits.now()))
+                               (i,p,member,batch,actor,now()))
                 else:
                     db.execute('INSERT OR REPLACE INTO person_other VALUES(?,?,?,?,?,?)',
                                (i,p,key,'follow' if naming else action,member,batch))

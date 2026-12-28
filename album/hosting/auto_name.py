@@ -5,9 +5,11 @@ import re
 import sqlite3
 
 if __package__:
-    from . import face_audit as audit, face_candidates as candidates, doubtful_names, library_names, own_adds, shared_edits as edits
+    from . import face_audit as audit, face_candidates as candidates, doubtful_names, face_positions, library_names, own_adds
+    from .database import now
 else:
-    import face_audit as audit, face_candidates as candidates, doubtful_names, library_names, own_adds, shared_edits as edits
+    import face_audit as audit, face_candidates as candidates, doubtful_names, face_positions, library_names, own_adds
+    from database import now
 
 
 def checkpoint(db, generation, rules, pools, exams=None):
@@ -60,7 +62,7 @@ def read_index(path):
 
 def log(db, action, actor):
     db.execute("""INSERT INTO admin_log(at,action,photo,event,kind,admin)
-                VALUES(?,'person-automatic','','',?,?)""",(edits.now(),action,actor))
+                VALUES(?,'person-automatic','','',?,?)""",(now(),action,actor))
 
 
 def stamp(people, db):
@@ -205,7 +207,7 @@ def request(admin, action, member, payload=None, *, offset=0):
             positions = {}
             for i,p in removals.items():
                 item(i,p)
-                pos,reason = edits.old_position(index,i,p,lambda k:admin.file_of(people.visible[k][1],'full'))
+                pos,reason = face_positions.old_position(index,i,p,lambda k:admin.file_of(people.visible[k][1],'full'))
                 if reason:
                     raise FileExistsError
                 positions[i] = pos
@@ -249,7 +251,7 @@ def request(admin, action, member, payload=None, *, offset=0):
                     if previous and previous[0] != p:
                         raise FileExistsError
                     if not previous or not previous[1]:
-                        edits.save_position(db,index,i,p,positions[i],None)
+                        face_positions.save_position(db,index,i,p,positions[i],None)
                 moved,hashes = own_adds.after_removal(uploads,db,member,own,stay,visible_now) if removals else ({},[])
                 log(db,action,actor)
                 result = dict(ok=True,paused=status(member)['state']=='paused',audit=status(member),**moved)
