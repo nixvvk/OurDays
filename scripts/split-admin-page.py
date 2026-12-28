@@ -107,9 +107,15 @@ def update_admin_html(html: str) -> str:
         raise RuntimeError('admin.html: missing admin.js tag')
     html = html.replace(admin_tag, others + admin_tag, 1)
 
-    # Keep admin.html under the 64 KB size limit without joining any lines by trimming leading spaces on indented lines.
+    # Keep admin.html under the 64 KB size limit by collapsing tag-boundary whitespace in one
+    # contiguous block (people-round through people-footer) rather than reformatting the whole file.
     if len(html.encode('utf-8')) > 64 * 1024:
-        html = re.sub(r'(?m)^ +', '', html)
+        start_marker = ' <section id="people-round"'
+        end_marker = '\n <p id="people-note"'
+        if start_marker in html and end_marker in html:
+            s = html.index(start_marker)
+            e = html.index(end_marker, s)
+            html = html[:s] + re.sub(r'>[ \t]*\n[ \t]*<', '><', html[s:e]) + html[e:]
     return html
 
 
