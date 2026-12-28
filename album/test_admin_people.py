@@ -1283,7 +1283,7 @@ class PeopleReviewTests(AdminBase):
   self.assertNotEqual(answer(13),original)
 
  def test_upright_size_from_header(self):
-  from hosting.shared_edits import upright_size
+  from hosting.face_positions import upright_size
   from PIL import Image
   path=self.root/'header.jpg'
   for mark in range(1,9):

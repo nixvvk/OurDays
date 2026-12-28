@@ -14,12 +14,12 @@ if __package__:
     from . import tell_us
     from .database import now
     from .home_rules import primary_name
-    from .shared_edits import person_key
+    from .edit_rules import person_key
 else:
     import tell_us
     from database import now
     from home_rules import primary_name
-    from shared_edits import person_key
+    from edit_rules import person_key
 
 LATER_KEY = 'grownUp.later'
 GUESSED = ('estimated', 'unknown', 'event')

@@ -264,9 +264,9 @@ def rivalled(db, face, score, rivals):
 def suggested(db, face, members):
     """The person to ask about for a face in the list, or None. All tracks of one question have to agree."""
     try:
-        from .shared_edits import before_birth
+        from .edit_rules import before_birth
     except ImportError:
-        from shared_edits import before_birth
+        from edit_rules import before_birth
     rows = db.execute("""SELECT DISTINCT s.member,json_extract(v.details,'$.date'),json_extract(v.details,'$.dateFrom')
         FROM video_face f JOIN video_face t ON t.video=f.video AND coalesce(t.question,t.track)=coalesce(f.question,f.track)
         JOIN video_suggestion s ON s.face=t.id JOIN video_files v ON v.id=f.video WHERE f.id=?""", (face,)).fetchall()

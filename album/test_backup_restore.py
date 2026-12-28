@@ -519,9 +519,6 @@ class RestoreFromBackupTests(unittest.TestCase):
  """Run the actual checker on the backup after the original service tree has gone."""
  def setUp(self):
   import restore_check
-  from hosting import shared_edits
-  if not hasattr(shared_edits,'BACKUP_VERSION') or not hasattr(restore_check,'archive_choice'):
-   self.skipTest('The versioned backup writer and restore reader must both be installed for this integration test')
   self.tmp=tempfile.TemporaryDirectory()
   self.addCleanup(self.tmp.cleanup)
   self.base=Path(self.tmp.name).resolve()

@@ -1,5 +1,5 @@
 """The backup: a second copy of the album in a folder the family chose (`Backup`), and the checks of the album's catalog
-that the copy and its restore need. What the copy must hold is counted by `recovery_record` in shared_edits.py."""
+that the copy and its restore need. What the copy must hold is counted by `recovery_record` in archive.py."""
 import base64,contextlib,datetime,hashlib,json,os,re,secrets,shutil,sqlite3,tempfile,threading,time
 from pathlib import Path
 if __package__:from .database import now,opened
@@ -451,8 +451,8 @@ class Backup:
      if self._missing:self._videos-=self._missing['count']+self._missing['lost']
     if copy.execute('PRAGMA integrity_check').fetchall()!=[('ok',)]:
      raise ValueError('The copy of the database did not pass its check; the backup was stopped')
-    try:from .shared_edits import recovery_record
-    except ImportError:from shared_edits import recovery_record
+    try:from .archive import recovery_record
+    except ImportError:from archive import recovery_record
     try:
      recovery=recovery_record(self.store.webroot,copy,hasattr(self.store,'uploads'),required['site/media'])
     except (KeyError,TypeError,json.JSONDecodeError):raise ValueError(BAD_CATALOG) from None

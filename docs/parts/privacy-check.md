@@ -225,7 +225,7 @@ The admin page shows the kind of hold: `unavailable` pictures are marked so the 
 - `album/hosting/privacy_limits.py`: `fit`, what the answers do to the limits.
 - `album/hosting/private_answers.py`: `record`, `withdraw`, `purged`, `settle`, `judge_again`.
 - `album/hosting/privacy_rounds.py`: `Privacy.learn`, `Privacy.read_rule`.
-- `album/hosting/shared_edits.py`: `Admin.held_list`, `held_decide`, `held_add`, `review`, `review_decide`, `Store.review_add`, `Admin.optional_tools`, command `review-add`.
+- `album/hosting/shared_edits.py`: `Admin.held_list`, `held_decide`, `held_add`, `review`, `review_decide`, `Admin.optional_tools`, command `review-add`. `album/hosting/store.py`: `Store.review_add`.
 
 ## Tests that cover it
 

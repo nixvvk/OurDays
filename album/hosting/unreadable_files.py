@@ -262,9 +262,9 @@ def readiness(admin, secure, only=None):
     if only == 'secure':
         return {'points': [sec]}
     try:
-        from . import backup as backup_mod, shared_edits, training
+        from . import backup as backup_mod, training
     except ImportError:
-        import backup as backup_mod, shared_edits, training
+        import backup as backup_mod, training
     rows = []
     def add(key, state, **facts):
         rows.append({'id': key, 'state': state, **facts})
@@ -296,7 +296,7 @@ def readiness(admin, secure, only=None):
             add(key, 'off')
         return {'points': rows}
     with contextlib.closing(admin.store.connect()) as db:
-        waiting = db.execute('SELECT count(*) FROM upload_files WHERE ' + shared_edits.PENDING_UPLOADS).fetchone()[0] + uploads.videos.unfinished(db)
+        waiting = db.execute('SELECT count(*) FROM upload_files WHERE ' + backup_mod.PENDING_UPLOADS).fetchone()[0] + uploads.videos.unfinished(db)
         gaps = backup_mod.missing_originals(db)
     for key, n in (('waiting', waiting), ('originals', gaps)):
         add(key, 'needs' if n else 'done', count=n)

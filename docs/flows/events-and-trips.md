@@ -197,7 +197,7 @@ flowchart TD
 ## Code and routes involved
 
 - `album/hosting/uploads.py`: `auto_groups`, `plan`, `import_finish`, `_publish`, `_place_held`, `merge_event`, `move_photos`, `absorb_event`, `trip_review`, `trip_doubts`, `travellers`, `whereabouts`, `home_on`, `clean_homes`, `save_homes`, `span`, `title_source`, `regroup_fields`, `stacks_follow`, `trip_settings`, `group_settings`.
-- `album/hosting/shared_edits.py`: `Store.save`, `apply_title`, `store_suggestion`, `Admin.stack_relink`, command `homes-set`.
+- `album/hosting/store.py`: `Store.save`, `store_suggestion`. `album/hosting/edit_rules.py`: `apply_title`. `album/hosting/shared_edits.py`: `Admin.stack_relink`, command `homes-set`.
 - `album/hosting/event_names.py`: `suggest`, `render`, `Facts`, `Person`.
 - Routes: `POST /api/admin/events/{id}`, `/api/uploads/events/{id}/merge`, `/absorb`, `/move`, `GET /api/uploads/trips/review`, `GET /api/uploads/events`, `/api/uploads/batches/{id}/plan`, `POST /api/import/batches/{id}/finish`.
 - Tests: `album/test_import.py` (`test_photos_taken_at_home_gather_in_the_week_of_that_home`, `test_photos_taken_away_start_a_trip_and_home_photos_stay_at_home`, `test_a_trip_the_album_has_takes_the_photos_of_its_days_and_the_days_next_to_it`, `test_without_weekly_groups_a_day_at_home_is_its_own_event`), `album/test_uploads.py` `TripRuleTests`, `album/test_admin_review.py` `StackFollowsPhotoTests` and `HiddenFollowsPhotoTests`, `album/test_shared_edits.py` `EventNameTests`.

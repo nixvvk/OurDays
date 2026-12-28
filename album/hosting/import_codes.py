@@ -14,10 +14,10 @@ from contextlib import closing
 
 if __package__:
     from . import import_connect, import_history
-    from .shared_edits import person_key
+    from .edit_rules import person_key
 else:
     import import_connect, import_history
-    from shared_edits import person_key
+    from edit_rules import person_key
 
 LIFE = 7 * 24 * 3600
 ROUNDS = 600_000

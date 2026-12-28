@@ -3,7 +3,7 @@ title: Backup and restore
 summary: What the album's backup copies, how it checks itself, how to rehearse a restore with restore_check.py, what a mismatch means and how a real restore works, with one command or by hand.
 type: flow
 audience: [family, developer, agent]
-sources: [album/hosting/backup.py, album/hosting/video_backup.py, album/hosting/shared_edits.py, album/restore_check.py, album/restore.py, album/home_album.py, album/SETUP.md, album/hosting/README.md, docs/First-install.md, docs/Preview-3.md, album/test_home_album.py, album/hosting/processing_backup.py]
+sources: [album/hosting/backup.py, album/hosting/video_backup.py, album/hosting/shared_edits.py, album/hosting/archive.py, album/restore_check.py, album/restore.py, album/home_album.py, album/SETUP.md, album/hosting/README.md, docs/First-install.md, docs/Preview-3.md, album/test_home_album.py, album/hosting/processing_backup.py]
 verified: a408428
 ---
 
@@ -287,7 +287,7 @@ A backup is a copy and changes nothing in the album. A removed file can be copie
 
 ## Code and routes involved
 
-- `Backup`, `check_archive_copy`, `same_file`, `tree` in `album/hosting/backup.py`; `recovery_record`, `backup_archive` in `album/hosting/shared_edits.py`.
+- `Backup`, `check_archive_copy`, `same_file`, `tree` in `album/hosting/backup.py`; `recovery_record`, `backup_archive` in `album/hosting/archive.py`.
 - Routes: `GET /api/admin/backup` (status), `POST /api/admin/backup` (set or clear the folder), `POST /api/admin/backup/run` (back up now; body `removals`: true also removes held files). All need an administrator.
 - `archive_choice`, `check_catalog`, `compare`, `visibility`, `rehearse`, `inspect_copy`, `totals` in `album/restore_check.py`.
 - `restore`, `staged`, `must_be_empty`, `only_one` in `album/restore.py`, with `take_copy` and `try_copy` of `restore_check.py`.

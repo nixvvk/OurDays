@@ -273,7 +273,7 @@ For the translation rules and the other word lists, see [album/locales/README.md
 | Language | `album/dist/locale.js`, `album/dist/locale-data.js` (generated), `album/locales/*.tsv` |
 | Name and design templates | `album/dist/site-settings.js`, `album/dist/seasonal.css`, `album/dist/theme-dark.css`, `album/dist/theme-christmas.css` |
 | Build | `album/build_locales.py`: `build`, `family`, `translate`; `album/refresh_static_frontend.py`: `frontend`, `site_texts`, `hashed_copy` |
-| Edit rules | `album/hosting/shared_edits.py`: `Store.save`, `public_edit`; `Admin.public_year`, `favourite`, `favourites`, `print_copy` |
+| Edit rules | `album/hosting/store.py`: `Store.save`; `album/hosting/edit_rules.py`: `public_edit`; `album/hosting/shared_edits.py`: `Admin.public_year`, `favourite`, `favourites`, `print_copy` |
 
 ## Tests that cover it
 

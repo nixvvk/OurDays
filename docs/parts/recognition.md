@@ -61,7 +61,7 @@ The worker also needs Python 3.12, 3.13 or 3.14, NumPy and an OpenCV build with 
 3. **Publish or replace.**
    - **Live online mode (default with `setup_readers.py`):** `hosting/people_live.Live` and `hosting/people_worker.Reader` run through the background `processing_job` queue while the album stays online. New or changed photos are read into `.readings-v2.sqlite3`, `recognition.plan` computes deterministic cards and recurring groups using `.readings-v2.links.sqlite3`, and `people_generation.prepare` writes a fresh `.people-v2-<token>.sqlite3` sidecar and atomically advances `people_generation` (`active` and rollback `previous`). If an album edit changes the face-input snapshot mid-run, the stale pass is discarded and retried automatically after 60 seconds.
    - **Standalone offline mode (`--manual-readers`):** `recognition.build_index.build` works on a temporary copy, checks the album did not change during the run (`Admin.fingerprint`), and atomically replaces `<db>.people.sqlite3`. Run standalone `build_index` only while the album is stopped.
-4. **Suggest.** The running service (`PeopleReview` in `album/hosting/shared_edits.py`) reads the active generation or standalone index and the current decisions, and recomputes suggestions after every decision. See [People flow](../flows/people.md) for the exact rules.
+4. **Suggest.** The running service (`PeopleReview` in `album/hosting/people_review.py`) reads the active generation or standalone index and the current decisions, and recomputes suggestions after every decision. See [People flow](../flows/people.md) for the exact rules.
 
 ### The matching rule (`recognition.matcher.Gallery`)
 
@@ -256,7 +256,7 @@ Nothing here proves the service is accurate. Counts measure workload. The tools 
 ## Where the code is
 
 - `album/recognition/` (all modules above).
-- `album/hosting/shared_edits.py`: `PeopleReview` (`refresh`, `queue`, `guide`, `check_state`, `state`, `change`, `picture`), `Store.confirmed_names`, `Admin.add_relative`, `Admin.optional_tools`, `face_tables`, `save_position`, `migrate_faces`.
+- `album/hosting/people_review.py`: `PeopleReview` (`refresh`, `queue`, `guide`, `check_state`, `state`, `change`, `picture`). `album/hosting/face_positions.py`: `save_position`, `migrate_faces`. `album/hosting/shared_edits.py`: `Admin.add_relative`, `Admin.optional_tools`. `album/hosting/store.py`: `Store.confirmed_names`, `face_tables`.
 - Routes in `Handler.admin_request`: `/api/admin/people`, `/api/admin/people/decide`, `/api/admin/people/relative`, `/api/admin/people/{id}/crop`, `/api/admin/people/{id}/picture`.
 
 ## Tests that cover it

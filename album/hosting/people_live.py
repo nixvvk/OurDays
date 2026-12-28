@@ -302,10 +302,10 @@ class Live:
             return False
         if __package__:
             from . import face_audit, auto_name, library_names, own_adds
-            from .shared_edits import before_birth
+            from .edit_rules import before_birth
         else:
             import face_audit, auto_name, library_names, own_adds
-            from shared_edits import before_birth
+            from edit_rules import before_birth
         # A photo that was sent back waits for a person, also when one of its faces is confirmed.
         for photo in own_adds.sent_back(db) & pending.keys():
             del pending[photo]
