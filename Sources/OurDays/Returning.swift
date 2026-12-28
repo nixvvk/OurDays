@@ -7,6 +7,10 @@ struct Returning: Equatable, Sendable {
     let media: MediaChoice
     let photos, videos: Date?
     let unfinished: Bool
+    let library: String
+    let albumID: String?
+    let generation: Int?
+    var searchOn: Bool?
 
     init?(_ history: History?) {
         guard let history, let person = history.sendsFor else { return nil }
@@ -15,6 +19,12 @@ struct Returning: Equatable, Sendable {
         photos = media == .videos ? nil : history.nextStart(for: .photos)
         videos = media == .photos ? nil : history.nextStart(for: .videos)
         unfinished = history.unfinished
+        library = history.library
+        albumID = history.albumId
+        generation = history.generation
+        if !unfinished && media != .videos && (history.repeatPhotos || history.search?.on != nil || history.policy.includeUnlabelled == true) {
+            searchOn = history.searchByDefault
+        }
     }
 
     var title: String { previewText("Sending for \(name)", "Від імені: \(name)") }
@@ -52,19 +62,25 @@ extension Wizard {
         guard !busy, !looking else { return }
         looking = true
         defer { looking = false }
+        let choice = greeting
         await connect()
         guard source != nil, videoOnly || (libraryRead != nil && !choosingMedia) else { return }
-        await goOnLooking { await self.connectAlbum() }
+        await goOnLooking(choice: choice) { await self.connectAlbum() }
     }
 
     /// People only when there is a reason: somebody new, a card that changed, rules for another album, or nobody was looked at yet.
-    func goOnLooking(open: () async -> Void) async {
+    func goOnLooking(choice: Returning? = nil, open: () async -> Void) async {
         returning = true
         download = history.downloads ?? false
         guard videoOnly || (issues.isEmpty && !plan.paused) else { return }
         let before = (history.albumId, history.generation)
         await open()
         guard before == (history.albumId, history.generation) else { return }
+        if let choice, let enabled = choice.searchOn {
+            guard choice.library == history.library, choice.albumID == history.albumId,
+                  choice.generation == history.generation else { stage = .rules; return }
+            if enabled != maySearchDuringCheck { setSearchBeforeCheck(enabled) }
+        }
         if !videoOnly {
             newcomers = history.peopleUnseen ? [] : history.newPeople(in: library)
             guard newcomers.isEmpty, !history.peopleUnseen, canAdvance else { return }
@@ -84,7 +100,12 @@ extension Wizard {
     /// The preview, or Rules when something there needs an answer first.
     private func showNew() async {
         reviewed = true
-        if album != nil, code.library == nil, allowed, memberProblem == nil { await preview() }
+        if album != nil, code.library == nil, allowed, memberProblem == nil {
+            if maySearchDuringCheck && !history.unfinished {
+                stage = .rules
+                await checkSelection()
+            } else { await preview() }
+        }
         if stage != .preview { stage = .rules }
     }
 
@@ -138,13 +159,17 @@ struct GreetingPage: View {
         if let recent = HistoryFile.recent() {
             Button(previewText("Check last import", "Перевірити останній імпорт")) { model.checkLastImport(recent) }
         }
+        if greeting.searchOn != nil {
+            SearchChoice(enabled: Binding(get: { model.greeting?.searchOn == true },
+                                          set: { model.greeting?.searchOn = $0 }))
+        }
         Button(greeting.unfinished ? previewText("Go on with the import", "Продовжити імпорт")
                : greeting.media == .videos ? previewText("Look for new videos", "Знайти нові відео") : previewText("Look for new photos", "Знайти нові фото")) {
             Task { await model.lookForNew() }
         }.buttonStyle(.borderedProminent).controlSize(.large)
         QuietLink(previewText("Choose another library", "Вибрати іншу медіатеку")) { model.otherLibrary = true }
-        Text(previewText("Same library and same rules as last time. You see a preview before anything is sent.",
-                         "Та сама медіатека й ті самі правила, що й минулого разу. Перед надсиланням ви побачите перегляд."))
+        Text(previewText("Same library and same rules as last time. Review before sending originals.",
+                         "Та сама медіатека й ті самі правила, що й минулого разу. Перегляньте вибір перед надсиланням оригіналів."))
             .font(.callout).foregroundStyle(.secondary)
     }
 }

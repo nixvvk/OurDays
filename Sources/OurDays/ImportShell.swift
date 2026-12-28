@@ -140,6 +140,8 @@ struct WizardView: View {
             !model.busy && !model.choosingMedia && model.issues.isEmpty && model.refused == nil &&
             !model.plainFolder && !model.history.unfinished && model.library.people.contains(where: { !$0.unnamed }) {
             FamilyPage(model: model, entry: entry)
+        } else if model.returning && !model.looking && model.showMediaCheck && model.refused == nil {
+            MediaPage(model: model, entry: entry)
         } else if entry.page == .classic && entry.guided && !entry.advanced &&
             !model.busy && !model.choosingMedia && model.refused == nil && !model.history.unfinished &&
             (model.stage == .rules || model.showMediaCheck) {

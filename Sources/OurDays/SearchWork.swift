@@ -30,10 +30,12 @@ extension Wizard {
         history.sendsFor != nil && source != nil && source?.takeout == nil && !videoOnly && !history.unfinished && !demo && album?.unlabelledImport == true
     }
 
-    private var defaultSearch: Bool { history.nextStart(for: .photos) != nil || history.sentPhotos }
+    var offersSearchBeforeCheck: Bool {
+        canSearch && (history.repeatPhotos || history.search?.on != nil || policy.includeUnlabelled == true)
+    }
 
     var maySearchDuringCheck: Bool {
-        canSearch && (policy.includeUnlabelled == true || (history.search?.on ?? defaultSearch))
+        canSearch && (policy.includeUnlabelled == true || (history.search?.on ?? history.repeatPhotos))
     }
 
     /// The album looks only for a computer with a code. Without one the preview says so, instead of leaving the search out without a word.
@@ -80,7 +82,7 @@ extension Wizard {
             var settings = self.policy
             settings.includeUnlabelled = nil
             guard keep(next, before ? settings : nil) else { search = nil; return }
-            let on = next.on ?? defaultSearch
+            let on = next.on ?? history.repeatPhotos
             search = FamilySearch(state: .off, whole: next.whole, fromCloud: next.cloud == true, inDays: days.count, inLibrary: all.count, replaces: before)
             if on { startSearch() }
         }

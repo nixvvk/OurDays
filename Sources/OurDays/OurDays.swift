@@ -143,6 +143,7 @@ struct ClassicWizardView: View {
                     case .rules: ScrollViewReader { page in
                         ScrollView {
                             VStack(alignment: .leading, spacing: 16) {
+                                CheckSearchChoice(model: model)
                                 if model.videoOnly || (guided && model.mediaImport) { MediaPicker(model: model) }
                                 if model.mediaImport { VideoRules(model: model) }
                                 if !model.videoOnly { rules() }

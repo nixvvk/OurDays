@@ -91,6 +91,36 @@ extension WizardChecks {
             return shot
         }
 
+        // Turn off in the greeting, before any small copy can leave this Mac.
+        let opt = try example("before-check")
+        try opt.imported(on: "2025-12-01")
+        let unlabelled = nameless(opt, "new", "2025-12-04")
+        let priorOptOut = looking.questions
+        let off = try opt.read([opt.mia, opt.alex], [unlabelled])
+        var greeting = Returning(off.history)!
+        precondition(greeting.searchOn == true)
+        greeting.searchOn = false
+        off.searching.open = { _, _ in try looking.client() }
+        off.searching.read = { _, _, _, _ in preconditionFailure("An opted-out photo was read") }
+        await off.goOnLooking(choice: greeting) { off.album = album }
+        try await until("The opt-out was lost") { off.search?.state == .off }
+        let stored = try opt.store.load()
+        precondition(Returning(stored)?.searchOn == false && looking.questions == priorOptOut)
+        off.stage = .rules
+        off.setSearchBeforeCheck(true)
+        precondition(off.maySearchDuringCheck)
+        off.setSearchBeforeCheck(false)
+        await off.checkSelection()
+        try await until("Media lost the opt-out") { off.search?.state == .off }
+        precondition(looking.questions == priorOptOut)
+        off.stage = .rules
+        off.album = try ConnectedExample.album(nameless: false)
+        precondition(!off.offersSearchBeforeCheck && !off.maySearchDuringCheck)
+        off.album = album
+        off.policy.media = .videos
+        precondition(!off.offersSearchBeforeCheck && !off.maySearchDuringCheck)
+        print("Returning search defaults on, respects both opt-outs and skips unsupported albums and video-only imports")
+
         // A later import: on by itself. The title counts what is found, and only that is sent.
         let one = try example("later")
         try one.imported(on: "2025-12-01")
