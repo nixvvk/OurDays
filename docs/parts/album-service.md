@@ -3,7 +3,7 @@ title: The album service
 summary: What the album service is responsible for, how it handles a request, how it merges the first archive with uploads and edits, and how it protects family photos.
 type: part
 audience: [family, developer, agent]
-sources: [album/hosting/shared_edits.py, album/hosting/versions.py, album/hosting/admin_cookies.py, album/hosting/backup.py, album/hosting/video_backup.py, album/hosting/database.py, album/hosting/uploads.py, album/hosting/known.py, album/hosting/videos.py, album/hosting/video_copies.py, album/hosting/video_frames.py, album/hosting/video_review.py, album/hosting/video_names.py, album/hosting/video_groups.py, album/hosting/video_album.py, album/hosting/video_places.py, album/hosting/video_twins.py, album/hosting/ranges.py, album/hosting/stills.py, album/hosting/error_log.py, album/hosting/setup_code.py, album/hosting/sign_ins.py, album/hosting/import_update.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/local_album.py, album/AGENTS.md, album/test_admin.py, album/test_admin_cookies.py, album/test_admin_pages.py, album/test_admin_highlights.py, album/test_admin_db.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py, scripts/home_service/native.py, scripts/check-proxy-and-headless.py]
+sources: [album/hosting/shared_edits.py, album/hosting/versions.py, album/hosting/edit_rules.py, album/hosting/store.py, album/hosting/archive.py, album/hosting/admin_cookies.py, album/hosting/backup.py, album/hosting/video_backup.py, album/hosting/database.py, album/hosting/uploads.py, album/hosting/known.py, album/hosting/videos.py, album/hosting/video_copies.py, album/hosting/video_frames.py, album/hosting/video_review.py, album/hosting/video_names.py, album/hosting/video_groups.py, album/hosting/video_album.py, album/hosting/video_places.py, album/hosting/video_twins.py, album/hosting/ranges.py, album/hosting/stills.py, album/hosting/error_log.py, album/hosting/setup_code.py, album/hosting/sign_ins.py, album/hosting/import_update.py, album/hosting/README.md, album/IMPORT.md, album/home_album.py, album/local_album.py, album/AGENTS.md, album/test_admin.py, album/test_admin_cookies.py, album/test_admin_pages.py, album/test_admin_highlights.py, album/test_admin_db.py, album/test_uploads.py, album/test_shared_edits.py, album/test_import.py, scripts/home_service/native.py, scripts/check-proxy-and-headless.py]
 verified: bdb664e
 ---
 
@@ -130,7 +130,7 @@ To run the automatic service under its own non-login Linux account (without a de
 
 | Object | Class | File | Role |
 |---|---|---|---|
-| `server.store` | `Store` | `shared_edits.py` | The database: edits with versions, settings, review proposals, focus points, the catalog of the first archive. Upgrades the schema at start. |
+| `server.store` | `Store` | `store.py` | The database: edits with versions, settings, review proposals, focus points, the catalog of the first archive. Upgrades the schema at start. |
 | `server.uploads` | `UploadStore` | `uploads.py` | Uploaded files, their checks, events made by uploads, the merge of everything into events. Runs the background worker. Present only when started with uploads. |
 | `server.admin` | `Admin` | `shared_edits.py` | Everything behind `/api/admin/`, and favourites and downloads. Holds sign-in sessions. |
 | `admin.people` | `PeopleReview` | `shared_edits.py` | The review of faces: suggestions, rounds and checks, built from the face index and the saved answers. |
@@ -382,7 +382,8 @@ The service is one process with one SQLite file. It is made for one family.
 
 ## Where the code is
 
-- `album/hosting/shared_edits.py`: `Handler` (`allowed`, `do_GET`, `do_POST`, `admin_request`, `upload_request`), `serve`, `Store`, `Admin`, `PeopleReview`, `archive_key`, `archive_load`, `archive_fold`, `print_copy`, `migrate_faces`, the command block at the end of the file.
+- `album/hosting/shared_edits.py`: `Handler` (`allowed`, `do_GET`, `do_POST`, `admin_request`, `upload_request`), `serve`, `Admin`, `PeopleReview`, `print_copy`, `migrate_faces`, the command block at the end of the file.
+- `album/hosting/store.py`: `Store`, `archive_key`, `archive_load`, `store_suggestion`: the database. `album/hosting/archive.py`: `archive_fold`, `recovery_record`. `album/hosting/edit_rules.py`: small rules without a database, such as `before_birth` and `person_key`.
 - `album/hosting/versions.py`: `ALBUM_VERSION`, `SCHEMA_VERSION`, `schema_number`, `check_compatible`: which databases this version can open. The two numbers stand as text in `shared_edits.py`, where the updater reads them.
 - `album/hosting/backup.py`: `Backup`, `catalog_file`, `check_archive_copy`. `album/hosting/video_backup.py`: `choose`, which videos fit on the backup disk; `lost` and `bring_back`, a video that a restore could not bring and that an app sends again. `album/hosting/database.py`: `opened`, `now`. Their names can still be imported from `shared_edits.py`.
 - `album/hosting/uploads.py`: `UploadStore` (`receive`, `process_one`, `publish`, `_publish`, `events`, `auto_groups`, `import_finish`, `held*`, `remove_photo`, `trip_review`), `PrivacyGate`, `load_family`, `save_homes`, the checks (`read_document`, `capture_marker`, `similarity`, `same_rendering`), the trip rule (`trip_doubts`, `whereabouts`, `travellers`), the series and scene functions (`event_series`, `scene_candidates`, `fit_several`).
@@ -400,7 +401,7 @@ The service is one process with one SQLite file. It is made for one family.
 - `album/hosting/downloads.py`: `Downloads` (`prepare`, `files`, `photo`), `zip_stream`: a file from the disk is read in pieces, once for its checksum and once to send it.
 - `album/hosting/stills.py`: `is_still`, `stills`, `cover`: what is a photo and what is a video in the list of an event.
 - `album/hosting/ranges.py`: `parse`, `send`: a file in byte ranges, for videos and music.
-- `album/hosting/event_names.py`: the naming of events from facts. `store_suggestion` in `shared_edits.py` accepts its result. No route calls it.
+- `album/hosting/event_names.py`: the naming of events from facts. `store_suggestion` in `store.py` accepts its result. No route calls it.
 - `album/hosting/agent_upload.py`: the helper an assistant runs on a family member's computer.
 - `album/hosting/README.md`: operation notes (backup, restore drill, privacy worker, administrators). `album/IMPORT.md`: the import contract.
 

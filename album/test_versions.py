@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from hosting import shared_edits, versions
+from hosting import shared_edits, store, versions
 
 HOSTING = Path(__file__).parent / 'hosting'
 
@@ -15,7 +15,7 @@ HOSTING = Path(__file__).parent / 'hosting'
 @contextlib.contextmanager
 def pretend(schema):
     """The album as it was with an older database version, in every file that reads the number."""
-    with patch.object(versions, 'SCHEMA_VERSION', schema), patch.object(shared_edits, 'SCHEMA_VERSION', schema):
+    with patch.object(versions, 'SCHEMA_VERSION', schema), patch.object(store, 'SCHEMA_VERSION', schema):
         yield
 
 

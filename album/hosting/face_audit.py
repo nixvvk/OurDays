@@ -57,12 +57,12 @@ def visible_assignments(db, events, confirmations):
     """Check permission and current dates each time a family view is built, for photos and for videos."""
     try:
         from . import grown_up, video_own, video_people
-        from .shared_edits import before_birth
+        from .edit_rules import before_birth
     except ImportError:
         import grown_up
         import video_own
         import video_people
-        from shared_edits import before_birth
+        from edit_rules import before_birth
     rows = db.execute("""SELECT s.photo,s.member,s.rule FROM person_system s
         JOIN person_audit a ON a.member=s.member AND a.rule=s.rule
         WHERE a.state='passed' AND a.enabled=1 AND NOT EXISTS(

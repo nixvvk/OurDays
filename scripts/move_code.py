@@ -8,9 +8,10 @@ A plan is a Python file with three names:
 
     SOURCE   the file that becomes smaller
     MOVES    {new file: (its first lines, [names of the definitions, any order])}
-    EDITS    [(file, old text, new text)], the lines that must change because of the move: imports, tests, documentation
+    EDITS    [(file, old text, new text)], the lines that must change because of the move: imports, tests, documentation.
+             A fourth value says how often the old text is there, when it is not once.
 
-The definitions keep their text and their order. Every old text must be there exactly once, or the plan stops and
+The definitions keep their text and their order. Every old text must be there exactly that often, or the plan stops and
 writes nothing. So the same plan can run again on a newer commit: where that commit changed a moved definition, the new
 text is moved; where it changed a line of EDITS, the plan says which one.
 
@@ -93,11 +94,11 @@ def move(plan, read):
     for target, (head, _) in plan['MOVES'].items():
         result[target] = head.strip('\n') + '\n\n\n' + '\n\n'.join(parts[target]) + '\n'
     problems = []
-    for file, old, new in plan['EDITS']:
+    for file, old, new, *times in plan['EDITS']:
         text = result.get(file)
         if text is None:
             text = read(file)
-        if text.count(old) != 1:
+        if text.count(old) != (times or [1])[0]:
             problems.append(f'{file}: found {text.count(old)} times: {old.strip()[:100]!r}')
             continue
         result[file] = text.replace(old, new)

@@ -689,7 +689,7 @@ class ArchiveFoldTests(AdminBase):
   def lossy(webroot,con,key):
    m,events=real(webroot,con,key);return (m,events[:-1]) if key.startswith('db:') else (m,events)
   before=self.served()
-  with patch('hosting.shared_edits.archive_load',lossy):
+  with patch('hosting.store.archive_load',lossy):
    with self.assertRaisesRegex(ValueError,'nothing was changed'):archive_fold(self.root,self.db,apply=True)
   self.assertEqual(self.settings(),(set(),0));self.assertEqual(self.served(),before)
  def test_album_files_with_a_repeated_id_are_refused(self):

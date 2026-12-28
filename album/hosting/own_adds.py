@@ -14,9 +14,9 @@ ANNOUNCED = 'people.announced'    # settings: members that an administrator has 
 def moment(db):
     """When the album added something, and the last thing an administrator had done before."""
     try:
-        from .shared_edits import now
+        from .database import now
     except ImportError:
-        from shared_edits import now
+        from database import now
     return dict(at=now(), log=db.execute('SELECT coalesce(max(id),0) FROM admin_log').fetchone()[0])
 
 
@@ -159,9 +159,9 @@ def seen(admin, members):
     if not isinstance(members, list) or not members or not all(m in order for m in members):
         raise ValueError('Invalid request')
     try:
-        from .shared_edits import now
+        from .database import now
     except ImportError:
-        from shared_edits import now
+        from database import now
     with admin.import_review_lock, closing(admin.store.connect()) as db, db:
         db.execute('BEGIN IMMEDIATE')
         db.execute('INSERT OR REPLACE INTO settings(key,value,updated_at) VALUES(?,?,?)',
@@ -244,9 +244,9 @@ def request(admin, action, member, payload, offset):
             hashes = take_back(uploads, db, own - stay)
             if not stay:
                 try:
-                    from .shared_edits import now
+                    from .database import now
                 except ImportError:
-                    from shared_edits import now
+                    from database import now
                 db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',
                            (now(), 'held-return', photo, '', '', getattr(admin.actor, 'name', '') or ''))
     refresh(admin, hashes)

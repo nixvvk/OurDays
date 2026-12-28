@@ -841,8 +841,8 @@ def archive_readers():
  import sys
  main=sys.modules.get('__main__')
  if hasattr(main,'archive_key') and hasattr(main,'archive_load'):return main.archive_key,main.archive_load   # the service started as a script
- try:from .shared_edits import archive_key,archive_load
- except ImportError:from shared_edits import archive_key,archive_load
+ try:from .store import archive_key,archive_load
+ except ImportError:from store import archive_key,archive_load
  return archive_key,archive_load
 try:from . import screening as protocol
 except ImportError:import screening as protocol

@@ -160,9 +160,9 @@ def _reason(video, status, details, sent, seen, faces, sure):
 
 def _before_birth(details, members, births):
     try:
-        from .shared_edits import before_birth
+        from .edit_rules import before_birth
     except ImportError:
-        from shared_edits import before_birth
+        from edit_rules import before_birth
     return before_birth(details, {member: births[member] for member in members if member in births})
 
 

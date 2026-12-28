@@ -499,7 +499,7 @@ class HiddenFollowsPhotoTests(AdminBase):
   self.assertEqual(self.request('/api/admin/restore',{'photo':pid})[0],200)
   self.assertIn(pid,self.visible())
  def test_name_recipe_round_trip_and_literal_rename_survives_regroup(self):
-  from hosting.shared_edits import store_suggestion
+  from hosting.store import store_suggestion
   u=self.server.uploads
   target='uploaded-event-week-example'
   source,photo=self.new_event(1)

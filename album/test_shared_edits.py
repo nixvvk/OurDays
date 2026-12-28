@@ -584,7 +584,8 @@ class EventNameTests(unittest.TestCase):
 class FaceGenerationTriggerTests(unittest.TestCase):
  def setUp(self):
   from hosting import people_generation as gen, people_input
-  from hosting.shared_edits import Admin, opened, store_suggestion
+  from hosting.shared_edits import Admin, opened
+  from hosting.store import store_suggestion
   from hosting.uploads import UploadStore
   self.gen=gen
   self.people_input=people_input

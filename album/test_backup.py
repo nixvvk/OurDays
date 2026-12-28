@@ -468,7 +468,7 @@ class BackupTests(BackupBase):
    self.assertIsNone(read())
  def test_mixed_year_projection_matches_the_running_album(self):
   import hashlib
-  from hosting.shared_edits import recovery_record
+  from hosting.archive import recovery_record
   from restore_check import totals
   # The same event spans the file archive and next year's import. Both
   # the uploaded row and a later edit contribute hidden photos.

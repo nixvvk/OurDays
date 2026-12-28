@@ -55,10 +55,10 @@ def one(index, db, photo, date, order, birthdays, *, has_sure=None):
     # Both load this module themselves.
     if __package__:
         from .forget import matches
-        from .shared_edits import before_birth
+        from .edit_rules import before_birth
     else:
         from forget import matches
-        from shared_edits import before_birth
+        from edit_rules import before_birth
     if not index.execute('SELECT 1 FROM image WHERE photo=?', (photo,)).fetchone():
         return None
     banned = [json.loads(raw) for raw, in db.execute('SELECT box FROM person_forgotten WHERE photo=?', (photo,))]

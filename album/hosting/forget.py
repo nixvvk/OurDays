@@ -177,9 +177,9 @@ def erase(people, db, member, rows, schemas):
 
 def request(admin, member, data, actor):
     if __package__:
-        from .shared_edits import now
+        from .database import now
     else:
-        from shared_edits import now
+        from database import now
     people = admin.people
     with admin.import_review_lock,people.lock,closing(admin.store.connect()) as db:
         db.execute('PRAGMA foreign_keys=ON')

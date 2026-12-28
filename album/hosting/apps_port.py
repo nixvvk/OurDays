@@ -17,10 +17,12 @@ from urllib.parse import urlsplit
 
 if __package__:
     from . import import_codes, import_connect, import_history, import_look, own_certificate
-    from .shared_edits import AlbumHTTPServer, now
+    from .database import now
+    from .shared_edits import AlbumHTTPServer
 else:
     import import_codes, import_connect, import_history, import_look, own_certificate
-    from shared_edits import AlbumHTTPServer, now
+    from database import now
+    from shared_edits import AlbumHTTPServer
 
 FIRST, LAST = 8780, 8799
 ROUTES = '/api/import/', '/api/uploads/'

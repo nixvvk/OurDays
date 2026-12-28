@@ -256,7 +256,7 @@ Nothing here proves the service is accurate. Counts measure workload. The tools 
 ## Where the code is
 
 - `album/recognition/` (all modules above).
-- `album/hosting/shared_edits.py`: `PeopleReview` (`refresh`, `queue`, `guide`, `check_state`, `state`, `change`, `picture`), `Store.confirmed_names`, `Admin.add_relative`, `Admin.optional_tools`, `face_tables`, `save_position`, `migrate_faces`.
+- `album/hosting/shared_edits.py`: `PeopleReview` (`refresh`, `queue`, `guide`, `check_state`, `state`, `change`, `picture`), `Admin.add_relative`, `Admin.optional_tools`, `save_position`, `migrate_faces`. `album/hosting/store.py`: `Store.confirmed_names`, `face_tables`.
 - Routes in `Handler.admin_request`: `/api/admin/people`, `/api/admin/people/decide`, `/api/admin/people/relative`, `/api/admin/people/{id}/crop`, `/api/admin/people/{id}/picture`.
 
 ## Tests that cover it

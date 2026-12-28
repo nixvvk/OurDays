@@ -92,10 +92,10 @@ def choose(db, index, pending, births, rules, limit):
     Nothing at all moves before an administrator has read the first announcement (own_adds.news)."""
     try:
         from . import face_audit, own_adds
-        from .shared_edits import before_birth
+        from .edit_rules import before_birth
     except ImportError:
         import face_audit, own_adds
-        from shared_edits import before_birth
+        from edit_rules import before_birth
     members = allowed(db)
     if not members or not own_adds.started(db) or limit <= 0 or not index.execute("SELECT 1 FROM sqlite_master WHERE name='sure'").fetchone():
         return {}

@@ -55,9 +55,9 @@ def pending(db):
 
 def utc_stamp():
     if __package__:
-        from .shared_edits import now
+        from .database import now
     else:
-        from shared_edits import now
+        from database import now
     return now()
 
 

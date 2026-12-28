@@ -137,9 +137,9 @@ def awaiting(admin, *, held=False):
 
 def snapshot(admin, rule=None, *, include_pending=False):
     if __package__:
-        from .shared_edits import before_birth, person_key
+        from .edit_rules import before_birth, person_key
     else:
-        from shared_edits import before_birth, person_key
+        from edit_rules import before_birth, person_key
     settings = admin.store.site_settings()
     language = settings['site']['sourceLanguage']
     members = {m['id']: m for m in settings['members'] if m.get('kind') != 'pet'}
