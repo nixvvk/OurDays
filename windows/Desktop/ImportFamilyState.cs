@@ -91,12 +91,12 @@ public sealed class ImportFamilyState
         "relatives" => ImportEntryState.T(uk, "Relative", "Родич"),
         "friends" => ImportEntryState.T(uk, "Friend", "Друг"),
         "pets" => ImportEntryState.T(uk, "Pet", "Улюбленець"),
-        _ => ImportEntryState.T(uk, "Family", "Сім’я")
+        _ => ImportEntryState.T(uk, "Family", "Родина")
     };
 
     public static string ChoiceTitle(FamilyChoice choice, bool? uk = null) => choice switch
     {
-        FamilyChoice.Family => ImportEntryState.T(uk, "Family", "Сім’я"),
+        FamilyChoice.Family => ImportEntryState.T(uk, "Family", "Родина"),
         FamilyChoice.Relative => ImportEntryState.T(uk, "Relative", "Родич"),
         FamilyChoice.Pet => ImportEntryState.T(uk, "Pet", "Улюбленець"),
         FamilyChoice.Include => ImportEntryState.T(uk, "Include", "Додати"),
@@ -465,8 +465,8 @@ public sealed class ImportFamilyState
             sentNames[rule.Label] = requestedGroups[rule.Label];
     }
 
-    /// Matches newly approved album members after a Refresh, preserving existing rules
-    /// and updating working sets while keeping sentNames intact for partial-approval guidance.
+    /// Matches newly approved album members after a Refresh, restricted strictly to labels
+    /// that were submitted and are still requested with the same group (never overriding "Leave for now").
     public bool MatchNewlyApprovedMembers(Member[] previousMembers)
     {
         if (Selection == null) return false;
@@ -475,6 +475,10 @@ public sealed class ImportFamilyState
         foreach (var rule in Selection.Rules.Values)
         {
             if (rule.KeepOut || rule.Include != null) continue;
+            if (!sentNames.TryGetValue(rule.Label, out var sentGroup)
+                || !requestedGroups.TryGetValue(rule.Label, out var reqGroup)
+                || !string.Equals(sentGroup, reqGroup, StringComparison.Ordinal))
+                continue;
             var matches = Selection.Album.Info.Members.Where(m => m.Matches(rule.Label)).ToArray();
             if (matches.Length != 1 || prevIds.Contains(matches[0].Id)) continue;
             rule.Include = matches[0];
@@ -512,6 +516,17 @@ public sealed class ImportFamilyState
         return null;
     }
 
+    public bool HasUnsentRequestedChanges
+    {
+        get
+        {
+            if (Selection == null) return false;
+            var requested = RequestedRules();
+            return requested.Count > 0
+                && requested.Any(r => !sentNames.TryGetValue(r.Label, out var g) || g != requestedGroups[r.Label]);
+        }
+    }
+
     public FamilyNextAction? NextAction(bool? uk = null)
     {
         if (Selection == null || ConflictingLabels().Count > 0 || !CanAdvance) return null;
@@ -543,7 +558,7 @@ public sealed class ImportFamilyState
                 ImportEntryState.T(uk, "Choose a group for the names first.", "Спершу виберіть групу для імен."));
         }
 
-        if (requested.Any(r => !sentNames.TryGetValue(r.Label, out var g) || g != requestedGroups[r.Label]))
+        if (requested.Count > 0 && HasUnsentRequestedChanges)
         {
             return new FamilyNextAction(FamilyNextKind.Send, null,
                 ImportEntryState.T(uk, "Send the names to the album first.", "Спершу надішліть імена до альбому."));
@@ -566,8 +581,8 @@ public sealed class ImportFamilyState
 
         return new FamilyNextAction(FamilyNextKind.Refresh, null,
             ImportEntryState.T(uk,
-                "Approve the names in Admin → Family, then Refresh.",
-                "Схваліть імена в розділі «Керування → Родина», потім натисніть «Оновити»."));
+                "Approve the names in the album, then Refresh.",
+                "Схваліть імена в альбомі й натисніть «Оновити»."));
     }
 
     public string? BlockedReason(bool? uk = null)

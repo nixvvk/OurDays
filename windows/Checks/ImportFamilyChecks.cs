@@ -72,8 +72,10 @@ static class ImportFamilyChecks
         Check(state.BlockedReason(uk: false) == "Send the names to the album first.", "EN send guidance");
 
         state.RememberSubmission();
-        Check(state.SentNames.Count == 4 && state.NextAction()?.Kind == FamilyNextKind.Refresh,
-            "After sending list, NextAction must point to Refresh");
+        Check(state.SentNames.Count == 4 && !state.HasUnsentRequestedChanges && state.NextAction()?.Kind == FamilyNextKind.Refresh,
+            "After sending list, Send becomes quiet and NextAction points to Refresh");
+        Check(state.NextAction(uk: false)?.Title == "Approve the names in the album, then Refresh.",
+            $"Expected shorter single-line Refresh link, got '{state.NextAction(uk: false)?.Title}'");
 
         // 4. PR #832 regression: Sent names MUST survive Back (re-attaching same source + same albumId + generation)!
         state.Attach(sel, "src-1");
@@ -161,6 +163,47 @@ static class ImportFamilyChecks
         state.Attach(new Selection(lib, completeAlbum), "src-2");
         Check(state.SentNames.Count == 0, "Changing source must clear sentNames");
 
-        Console.WriteLine("Windows Fluent family state checks (Include all, Back persistence, partial/complete approval, Keep out, 40-member limit) passed.");
+        // 11. od-astra #843 review checks: Refresh MUST NOT undo "Leave for now",
+        //     must match submitted labels still requested with same group, keep unapproved pending,
+        //     not match a submitted label changed to Leave for now, and use UK "Родина".
+        Check(ImportFamilyState.GroupDisplayName("family", uk: true) == "Родина"
+            && ImportFamilyState.ChoiceTitle(FamilyChoice.Family, uk: true) == "Родина",
+            "UK family group must say 'Родина' to match Mac and Admin");
+
+        var smallLib = MakeLibrary(
+            ("a.jpg", ["Mira"]),
+            ("b.jpg", ["Robin"]),
+            ("c.jpg", ["Theo"]),
+            ("d.jpg", ["Sky"]));
+        var startEmpty = MakeAlbum([], albumId: "leave-check");
+        var smallSel = new Selection(smallLib, startEmpty);
+        var leaveState = new ImportFamilyState();
+        leaveState.Attach(smallSel, "src-leave");
+        // Submit Mira (family), Theo (relatives), Sky (pet); leave Robin as "Leave for now".
+        leaveState.Apply(FamilyChoice.Family, ["Mira"], individual: true);
+        leaveState.Apply(FamilyChoice.Relative, ["Theo"], individual: true);
+        leaveState.Apply(FamilyChoice.Pet, ["Sky"], individual: true);
+        leaveState.RememberSubmission();
+        // Change Sky to "Leave for now" BEFORE Refresh.
+        leaveState.Apply(FamilyChoice.LeaveForNow, ["Sky"], individual: true);
+
+        // Admin adds Mira, Robin (never requested!), AND Sky (withdrawn to Leave for now!); Theo still unapproved.
+        var afterAdmin = MakeAlbum([
+            new Member("mira", "Mira", [], "person", "family"),
+            new Member("robin", "Robin", [], "person", "family"),
+            new Member("sky", "Sky", [], "pet", "pets")
+        ], albumId: "leave-check");
+        var refreshedSel = smallSel.WithUpdatedAlbum(afterAdmin);
+        leaveState.Attach(refreshedSel, "src-leave");
+        Check(leaveState.MatchNewlyApprovedMembers(startEmpty.Info.Members), "Mira must match on Refresh");
+        Check(refreshedSel.Rules["Mira"].Include?.Id == "mira", "Submitted Mira must be matched");
+        Check(refreshedSel.Rules["Robin"].Include == null && !refreshedSel.Rules["Robin"].KeepOut,
+            "Robin left for now must stay left out even when admin added Robin");
+        Check(refreshedSel.Rules["Sky"].Include == null && !refreshedSel.Rules["Sky"].KeepOut,
+            "Submitted Sky changed to Leave for now before Refresh must stay left out");
+        Check(refreshedSel.Rules["Theo"].Include == null && leaveState.RequestedGroup("Theo") == "relatives",
+            "Outstanding Theo request must remain pending");
+
+        Console.WriteLine("Windows Fluent family state checks (Include all, Back persistence, partial/complete approval, Keep out, Leave for now, 40-member limit) passed.");
     }
 }

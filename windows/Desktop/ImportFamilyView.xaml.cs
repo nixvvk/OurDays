@@ -309,9 +309,19 @@ public partial class ImportFamilyView : UserControl
         ApprovalLimitText.Visibility = suggestable && !string.IsNullOrEmpty(limitReason)
             ? Visibility.Visible : Visibility.Collapsed;
 
-        SendNamesButton.Content = T("Send names for approval", "Надіслати імена на схвалення");
+        bool waitingForRefresh = state.NextAction(uk)?.Kind == FamilyNextKind.Refresh;
+        bool needsSend = suggestable && requested.Count > 0 && (state.HasUnsentRequestedChanges || !waitingForRefresh);
+        Style? accentStyle = TryFindResource("AccentButtonStyle") as Style;
+        RefreshAlbumButton.Style = waitingForRefresh && !state.Busy ? accentStyle : null;
+
+        SendNamesButton.Content = state.SentNames.Count > 0 && needsSend
+            ? T("Replace pending list", "Замінити список")
+            : T("Send names for approval", "Надіслати імена на схвалення");
         SendNamesButton.Visibility = suggestable && requested.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        SendNamesButton.Style = needsSend && !state.Busy && state.ConflictingLabels().Count == 0 && string.IsNullOrEmpty(limitReason)
+            ? accentStyle : null;
         SendNamesButton.IsEnabled = !state.Busy
+            && needsSend
             && state.ConflictingLabels().Count == 0
             && string.IsNullOrEmpty(limitReason);
 
