@@ -28,5 +28,6 @@
 .held-small.playing label{width:140px}
 .held-small video{width:100%;max-height:60vh;background:var(--surface-media)}
 .held-group-tools{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:8px 0;background:var(--paper)}
-.held-group-tools .admin-delete{width:auto;min-height:44px;padding:10px 16px}
+.held-group-tools .admin-restore,.held-group-tools .admin-delete{width:auto;min-height:44px;padding:10px 16px;border-radius:8px}
+.held-group-tools .admin-restore:disabled,.held-group-tools .admin-delete:disabled{opacity:.5;cursor:default}
 .held-pairs{padding:12px 18px;border:1px solid var(--line-advance);border-radius:12px;background:transparent;color:var(--ink);white-space:normal}

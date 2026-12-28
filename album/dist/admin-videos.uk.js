@@ -1,7 +1,8 @@
 // Sort imports: the videos that wait for an administrator. One that the check of its pictures holds shows why and at which
 // times, plays from just before such a time, and is allowed or set aside. Those that only have no names can be added together.
 // Those whose import asked for two family members are only counted, until somebody asks to see them (`two`).
-// Videos without a face, and those with only strangers, are two groups in small pictures, to set aside many at once (`group`).
+// Videos without a face, those with only strangers, and those with faces where nobody is sure are three groups in small pictures,
+// to add or set aside many at once (`group`).
 // Each card names the people in the video, with or without a found face, and says how far the search for faces is.
 // A video that is in the album already gets its names here too (`editor`): from a list of those without any,
 // from a list of those named by hand, and from the results of a person.
@@ -71,7 +72,15 @@ const HeldVideos=(()=>{
    ${video.private?'<label class="held-video-check"><input type="checkbox" data-video-checked><span>Відео переглянуто. Родина може бачити його повністю.</span></label>':''}
    <button type="button" class="admin-restore" data-video-allow>${held?'Дозволити це відео':'Додати до альбому'}</button><button type="button" class="admin-delete" data-video-dismiss>Відкласти</button></div></article>`;
  }
- const groups={none:'Облич не знайдено',outside:'Лише люди не з родини',album:'В альбомі без імен',hand:'В альбомі з іменами, вибраними вручну'};
+ const groups={none:'Облич не знайдено',outside:'Лише люди не з родини',faces:'Обличчя є, але альбом ні в кому не впевнений',album:'В альбомі без імен',hand:'В альбомі з іменами, вибраними вручну'};
+ const groupAbout={
+  none:'Альбом не знайшов облич у цих відео. На них усе одно може бути хтось зі спини або здалеку, тому спершу перегляньте кадри.',
+  outside:'Усі обличчя в цих відео позначено як людей не з родини. На них усе одно може бути хтось зі спини.',
+  faces:'Альбом знайшов обличчя в цих відео, але не впевнений, хто на них. Спершу перегляньте кадри або назвіть обличчя в розділі «Обличчя у відео».'
+ };
+ const addLabel=n=>'Додати {n} до альбому'.replace('{n}',n),asideLabel=n=>'Відкласти {n}'.replace('{n}',n);
+ const skipReasons={date:'немає дати зйомки',removed:'видалено назавжди',private:'потрібна перевірка приватності',document:'схоже на документ',gone:'більше не чекають'};
+ const skippedText=reasons=>Object.entries(reasons||{}).filter(([,n])=>n>0).map(([key,n])=>`${skipReasons[key]||key}: ${n}`).join(', ');
  // The names of a video in the album. Only the ones that somebody chose here can be taken out.
  const album=new Map(),inAlbum=name=>name==='album'||name==='hand';
  const changed=video=>JSON.stringify(names(video).sort())!==JSON.stringify([...(known(video).chosen||[])].sort());
@@ -126,15 +135,16 @@ const HeldVideos=(()=>{
    return;
   }
   node.innerHTML=`<h3>${groups[group.group]} (${total})</h3><p><button type="button" class="text-button" data-group="">Назад до всіх відео</button></p>
-   <p>${group.group==='none'?'Альбом не знайшов облич у цих відео. На них усе одно може бути хтось зі спини або здалеку, тому спершу перегляньте кадри.':'Усі обличчя в цих відео позначено як людей не з родини. На них усе одно може бути хтось зі спини.'} ${'Скасувати крок можна протягом 30 днів, починаючи з останнього. Потім файли відкладеного відео буде видалено.'}</p>
-   ${undo()}${videos.length?`<div class="held-group-tools"><button type="button" class="text-button" data-group-all>${all?'Зняти всі позначки':'Позначити всі на цій сторінці'}</button><button type="button" class="admin-delete" data-group-aside ${ticked.size?'':'disabled'}>Відкласти позначені (${ticked.size})</button></div>
+   <p>${groupAbout[group.group]} ${'Скасувати крок можна протягом 30 днів, починаючи з останнього. Потім файли відкладеного відео буде видалено.'}</p>
+   ${undo()}${videos.length?`<div class="held-group-tools"><button type="button" class="text-button" data-group-all>${all?'Зняти всі позначки':'Позначити всі на цій сторінці'}</button><button type="button" class="admin-restore" data-group-allow ${ticked.size?'':'disabled'}>${addLabel(ticked.size)}</button><button type="button" class="admin-delete" data-group-aside ${ticked.size?'':'disabled'}>${asideLabel(ticked.size)}</button></div>
    <div class="held-small-grid">${videos.map(small).join('')}</div>${pages}`:'<p>Тут більше немає відео.</p>'}`;
  }
  // After a tick only the numbers change: a video that plays goes on.
  function count(){
-  const all=group.videos.every(video=>ticked.has(video.id)),aside=box().querySelector('[data-group-aside]');
+  const all=group.videos.every(video=>ticked.has(video.id)),allow=box().querySelector('[data-group-allow]'),aside=box().querySelector('[data-group-aside]');
   box().querySelector('[data-group-all]').textContent=all?'Зняти всі позначки':'Позначити всі на цій сторінці';
-  aside.textContent=`Відкласти позначені (${ticked.size})`;aside.disabled=!ticked.size;
+  if(allow){allow.textContent=addLabel(ticked.size);allow.disabled=!ticked.size}
+  if(aside){aside.textContent=asideLabel(ticked.size);aside.disabled=!ticked.size}
   for(const card of box().querySelectorAll('.held-small')){const on=ticked.has(card.dataset.video);card.classList.toggle('picked',on);card.querySelector('[data-group-tick]').checked=on}
  }
  async function openGroup(name,from=0){
@@ -232,10 +242,14 @@ const HeldVideos=(()=>{
   });
   if(data.groupPage!==undefined)return heldRun(async()=>{await openGroup(group.group,Number(data.groupPage));box().scrollIntoView({block:'start'})});
   if(data.groupAll!==undefined){const all=group.videos.every(video=>ticked.has(video.id));ticked=new Set(all?[]:group.videos.map(video=>video.id));return count()}
-  if(data.groupAside!==undefined)return heldRun(async()=>{
+  if(data.groupAllow!==undefined||data.groupAside!==undefined)return heldRun(async()=>{
+   const action=data.groupAllow!==undefined?'allow':'dismiss';
    try{
-    const done=await api('/api/admin/videos/group',{name:group.group,videos:[...ticked]});
-    toast(`Відкладено: ${done.videos}. Файли буде видалено через 30 днів.`);
+    const done=await api('/api/admin/videos/group',{name:group.group,action,videos:[...ticked]});
+    if(action==='allow'){
+     const why=skippedText(done.reasons);
+     toast(done.videos?done.skipped?'Додано до альбому: {n}. Залишилися ({skipped}): {why}.'.replace('{n}',done.videos).replace('{skipped}',done.skipped).replace('{why}',why):'Додано до альбому: {n}. Вони з’являться у своїх подіях за мить.'.replace('{n}',done.videos):'Нічого не додано. Залишилися ({skipped}): {why}.'.replace('{skipped}',done.skipped).replace('{why}',why));
+    }else toast(`Відкладено: ${done.videos}. Файли буде видалено через 30 днів.`);
    }finally{await load()}
   });
   if(data.groupPlay!==undefined){
@@ -255,8 +269,8 @@ const HeldVideos=(()=>{
   if(!button)return;
   const data=button.dataset;
   if(data.videoUndo)return heldRun(async()=>{
-   const back=[...steps(data.videoUndo)];
-   try{for(const batch of back.reverse()){await api('/api/admin/held/undo',{batch});together=together.filter(step=>step!==batch)}toast(group?'Крок скасовано. Спершу альбом знову пошукає обличчя в цих відео. Потім вони повернуться сюди.':back.length>1?'Кроки скасовано. Відео знову чекають.':'Крок скасовано. Відео знову чекає.')}
+   const back=[...steps(data.videoUndo)],wasAllowed=Boolean(list.last?.allowed),many=(list.last?.videos||0)>1;
+   try{for(const batch of back.reverse()){await api('/api/admin/held/undo',{batch});together=together.filter(step=>step!==batch)}toast(group&&!wasAllowed?'Крок скасовано. Спершу альбом знову пошукає обличчя в цих відео. Потім вони повернуться сюди.':back.length>1?'Кроки скасовано. Відео знову чекають.':many?'Крок скасовано. Відео знову чекають.':'Крок скасовано. Відео знову чекає.')}
    finally{await load()}
   });
   if(data.keepOut)return OwnAdds.answered(data);
