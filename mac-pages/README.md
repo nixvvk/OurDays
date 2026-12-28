@@ -1,4 +1,4 @@
-# Our Days for Mac · Library, connection and Family
+# Our Days for Mac · Library, connection, Family and Media
 
 Native SwiftUI views with fictional data. Open any picture at full size.
 
@@ -17,6 +17,10 @@ Native SwiftUI views with fictional data. Open any picture at full size.
 | **Family** | [![family · light](en-family-light.png)](en-family-light.png) | [![family · dark](en-family-dark.png)](en-family-dark.png) | [![family · large](en-family-large.png)](en-family-large.png) |
 | **Matches** | [![matches · light](en-matches-light.png)](en-matches-light.png) | [![matches · dark](en-matches-dark.png)](en-matches-dark.png) | [![matches · large](en-matches-large.png)](en-matches-large.png) |
 | **Approval** | [![approval · light](en-approval-light.png)](en-approval-light.png) | [![approval · dark](en-approval-dark.png)](en-approval-dark.png) | [![approval · large](en-approval-large.png)](en-approval-large.png) |
+| **Media** | [![media · light](en-media-light.png)](en-media-light.png) | [![media · dark](en-media-dark.png)](en-media-dark.png) | [![media · large](en-media-large.png)](en-media-large.png) |
+| **Photos** | [![photos · light](en-photos-light.png)](en-photos-light.png) | [![photos · dark](en-photos-dark.png)](en-photos-dark.png) | [![photos · large](en-photos-large.png)](en-photos-large.png) |
+| **Videos** | [![videos · light](en-videos-light.png)](en-videos-light.png) | [![videos · dark](en-videos-dark.png)](en-videos-dark.png) | [![videos · large](en-videos-large.png)](en-videos-large.png) |
+| **Check** | [![check · light](en-check-light.png)](en-check-light.png) | [![check · dark](en-check-dark.png)](en-check-dark.png) | [![check · large](en-check-large.png)](en-check-large.png) |
 
 ## Ukrainian
 
@@ -33,3 +37,7 @@ Native SwiftUI views with fictional data. Open any picture at full size.
 | **Family** | [![family · light](uk-family-light.png)](uk-family-light.png) | [![family · dark](uk-family-dark.png)](uk-family-dark.png) | [![family · large](uk-family-large.png)](uk-family-large.png) |
 | **Matches** | [![matches · light](uk-matches-light.png)](uk-matches-light.png) | [![matches · dark](uk-matches-dark.png)](uk-matches-dark.png) | [![matches · large](uk-matches-large.png)](uk-matches-large.png) |
 | **Approval** | [![approval · light](uk-approval-light.png)](uk-approval-light.png) | [![approval · dark](uk-approval-dark.png)](uk-approval-dark.png) | [![approval · large](uk-approval-large.png)](uk-approval-large.png) |
+| **Media** | [![media · light](uk-media-light.png)](uk-media-light.png) | [![media · dark](uk-media-dark.png)](uk-media-dark.png) | [![media · large](uk-media-large.png)](uk-media-large.png) |
+| **Photos** | [![photos · light](uk-photos-light.png)](uk-photos-light.png) | [![photos · dark](uk-photos-dark.png)](uk-photos-dark.png) | [![photos · large](uk-photos-large.png)](uk-photos-large.png) |
+| **Videos** | [![videos · light](uk-videos-light.png)](uk-videos-light.png) | [![videos · dark](uk-videos-dark.png)](uk-videos-dark.png) | [![videos · large](uk-videos-large.png)](uk-videos-large.png) |
+| **Check** | [![check · light](uk-check-light.png)](uk-check-light.png) | [![check · dark](uk-check-dark.png)](uk-check-dark.png) | [![check · large](uk-check-large.png)](uk-check-large.png) |
