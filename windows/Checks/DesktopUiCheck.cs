@@ -417,6 +417,8 @@ internal static partial class DesktopUiCheck
                 {
                     AlbumName = "Willow family",
                     UnlabelledImport = true,
+                    People = 1,
+                    SecurePort = 8780,
                     CustomMembers =
                     [
                         new { id = "lia", name = "Lia", aliases = Array.Empty<string>(), kind = "person", group = "family" },
@@ -442,7 +444,10 @@ internal static partial class DesktopUiCheck
                 Assert(rMedia.Ok
                     && rMedia.Steps.Contains("media-selection-verified")
                     && rMedia.Steps.Contains("media-check-stop-verified")
-                    && rMedia.Steps.Contains("media-review-now-verified"),
+                    && rMedia.Steps.Contains("media-review-now-verified")
+                    && rMedia.Steps.Contains("small-copy-resize-verified")
+                    && rMedia.Steps.Contains("family-look-learning-verified")
+                    && rMedia.Steps.Contains("family-look-silent-ui-verified"),
                     $"P4 run 12 (media-ui {tag}) failed: {rMedia.Error}");
                 if (tag == "hc")
                     Assert(rMedia.Steps.Contains("media-hc-200-verified"), $"Expected media-hc-200-verified in {tag}");

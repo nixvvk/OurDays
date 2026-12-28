@@ -216,7 +216,9 @@ public partial class MainWindow
             {
                 if (active == operation && entryState != null)
                 {
-                    entryState.StatusText = Strings.T($"Scanning · {n:N0} photos", $"Сканування · {n:N0} фото");
+                    entryState.StatusText = Strings.T(
+                        $"Scanning · {ImportEntryState.FormatCount(n, false)} photos",
+                        $"Сканування · {ImportEntryState.FormatCount(n, true)} фото");
                     entryView?.Sync();
                 }
             });
@@ -224,6 +226,7 @@ public partial class MainWindow
             familyState?.ClearForNewSource();
             mediaState?.Clear();
             autoVideoLookupStarted = false;
+            familyLookProbed = false;
             ForgetVideos();
             ResetLastImportState();
             libraryReadDay = LocalDay.Today();

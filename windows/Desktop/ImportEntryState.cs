@@ -91,6 +91,9 @@ public sealed class ImportEntryState
     public static string T(bool? uk, string en, string ukText) =>
         IsUkrainian(uk) ? ukText : en;
 
+    public static string FormatCount(int count, bool? uk = null) =>
+        count.ToString("N0", CultureInfo.GetCultureInfo(IsUkrainian(uk) ? "uk-UA" : "en-US"));
+
     public static bool IsValidOrigin(string? address)
     {
         if (string.IsNullOrWhiteSpace(address)) return false;

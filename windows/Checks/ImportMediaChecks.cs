@@ -136,6 +136,70 @@ static class ImportMediaChecks
         state.SetMediaMode(MediaChoice.Photos);
         Check(state.SavedAnswersCount == 0, "Changing media criteria invalidates stale saved answers");
 
-        Console.WriteLine("Windows Fluent media & check state checks (media picker, dates, auto video lookup, single bar, Stop keeps answers, Review now) passed.");
+        // 5. Step 10 polish: UK count formatting ("2 048", never "2,048") & "Why this takes time" during FamilySearch.
+        Check(ImportEntryState.FormatCount(2048, uk: false) == "2,048", "EN count formatting");
+        string uk2048 = ImportEntryState.FormatCount(2048, uk: true);
+        Check(!uk2048.Contains(',') && uk2048.Replace('\u00A0', ' ') == "2 048",
+            $"UK count formatting must use space, got '{uk2048}'");
+        state.BeginCheck(MediaCheckPhase.CheckingVideos, total: 2048);
+        state.UpdateProgress(MediaCheckPhase.CheckingVideos, 816, 2048);
+        string ukStatus = state.CheckingStatusTitle(uk: true);
+        Check(!ukStatus.Contains(',') && ukStatus.Replace('\u00A0', ' ').Contains("2 048"),
+            $"UK CheckingStatusTitle must format 2048 with space, got '{ukStatus}'");
+        Check(state.WhyTakesTimeDetail(uk: false).Contains("large videos"),
+            "Video checking phase explains reading large videos");
+        state.UpdateProgress(MediaCheckPhase.FamilySearch, 10, 50, photosReady: true);
+        Check(state.WhyTakesTimeDetail(uk: false).Contains("compares each photo")
+            && !state.WhyTakesTimeDetail(uk: false).Contains("large videos"),
+            "FamilySearch phase must explain comparing photos with family, not videos");
+        Check(state.WhyTakesTimeDetail(uk: true).Contains("порівнює кожне фото")
+            && !state.WhyTakesTimeDetail(uk: true).Contains("великих відео"),
+            "UK FamilySearch phase must explain comparing photos with family, not videos");
+        state.FinishCheck();
+
+        // 6. Family search UI state guards: no search without code, none while learning, default ON on later import, Silent sentence.
+        var codedAlbum = MakeAlbum() with { Info = MakeAlbum().Info with { People = 1 } };
+        var codedSel = new Selection(lib, codedAlbum);
+        codedSel.Rules["Lia"].Include = codedAlbum.Info.Members[0];
+        var lookState = new ImportMediaState();
+        lookState.Attach(codedSel, MediaChoice.Photos, hasVideosInSource: false);
+
+        // Without code: no toggle offered, quiet code hint shown.
+        lookState.ConfigureFamilySearch(connectedWithCode: false, saved: null, hasUnnamedPhotos: true);
+        Check(!lookState.CanOfferFamilySearch && !lookState.FamilySearchEnabled && lookState.ShowFamilySearchNeedsCodeNote,
+            "Uncoded album must never offer family search toggle");
+
+        // With code, first import -> offered, default OFF.
+        lookState.ConfigureFamilySearch(connectedWithCode: true, saved: null, hasUnnamedPhotos: true);
+        Check(lookState.CanOfferFamilySearch && !lookState.FamilySearchOn && !lookState.FamilySearchEnabled,
+            "First import with code offers family search default OFF");
+
+        // With code, later import -> offered, default ON.
+        var laterSaved = codedSel.ExportState(null) with
+        {
+            Receipts = new Dictionary<string, SavedReceipt>(StringComparer.Ordinal)
+            {
+                ["earlier-photo"] = new("2025-05-01T12:00:00Z", "added")
+            }
+        };
+        lookState.ConfigureFamilySearch(connectedWithCode: true, saved: laterSaved, hasUnnamedPhotos: true);
+        Check(lookState.CanOfferFamilySearch && lookState.FamilySearchOn && lookState.FamilySearchEnabled,
+            "Later import with code defaults family search ON");
+
+        // Album still learning -> hides toggle, shows learning note.
+        lookState.SetFamilySearchLearning(true);
+        Check(!lookState.CanOfferFamilySearch && !lookState.FamilySearchEnabled && lookState.ShowFamilySearchLearningNote,
+            "Learning album must hide family search toggle and show learning note");
+
+        // Silent end keeps answers and formats notice sentence.
+        lookState.ConfigureFamilySearch(connectedWithCode: true, saved: laterSaved, hasUnnamedPhotos: true, learning: false);
+        lookState.ApplyLookResult(new LookResult(LookEnd.Silent, ["u1.jpg", "u2.jpg"], ["u3.jpg"], ["u4.jpg"], new LookProgress(4, 3, 2, 1, false)));
+        string? silentNotice = lookState.FamilySearchNotice(uk: false);
+        Check(silentNotice != null
+            && silentNotice.Contains("The album does not answer. The next import looks at the rest.")
+            && silentNotice.Contains("3 matches kept so far."),
+            $"Unexpected Silent notice: '{silentNotice}'");
+
+        Console.WriteLine("Windows Fluent media & check state checks (media picker, dates, auto video lookup, single bar, Stop keeps answers, Review now, family look) passed.");
     }
 }

@@ -5,16 +5,20 @@ using OurDays.Import;
 
 namespace OurDays.Desktop;
 
-/// Wires the Step 10 Fluent Media & Check pages (ImportMediaView + ImportMediaState) into MainWindow.
+/// Wires the Step 10 Fluent Media & Check pages (ImportMediaView + ImportMediaState) and
+/// /api/import/look family search into MainWindow.
 /// Kept behind the default-OFF feature switch (`--new-ui` or `OURDAYS_NEW_UI=1`) until Step 12.
 public partial class MainWindow
 {
     private ImportMediaState? mediaState;
     private ImportMediaView? mediaView;
     private bool autoVideoLookupStarted;
+    private bool familyLookProbed;
 
     internal ImportMediaState? MediaState => mediaState;
     internal ImportMediaView? MediaView => mediaView;
+    internal Func<Photo, CancellationToken, Task<LookPicture>>? LookCopyReaderOverride { get; set; }
+    internal Func<TimeSpan, CancellationToken, Task>? LookDelayOverride { get; set; }
 
     private void InitNewMediaUi()
     {
@@ -31,6 +35,7 @@ public partial class MainWindow
         mediaView.IncludePetsToggled += OnMediaIncludePetsToggled;
         mediaView.IncludeArchivedToggled += OnMediaIncludeArchivedToggled;
         mediaView.LongVideosToggled += OnMediaLongVideosToggled;
+        mediaView.FamilySearchToggled += OnMediaFamilySearchToggled;
         mediaView.EditPeopleRequested += () =>
         {
             if (entryState.GoBack(videosOnly: false))
@@ -48,6 +53,21 @@ public partial class MainWindow
         mediaView.UseClassicRequested += OnEntryUseClassic;
     }
 
+    private SavedAlbumState? LoadCurrentSavedAlbum()
+    {
+        if (selection == null || demo != null) return null;
+        try { return store.Load(selection.Album.Address, selection.Album.Info.AlbumId, selection.Album.Info.Generation); }
+        catch (Exception ex) when (ex is ImportProblem or IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    private HashSet<string> CombinedUnticked(Selection sel, SavedAlbumState? saved)
+    {
+        var set = SavedSearchMemory.UntickedSet(saved);
+        foreach (string rel in sel.UntickedRelatives)
+            set.Add(rel);
+        return set;
+    }
+
     private void AttachMediaSelection()
     {
         if (mediaState == null || selection == null || library == null) return;
@@ -62,12 +82,37 @@ public partial class MainWindow
             hasUnfinishedWork: unfinished);
         SyncMediaDateNote();
 
+        var saved = LoadCurrentSavedAlbum();
+        var unticked = CombinedUnticked(selection, saved);
+        bool hasUnnamed = FamilyLookRunner.EligibleUnnamedPhotos(selection, unticked).Length > 0;
+        bool connectedWithCode = !string.IsNullOrWhiteSpace(client.ConnectedMember);
+        mediaState.ConfigureFamilySearch(connectedWithCode, saved, hasUnnamed, learning: false);
+        familyLookProbed = false;
+
         // A folder or export with videos needs no question before looking at local videos.
         if (mediaState.NeedsAutoVideoLookup && !autoVideoLookupStarted && active == null)
         {
             autoVideoLookupStarted = true;
             _ = AutoLookupVideosInMediaAsync();
         }
+        else if (mediaState.CanOfferFamilySearch && !familyLookProbed && active == null)
+        {
+            familyLookProbed = true;
+            _ = ProbeFamilyLookAvailabilityAsync();
+        }
+    }
+
+    private void RefreshFamilyLookEligibility()
+    {
+        if (mediaState == null || selection == null) return;
+        var saved = LoadCurrentSavedAlbum();
+        var unticked = CombinedUnticked(selection, saved);
+        bool hasUnnamed = FamilyLookRunner.EligibleUnnamedPhotos(selection, unticked).Length > 0;
+        bool connectedWithCode = !string.IsNullOrWhiteSpace(client.ConnectedMember);
+        bool currentOn = mediaState.FamilySearchOn;
+        mediaState.ConfigureFamilySearch(connectedWithCode, saved, hasUnnamed, learning: mediaState.FamilySearchLearning);
+        if (connectedWithCode && saved?.Search?.On == null)
+            mediaState.SetFamilySearchOn(currentOn);
     }
 
     private void SyncMediaDateNote()
@@ -99,6 +144,7 @@ public partial class MainWindow
         RecordUserDateChoice(day);
         SyncStartDateControls();
         mediaState.NotifyCriteriaChanged();
+        RefreshFamilyLookEligibility();
         SyncMediaDateNote();
         mediaView?.Sync();
     }
@@ -141,6 +187,7 @@ public partial class MainWindow
         SyncArchivedControls();
         SaveChoices();
         mediaState.NotifyCriteriaChanged();
+        RefreshFamilyLookEligibility();
         mediaView?.Sync();
     }
 
@@ -152,6 +199,35 @@ public partial class MainWindow
         mediaState.NotifyCriteriaChanged();
         SaveChoices();
         mediaView?.Sync();
+    }
+
+    private void OnMediaFamilySearchToggled(bool on)
+    {
+        if (mediaState == null || selection == null) return;
+        mediaState.SetFamilySearchOn(on);
+        SaveFamilySearchToggle(on);
+        mediaView?.Sync();
+    }
+
+    private void SaveFamilySearchToggle(bool on)
+    {
+        if (selection == null || demo != null) return;
+        try
+        {
+            var existing = store.Load(selection.Album.Address, selection.Album.Info.AlbumId, selection.Album.Info.Generation);
+            var exported = selection.ExportState(existing).WithSendsFor(client.ConnectedMember, selection.Album.Info);
+            store.Save(exported with
+            {
+                Media = wantedMedia,
+                LeftOutApps = SavedApps,
+                OwnStartDate = hasOwnStartDate ? LocalDay.Format(ownStartDate) : null,
+                HasOwnStartDate = hasOwnStartDate,
+                Search = SavedSearchMemory.WithToggle(exported.Search, on)
+            });
+        }
+        catch (Exception ex) when (ex is ImportProblem or IOException or UnauthorizedAccessException)
+        {
+        }
     }
 
     private void OnMediaStopCheck()
@@ -177,6 +253,24 @@ public partial class MainWindow
         entryState.SwitchToClassic(rememberPreference: false);
         SyncEntryHostVisibility();
         ShowStep(3);
+    }
+
+    internal async Task ProbeFamilyLookAvailabilityAsync()
+    {
+        if (mediaState == null || selection == null || string.IsNullOrWhiteSpace(client.ConnectedMember)) return;
+        var lookFor = LookFor.From(selection);
+        if (lookFor.Members.Length == 0) return;
+        try
+        {
+            var findable = await client.FindableAsync(selection.Album.Address);
+            bool learning = !findable.Members.Any(m => lookFor.Members.Contains(m, StringComparer.Ordinal));
+            mediaState.SetFamilySearchLearning(learning);
+            mediaView?.Sync();
+        }
+        catch (Exception ex) when (ex is ImportProblem or HttpRequestException or IOException or TaskCanceledException or ConnectProblem)
+        {
+            // Leave the card ready; Check selection handles unresponsive albums with 3 retries + sentence.
+        }
     }
 
     internal async Task AutoLookupVideosInMediaAsync()
@@ -217,6 +311,12 @@ public partial class MainWindow
             active = null;
             mediaView?.Sync();
         }
+
+        if (mediaState.CanOfferFamilySearch && !familyLookProbed && active == null)
+        {
+            familyLookProbed = true;
+            _ = ProbeFamilyLookAvailabilityAsync();
+        }
     }
 
     internal async Task CheckSelectionInMediaAsync()
@@ -240,8 +340,9 @@ public partial class MainWindow
         }
         SaveChoices();
 
-        // Photo-only check opens Review directly without an unnecessary waiting screen.
-        if (!mediaState.WantsVideos)
+        bool runFamilyLook = mediaState.FamilySearchEnabled;
+        // Photo-only check without family search opens Review directly without an unnecessary waiting screen.
+        if (!mediaState.WantsVideos && !runFamilyLook)
         {
             entryState.SwitchToClassic(rememberPreference: false);
             SyncEntryHostVisibility();
@@ -252,60 +353,116 @@ public partial class MainWindow
         using var operation = new CancellationTokenSource();
         active = operation;
         var stop = operation.Token;
-        mediaState.BeginCheck(MediaCheckPhase.ScanningVideos, total: 0);
+        mediaState.BeginCheck(
+            mediaState.WantsVideos ? MediaCheckPhase.ScanningVideos : MediaCheckPhase.FamilySearch,
+            total: 0,
+            photosReady: !mediaState.WantsVideos);
         mediaView?.Sync();
         try
         {
-            if (videoOffer == null)
-                videoOffer = await client.AskVideos(selection.Album, stop);
-
-            if (videoOffer.Limits != null && VideoChoice.Allowed(selection))
+            if (mediaState.WantsVideos)
             {
-                if (videoLibrary == null)
+                if (videoOffer == null)
+                    videoOffer = await client.AskVideos(selection.Album, stop);
+
+                if (videoOffer.Limits != null && VideoChoice.Allowed(selection))
                 {
-                    var (root, takeout, formats) = (library.Root, library.IsTakeout, videoOffer.Limits.Formats);
-                    var scanProgress = new Progress<int>(n =>
+                    if (videoLibrary == null)
+                    {
+                        var (root, takeout, formats) = (library.Root, library.IsTakeout, videoOffer.Limits.Formats);
+                        var scanProgress = new Progress<int>(n =>
+                        {
+                            if (active == operation && mediaState.IsChecking)
+                            {
+                                mediaState.UpdateProgress(MediaCheckPhase.ScanningVideos, n, 0);
+                                mediaView?.Sync();
+                            }
+                        });
+                        var found = await Task.Run(() => Library.Scan(root, takeout, stop, scanProgress, videos: true, formats), stop);
+                        if (found.IncompleteTakeout)
+                        {
+                            found.ReleaseArchives();
+                            throw new ImportProblem("Part of this Google Takeout export could not be read. Restore it and scan again. Nothing was sent.");
+                        }
+                        videoLibrary = found;
+                        selection = selection.WithVideos(found);
+                    }
+
+                    mediaState.UpdateVideos(videoOffer, videoLibrary, selection);
+                    videoChoice = VideoChoice.Make(selection, videoLibrary, videoOffer.Limits, mediaState.IncludeLongVideos);
+                    int totalVideos = videoChoice.Review.Count;
+                    mediaState.UpdateProgress(MediaCheckPhase.CheckingVideos, 0, totalVideos);
+                    mediaView?.Sync();
+
+                    var checkProgress = new Progress<VideoProgress>(p =>
                     {
                         if (active == operation && mediaState.IsChecking)
                         {
-                            mediaState.UpdateProgress(MediaCheckPhase.ScanningVideos, n, 0);
+                            mediaState.UpdateProgress(MediaCheckPhase.CheckingVideos, p.Item, Math.Max(p.Total, totalVideos));
                             mediaView?.Sync();
                         }
                     });
-                    var found = await Task.Run(() => Library.Scan(root, takeout, stop, scanProgress, videos: true, formats), stop);
-                    if (found.IncompleteTakeout)
-                    {
-                        found.ReleaseArchives();
-                        throw new ImportProblem("Part of this Google Takeout export could not be read. Restore it and scan again. Nothing was sent.");
-                    }
-                    videoLibrary = found;
-                    selection = selection.WithVideos(found);
+                    offeredVideos = videoPreview = await client.PreviewVideos(videoChoice.Review, ProfileKey(), store, checkProgress, stop);
                 }
-
-                mediaState.UpdateVideos(videoOffer, videoLibrary, selection);
-                videoChoice = VideoChoice.Make(selection, videoLibrary, videoOffer.Limits, mediaState.IncludeLongVideos);
-                int totalVideos = videoChoice.Review.Count;
-                mediaState.UpdateProgress(MediaCheckPhase.CheckingVideos, 0, totalVideos);
-                mediaView?.Sync();
-
-                var checkProgress = new Progress<VideoProgress>(p =>
+                else
                 {
-                    if (active == operation && mediaState.IsChecking)
+                    mediaState.UpdateVideos(videoOffer, videoLibrary, selection);
+                    if (mediaState.VideosOnly)
                     {
-                        mediaState.UpdateProgress(MediaCheckPhase.CheckingVideos, p.Item, Math.Max(p.Total, totalVideos));
+                        mediaState.FinishCheck(mediaState.VideoAvailabilityWarning());
                         mediaView?.Sync();
+                        return;
                     }
-                });
-                offeredVideos = videoPreview = await client.PreviewVideos(videoChoice.Review, ProfileKey(), store, checkProgress, stop);
+                }
             }
-            else
+
+            if (runFamilyLook)
             {
-                mediaState.UpdateVideos(videoOffer, videoLibrary, selection);
-                if (mediaState.VideosOnly)
+                var saved = LoadCurrentSavedAlbum();
+                var unticked = CombinedUnticked(selection, saved);
+                var candidates = FamilyLookRunner.EligibleUnnamedPhotos(selection, unticked);
+                var lookFor = LookFor.From(selection);
+                var lookList = store.LookListFor(selection.Album.Address, selection.Album.Info.AlbumId);
+                var runner = FamilyLookRunner.Create(
+                    client,
+                    selection.Album,
+                    lookFor,
+                    lookList,
+                    LookCopyReaderOverride ?? SmallCopy.ReadAsync,
+                    onProgress: p =>
+                    {
+                        _ = Dispatcher.BeginInvoke(() =>
+                        {
+                            if (active == operation && (mediaState.IsChecking || mediaState.BackgroundCheckContinuing))
+                            {
+                                mediaState.ApplyLookProgress(p);
+                                if (mediaState.IsChecking) mediaView?.Sync();
+                            }
+                        });
+                    });
+
+                if (runner != null && candidates.Length > 0)
                 {
-                    mediaState.FinishCheck(mediaState.VideoAvailabilityWarning());
-                    mediaView?.Sync();
-                    return;
+                    if (LookDelayOverride != null) runner.Delay = LookDelayOverride;
+                    mediaState.UpdateProgress(MediaCheckPhase.FamilySearch, 0, candidates.Length, photosReady: true);
+                    if (mediaState.IsChecking) mediaView?.Sync();
+
+                    var lookResult = await runner.RunAsync(candidates, unticked, stop);
+                    mediaState.ApplyLookResult(lookResult);
+
+                    if (mediaState.BackgroundCheckContinuing)
+                    {
+                        // User already moved to Review via "Review selection now"; keep answers quietly.
+                        mediaState.FinishCheck();
+                        return;
+                    }
+
+                    if (lookResult.End != LookEnd.Finished)
+                    {
+                        mediaState.FinishCheck();
+                        mediaView?.Sync();
+                        return;
+                    }
                 }
             }
 

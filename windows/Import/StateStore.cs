@@ -79,7 +79,8 @@ public sealed record SavedAlbumState(
     bool HasOwnStartDate = false,
     Dictionary<string, AlbumLibrary>? Continued = null,
     string[]? LibraryAsked = null,
-    SendsForPerson? SendsFor = null)
+    SendsForPerson? SendsFor = null,
+    SavedSearchMemory? Search = null)
 {
     public const int CurrentVersion = 2;
     // An app from before "At least two" would not see the rule and would send photos of one person. It refuses version 3.
@@ -260,6 +261,12 @@ public sealed partial class StateStore
         if (!File.Exists(path)) return null;
         var found = ReadFile(path, expectedAddress: normalized, expectedAlbumId: null);
         return string.IsNullOrWhiteSpace(found.AlbumId) ? found : null;
+    }
+
+    public LookList LookListFor(Uri address, string? albumId)
+    {
+        string statePath = PathFor(address, albumId);
+        return new LookList(Path.ChangeExtension(statePath, ".looks.jsonl"));
     }
 
     public SavedAlbumState? LoadLatestPending()
