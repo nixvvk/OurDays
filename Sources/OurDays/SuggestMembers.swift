@@ -7,17 +7,32 @@ extension Wizard {
             history.address == address && !history.unfinished
     }
 
-    func suggestMembers() async {
+    var suggestionLimit: String? {
+        guard let album, canSuggest, !requested.isEmpty else { return nil }
+        if album.members.count + requested.count > 40 {
+            return previewText("An album can have 40 members. Match names or leave some for later.",
+                               "В альбомі може бути 40 учасників. Зіставте імена або залиште частину на потім.")
+        }
+        let entries = try? policy.memberRequests(for: requested, library: history.library)
+        if entries == nil || entries?.contains(where: { $0.group == "friends" }) == true {
+            return previewText("Check the groups and names. Each name can have up to 40 characters.",
+                               "Перевірте групи й імена. Кожне ім’я може містити до 40 символів.")
+        }
+        return nil
+    }
+
+    func suggestMembers(onSent: (() -> Void)? = nil) async {
         guard canSuggest, let album, !connecting, !busy, !exporting, !comparing,
-              policy.conflicts.isEmpty, !requested.isEmpty else { return }
+              policy.conflicts.isEmpty, !requested.isEmpty, suggestionLimit == nil else { return }
         connecting = true
         defer { connecting = false }
         do {
             let client = try AlbumClient(address)
             let entries = try policy.memberRequests(for: requested, library: history.library)
             try await client.suggest(entries, to: album)
-            message = previewText("List sent. After approval in Admin → Family, click Refresh in Rules.",
-                                  "Список надіслано. Після схвалення в розділі «Керування → Родина» натисніть «Оновити» у правилах.")
+            onSent?()
+            message = previewText("List sent. After approval in Admin → Family, click Refresh.",
+                                  "Список надіслано. Після схвалення в розділі «Керування → Родина» натисніть «Оновити».")
         } catch {
             message = previewText("Could not send this list. Refresh the album and check for duplicate names or more than 40 members.",
                                   "Не вдалося надіслати список. Оновіть альбом, перевірте повтори імен та обмеження у 40 учасників.")
@@ -27,6 +42,7 @@ extension Wizard {
 
 struct SuggestMembers: View {
     @ObservedObject var model: Wizard
+    var onSent: (() -> Void)? = nil
     var body: some View {
         if model.canSuggest && !model.unlinked.isEmpty {
             VStack(alignment: .leading) {
@@ -39,9 +55,10 @@ struct SuggestMembers: View {
                 }
                 if !model.requested.isEmpty {
                     Text(model.requested.map { $0.name + " · " + groupName(model.group(for: $0)) }.joined(separator: ", "))
+                    if let reason = model.suggestionLimit { Text(reason).foregroundStyle(wizardWarning) }
                     Button(previewText("Send names for approval", "Надіслати імена на схвалення")) {
-                        Task { await model.suggestMembers() }
-                    }.disabled(!model.policy.conflicts.isEmpty)
+                        Task { await model.suggestMembers(onSent: onSent) }
+                    }.disabled(!model.policy.conflicts.isEmpty || model.suggestionLimit != nil)
                 }
             }.disabled(model.connecting || model.busy || model.comparing || model.exporting)
         }

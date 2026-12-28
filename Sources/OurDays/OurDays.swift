@@ -140,7 +140,7 @@ struct ClassicWizardView: View {
                     case .rules: ScrollViewReader { page in
                         ScrollView {
                             VStack(alignment: .leading, spacing: 16) {
-                                if model.videoOnly { MediaPicker(model: model) }
+                                if model.videoOnly || (guided && model.mediaImport) { MediaPicker(model: model) }
                                 if model.mediaImport { VideoRules(model: model) }
                                 if !model.videoOnly { rules }
                             }
@@ -822,6 +822,7 @@ struct LocalThumbnail: View {
     var takeout: TakeoutLibrary?
     var includingArchived = false
     var side: CGFloat = 72, cloud = false
+    var initials: String?
     @StateObject private var thumbnail = Thumbnail()
     /// For pictures of the window with invented photos.
     @MainActor static var drawn: ((String) -> NSImage?)?
@@ -829,6 +830,7 @@ struct LocalThumbnail: View {
         ZStack {
             RoundedRectangle(cornerRadius: 8).fill(pine.opacity(0.1))
             if let image = thumbnail.image ?? Self.drawn?(id) { Image(nsImage: image).resizable().scaledToFill() }
+            else if let initials { Text(initials).fontWeight(.medium) }
             else { Image(systemName: "photo").foregroundStyle(.secondary) }
         }
         .frame(width: side, height: side).clipShape(RoundedRectangle(cornerRadius: 8))

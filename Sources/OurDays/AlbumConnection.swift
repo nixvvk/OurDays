@@ -17,6 +17,16 @@ extension Wizard {
         }
     }
 
+    /// Re-evaluate only included cards after a partial approval. The album
+    /// resolves unique names and aliases. Unmatched requests stay editable.
+    func matchCards(in info: AlbumInfo, policy: inout Policy) {
+        var aliases = policy.aliases
+        for person in library.people where policy.rules[person.id]?.selected == true {
+            aliases[person.id] = info.match(person, previous: aliases[person.id])
+        }
+        policy.aliases = aliases
+    }
+
     /// `code`: the 12 digits that the person typed. Without them the album is opened the way this computer is connected to it.
     func connectAlbum(code typed: String? = nil) async {
         // Videos only reads no people, so saved rules have no cards here. That pauses photos, and must not stop this.
@@ -50,9 +60,7 @@ extension Wizard {
             let switched = !history.address.isEmpty && (!history.matches(info)
                 || (info.albumId == nil && history.address != next.address))
             if plainFolder { next.policy.includeUnlabelled = true }
-            for person in library.people where next.policy.rules[person.id]?.selected == true {
-                next.policy.aliases[person.id] = info.match(person, previous: next.policy.aliases[person.id])
-            }
+            matchCards(in: info, policy: &next.policy)
             try store?.save(next)
             history = next
             if !videoOnly, let export = source?.takeout { library = next.applying(to: next.policy.typed(export.catalog)) }

@@ -25,6 +25,7 @@ final class ImportEntry: ObservableObject {
     @Published var suggestion: URL?
     @Published var recent: HistoryFile?
     var prefersClassic = false
+    @Published var advanced = false
     var guided = false
     @Published var submitting = false
 
@@ -78,6 +79,7 @@ final class ImportEntry: ObservableObject {
         }
         if photos { authorization = .authorized }
         // Keep the existing repair and unfinished-import gates ahead of pairing.
+        advanced = false
         guided = !model.history.unfinished && (model.videoOnly || (model.issues.isEmpty && !model.plan.paused))
         page = guided ? .code : .classic
     }
@@ -134,7 +136,11 @@ struct WizardView: View {
     @StateObject private var entry = ImportEntry()
 
     var body: some View {
-        if entry.page == .classic || model.check != nil || model.looking ||
+        if entry.page == .classic && entry.guided && !entry.advanced && model.stage == .people &&
+            !model.busy && !model.choosingMedia && model.issues.isEmpty && model.refused == nil &&
+            !model.plainFolder && !model.history.unfinished && model.library.people.contains(where: { !$0.unnamed }) {
+            FamilyPage(model: model, entry: entry)
+        } else if entry.page == .classic || model.check != nil || model.looking ||
             (entry.page == .library && (model.stage != .start || model.showsGreeting || model.busy)) {
             ClassicWizardView(model: model, guided: entry.guided && model.stage != .start)
                 .onChange(of: model.stage) { _, stage in
