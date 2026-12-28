@@ -82,6 +82,33 @@ class AlbumExposureTests(AdminBase):
   result=self.request(decide,dict(kind='sensitive',photos=['photo-a'],action='keep',scans={'photo-a':item['scan']}))
   self.assertEqual(result[1]['stillHidden'],1)
   self.assertNotIn('photo-a',self.visible())
+ def test_answers_with_the_newer_scores_are_understood(self):
+  from hosting import privacy_scan,screening
+  # What a present reader sends beyond the nine scores. Such an answer once counted as a failure, so the check gave up.
+  calm=dict.fromkeys(screening.FIELDS,0.)
+  scene,skin=dict(outdoor=.9,scene_v3=0.),dict(bare=0.,bare_small=0.)
+  self.login()
+  marked={'a.jpg':dict(calm,**scene,**skin,FEMALE_GENITALIA_EXPOSED=.95),'b.jpg':dict(calm,**scene),'c.jpg':dict(calm,**scene,**skin)}
+  with self.reader(lambda path:marked[path.name]):
+   self.assertEqual(self.request(self.route,dict(self.start,threshold=.9))[0],200)
+   state=self.wait()
+  self.assertEqual((state['state'],state['checked'],state['hidden'],state['errors']),('done',3,1,0))
+  self.assertEqual(self.visible(),{'photo-b','photo-c'})
+  for bad in (dict(calm,outdoor=.9),dict(calm,**skin),dict(calm,**scene,other=0.),dict(calm,**scene,bare=2,bare_small=0.)):
+   with self.assertRaises(ValueError):privacy_scan.classify(bad,.9)
+ def test_the_chosen_threshold_counts_with_the_newer_scores_too(self):
+  from hosting import privacy_scan,screening
+  base=dict(dict.fromkeys(screening.FIELDS,0.),outdoor=.9,scene_v3=0.,bare=0.,bare_small=0.)
+  says=lambda limit,**scores:privacy_scan.classify(dict(base,**scores),limit)
+  for zone in (*screening.ZONES,*dict(screening.DIRECT_EXTRA)):
+   for skin in (0.,.9):
+    self.assertTrue(says(.9,bare=skin,**{zone:.9}),zone);self.assertFalse(says(.9,bare=skin,**{zone:.89}),zone)
+  for zone,(alone,bare) in screening.SECOND.items():    # a weak sign needs a second one, as in an import
+   self.assertFalse(says(.25,bare=bare-.01,**{zone:alone-.01}),zone);self.assertTrue(says(.25,bare=bare,**{zone:.25}),zone)
+   self.assertTrue(says(.25,**{zone:alone}),zone)
+  self.assertTrue(says(.25,bare_small=.7));self.assertFalse(says(.9,bare_small=.89));self.assertTrue(says(.9,bare_small=.9))
+  inside=dict(context=.5,outdoor=.1)    # the limit of the scene stays the family's own
+  self.assertTrue(says(.9,bare=.15,**inside));self.assertFalse(says(.9,bare=.14,**inside));self.assertFalse(says(.9,bare=.9,context=.5))
  def test_stop_and_concurrent_hide_do_not_overwrite_or_lock_writers(self):
   self.login()
   entered=threading.Event()

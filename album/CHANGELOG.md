@@ -2,6 +2,13 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-28 — "Check entire album" works again
+
+- **What was wrong.** The local reader sends more scores than it used to. "Check entire album" in Privacy check took such an answer for a failure. It stopped after five photos with "Could not finish the check", whatever threshold was set. No photo was checked and none was hidden.
+- **Now** it understands these answers. The threshold you set counts for every exposed part of the body. A weak sign needs a second one, as in an import. The limit for a private scene stays the one your family has taught.
+- **Checked.** Tests with invented scores, and the real local reader with an invented picture.
+- **Not checked.** A complete pass over a large family album.
+
 ## 2026-12-28 — Many waiting videos added or set aside at once
 
 - **What was missing.** Videos with faces where the album is sure of nobody could only be decided one by one, and there can be hundreds after the first import.

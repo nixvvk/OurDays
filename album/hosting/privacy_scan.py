@@ -14,14 +14,28 @@ SOURCE = 'album-exposure-v1'
 ACTIVE = ('running', 'stopping')
 
 
+# What a reader may add to its nine scores: nothing, the scene scores, or these and the scores for bare skin.
+EXTRA = (set(), {'outdoor', 'scene_v3'}, {'outdoor', 'scene_v3', 'bare', 'bare_small'})
+
+
 def classify(scores, threshold, context=None):
-    if (type(scores) is not dict or set(scores) != set(screening.FIELDS)
+    """Whether this pass hides the photo. `threshold` is the administrator's limit for the body zones."""
+    if (type(scores) is not dict or not set(screening.FIELDS) <= set(scores)
+            or set(scores) - set(screening.FIELDS) not in EXTRA
             or not all(type(v) in (float, int) and 0 <= v <= 1 for v in scores.values())):
         raise ValueError('Invalid reply')
-    levels = dict.fromkeys(screening.ZONES, threshold)
-    if context is not None:
-        levels['context'] = context
-    return screening.classify(scores, levels) == 'hold'
+    context = screening.START['context'] if context is None else context
+    if not screening.has_scene_scores(scores):
+        return scores['context'] >= context or any(scores[k] >= threshold for k in screening.ZONES)
+    skin = screening.has_bare_scores(scores)
+    for zone in (*screening.ZONES, *dict(screening.DIRECT_EXTRA)):
+        # As for an import, a weak sign needs a second one. A higher threshold counts for every sign.
+        alone, bare = screening.SECOND.get(zone, (0, 0)) if skin else (0, 0)
+        if scores[zone] >= (threshold if not skin or scores['bare'] >= bare else max(threshold, alone)):
+            return True
+    if skin and scores['bare_small'] >= max(threshold, screening.BARE_SMALL_HOLD):
+        return True
+    return scores['context'] >= context and screening.scene_confirmed(scores)
 
 
 class Visible:
