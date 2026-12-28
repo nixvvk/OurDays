@@ -55,7 +55,8 @@ public partial class ImportReviewView : UserControl
         this.state = state;
         InitializeComponent();
         ApplyFluentTheme();
-        Unloaded += (_, _) => DropAllTiles();
+        Loaded += (_, _) => { if (state.Items.Count > 0 && activeByIndex.Count == 0) SyncViewportTiles(); };
+        Unloaded += (_, _) => { if (!IsLoaded) DropAllTiles(); };
         Sync();
     }
 
