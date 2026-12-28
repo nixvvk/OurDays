@@ -149,12 +149,16 @@ def _exact_web_target(web, raw_rel):
     return target, '/'.join(parts)
 
 
-def local_handler(base, web):
+def local_handler(base, web, *, gzip_cache_bytes=None, etag_matches=None):
     web = web.resolve()
     assets_dir = web / 'assets'
     gate_lock = threading.RLock()
     gate_state = {'fp': None, 'assets_mark': None, 'disk_refs': frozenset(), 'blocked': frozenset()}
     json_cache = {'stamp': None, 'entries': {}}
+    from hosting import asset_gzip
+    if etag_matches is None:
+        from hosting.shared_edits import etag_matches
+    gzip_cache = asset_gzip.GzipAssetCache(asset_gzip.CACHE_MAX_BYTES if gzip_cache_bytes is None else gzip_cache_bytes)
 
     def current_assets_mark():
         try:
@@ -335,7 +339,10 @@ def local_handler(base, web):
                     self._write_body(filtered)
                     return
             if rel_low.startswith('assets/') and HASHED_ASSET.fullmatch(target.name):
-                return self.stream_file(target, kind, 'public, max-age=31536000, immutable', use_etag=True)
+                cache = 'public, max-age=31536000, immutable'
+                if asset_gzip.serve(self, gzip_cache, target, kind, cache, etag_matches):
+                    return
+                return self.stream_file(target, kind, cache, use_etag=True)
             self.stream_file(target, kind, 'no-store')
     return Local
 
