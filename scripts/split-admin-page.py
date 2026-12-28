@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Repeatable Page 1 / Page 2 split of album/dist/admin.js and byte-exact pure-move verifier.
+"""Repeatable Page 1–3 splits of album/dist/admin.js and byte-exact pure-move verifier.
 
-    python3 scripts/split-admin-page.py --page 2 --apply        split admin.js into Page 2 files and update admin.html
-    python3 scripts/split-admin-page.py --page 2 --verify REF   prove every moved definition is identical text and exists once
+    python3 scripts/split-admin-page.py --page 3 --apply        split admin.js into Page 3 files and update admin.html
+    python3 scripts/split-admin-page.py --page 3 --verify REF   prove every moved definition is identical text and exists once
 
 Designed to run again on the final Preview 6 album/dist/admin.js (matches by exact top-level markers,
 never fragile line numbers). Does not modify any moved code; only adds `'use strict';` to new files.
@@ -87,9 +87,27 @@ PAGE_2_CUTS: list[tuple[str, list[tuple[str, str | None]]]] = [
     ]),
 ]
 
+PAGE_3_CUTS: list[tuple[str, list[tuple[str, str | None]]]] = [
+    ('admin-events.js', [
+        ('// "Homes and trips": private home places and trip grouping rules,',
+         '// Corrections are quarter turns relative to the unchanged imported image.'),
+    ]),
+    ('admin-dates.js', [
+        ('// Corrections are quarter turns relative to the unchanged imported image.',
+         '// "Similar frames": one series at a time.'),
+    ]),
+    ('admin-series.js', [
+        ('// "Similar frames": one series at a time.',
+         "let settings=null,chosenDesign='light';"),
+        ('// "Stacks of similar photos": the album shows one photo of a stack.',
+         "$('#admin-login').onsubmit="),
+    ]),
+]
+
 PAGES: dict[int, list[tuple[str, list[tuple[str, str | None]]]]] = {
     1: PAGE_1_CUTS,
     2: PAGE_2_CUTS,
+    3: PAGE_3_CUTS,
 }
 DEF_RE = re.compile(r'^(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(|^(?:const|let|var)\s+([A-Za-z_$][\w$]*)')
 
@@ -248,8 +266,8 @@ def verify_split(root: Path, base_ref: str, page: int = 2) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description='Repeatable Page 1 / Page 2 split of album/dist/admin.js and pure-move verifier.')
-    ap.add_argument('--page', type=int, choices=sorted(PAGES), default=2, help='which split page to apply or verify (default: 2)')
+    ap = argparse.ArgumentParser(description='Repeatable Page 1–3 splits of album/dist/admin.js and pure-move verifier.')
+    ap.add_argument('--page', type=int, choices=sorted(PAGES), default=3, help='which split page to apply or verify (default: 3)')
     ap.add_argument('--apply', action='store_true', help='apply split to album/dist/admin.js and admin.html')
     ap.add_argument('--verify', metavar='REF', help='verify split against admin.js at git REF')
     args = ap.parse_args(argv)
