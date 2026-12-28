@@ -156,6 +156,9 @@ struct ClassicWizardView: View {
                     }
                     case .preview: ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
+                            if model.history.unfinished {
+                                Text(RestartReceipts.note(model.restartCount)).bold().fixedSize(horizontal: false, vertical: true)
+                            }
                             if model.showsReview {
                                 ReviewGrid(model: model).disabled(model.comparing || model.exporting)
                             }

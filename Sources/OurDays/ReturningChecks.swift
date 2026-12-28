@@ -106,6 +106,15 @@ extension WizardChecks {
         saved.policy.media = .photos
         let batch = #"{"id":"overnight","items":[],"received":[],"skipped":[],"unavailable":0}"#
         saved.pending = try JSONDecoder().decode(PendingBatch.self, from: Data(batch.utf8))
+        precondition(RestartReceipts.count(saved) == nil)
+        let received = #"{"id":"overnight","items":[{"sourceID":"first","id":"a","revision":0,"members":[],"pet":false},{"sourceID":"second","id":"b","revision":0,"members":[],"pet":false}],"received":["a"],"skipped":["b"],"unavailable":1}"#
+        saved.pending = try JSONDecoder().decode(PendingBatch.self, from: Data(received.utf8))
+        precondition(RestartReceipts.count(saved) == 1)
+        var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(saved)) as! [String: Any]
+        json["delivery"] = ["run":"example", "batches":["previous"], "sent":["first":0, "queued":0],
+                            "sealed":false, "added":0, "already":0, "waiting":0, "unavailable":0, "failed":0]
+        let queued = try JSONDecoder().decode(History.self, from: JSONSerialization.data(withJSONObject: json))
+        precondition(RestartReceipts.count(queued) == 2)
         try home.store.save(saved)
         let reopened = try home.read([home.mia], photos)
         precondition(Returning(reopened.history)?.action == previewText("Review unfinished import", "Переглянути незавершений імпорт"))
