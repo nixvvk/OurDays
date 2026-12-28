@@ -203,7 +203,7 @@ public partial class MainWindow
             bool takeout = kind == EntrySourceKind.Takeout;
             library = await Task.Run(() => Library.Scan(folderPath, takeout, stop, progress), stop);
 
-            bool hasLabels = library.Photos.Any(p => p.Data.People.Count > 0);
+            bool hasLabels = library.Photos.Any(p => p.Data.People.Any());
             bool forceClassic = NeedsIncompleteArchiveOptIn(library) || library.Photos.Count + library.VideoFiles == 0;
             if (!string.IsNullOrWhiteSpace(Address.Text) && string.IsNullOrWhiteSpace(entryState.Address))
                 entryState.Address = Address.Text;
