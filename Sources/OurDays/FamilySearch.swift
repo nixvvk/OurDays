@@ -42,6 +42,8 @@ struct FamilySearch: Equatable {
     /// How many photos the button sends besides those with names.
     var sends: Int { isOn ? progress.family + chosen.count : 0 }
 
+    static var choiceTitle: String { previewText("Find family in photos without names", "Знайти родину на фото без імен") }
+
     static let learningText = previewText("Later the album can look for your family in photos without names. It needs more photos with names first.",
                                           "Згодом альбом зможе шукати вашу родину на фото без імен. Спершу йому потрібно більше фото з іменами.")
 
@@ -58,6 +60,9 @@ struct FamilySearch: Equatable {
         let sent = previewText("\(family) \(show) your family and will be sent too.", "Із вашою родиною: \(family), \(count == 1 ? "його" : "їх") також буде надіслано.")
         guard state == .finished && progress.done == progress.all else {
             return previewText("Looked at \(done) of \(all) \(photos). ", "Переглянуто фото: \(done) із \(all). ") + sent
+        }
+        if progress.all == 0 {
+            return previewText("No photos without names to check in this range.", "У цьому періоді немає фото без імен для перевірки.")
         }
         if progress.all == 1 {
             return count == 1 ? previewText("Looked at 1 photo. It shows your family and will be sent too.", "Переглянуто 1 фото. На ньому ваша родина, його також буде надіслано.")
@@ -94,7 +99,7 @@ struct FamilySearch: Equatable {
 }
 
 
-/// The box "Also find my family in photos without names" and everything that belongs to it.
+/// Search settings and possible family matches in Preview.
 struct FamilySearchNote<Picture: View>: View {
     @StateObject private var display = ReviewDisplay()
     @Binding var search: FamilySearch
@@ -111,7 +116,7 @@ struct FamilySearchNote<Picture: View>: View {
             if search.state == .learning {
                 quiet(FamilySearch.learningText)
             } else {
-                Toggle(previewText("Also find my family in photos without names", "Знаходити мою родину також на фото без імен"),
+                Toggle(FamilySearch.choiceTitle,
                        isOn: Binding(get: { search.isOn }, set: { turn($0) })).font(.headline)
                 quiet(search.replaces ? FamilySearch.replacesText : previewText("The album looks at small copies and keeps none. Only photos that show your family are sent.",
                                   "Альбом переглядає зменшені копії й не зберігає їх. Надсилаються лише фото, на яких є ваша родина."))
@@ -155,7 +160,7 @@ struct FamilySearchNote<Picture: View>: View {
                 let all = search.chosen.count == search.unsure.count
                 Button(all ? previewText("Choose none", "Зняти вибір") : previewText("Choose all", "Вибрати всі")) { search.chosen = all ? [] : Set(search.unsure) }
             }
-            Button(search.open ? previewText("Close", "Згорнути") : previewText("Look at them", "Переглянути")) { search.open.toggle() }
+            Button(search.open ? previewText("Close", "Згорнути") : previewText("Review matches", "Переглянути збіги")) { search.open.toggle() }
         }
         if search.open {
             quiet(previewText("The album saw a face like one in your family, but it is not sure. Click a photo to see it large, and tick those that belong in the album. They wait there in Sort imports. All others stay on this Mac.",

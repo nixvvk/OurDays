@@ -29,9 +29,20 @@ struct Returning: Equatable, Sendable {
 
     var title: String { previewText("Sending for \(name)", "Від імені: \(name)") }
 
+    static var resume: String { previewText("Resume import", "Продовжити імпорт") }
+
+    var action: String {
+        if unfinished { return previewText("Review unfinished import", "Переглянути незавершений імпорт") }
+        switch media {
+        case .both: return previewText("Look for new photos and videos", "Знайти нові фото й відео")
+        case .videos: return previewText("Look for new videos", "Знайти нові відео")
+        case .photos: return previewText("Look for new photos", "Знайти нові фото")
+        }
+    }
+
     var state: String {
         func day(_ date: Date) -> String { date.formatted(date: .long, time: .omitted) }
-        if unfinished { return previewText("The last import is not finished. It goes on first.", "Останній імпорт не завершено. Спершу продовжимо його.") }
+        if unfinished { return previewText("Check your unfinished import before looking for new items.", "Перед пошуком нових матеріалів перевірте незавершений імпорт.") }
         let known: String
         switch (photos, videos) {
         case let (photos?, videos?) where photos == videos:
@@ -117,9 +128,15 @@ extension Wizard {
             && search?.isRunning != true && search?.state != .checking && videoCheck == nil
     }
 
+    var possibleMatchesOnly: Bool {
+        guard let search, search.isOn, !search.unsure.isEmpty else { return false }
+        return nothingNew
+    }
+
     var newTitle: String {
         let photos = newPhotos.count + (search?.sends ?? 0), clips = newVideos
-        if history.unfinished { return previewText("The last import goes on.", "Останній імпорт триває.") }
+        if history.unfinished { return previewText("Your unfinished import", "Незавершений імпорт") }
+        if possibleMatchesOnly { return previewText("Review possible matches", "Перевірте можливі збіги") }
         if photos + clips == 0, search?.isRunning == true || search?.state == .checking || videoCheck != nil { return previewText("No new photos so far.", "Поки що нових фото немає.") }
         if photos + clips == 0 { return previewText("Nothing new.", "Нічого нового.") }
         let photoText = previewText(photos == 1 ? "1 new photo" : "\(photos.formatted()) new photos", "Нові фото: \(photos.formatted())")
@@ -129,9 +146,17 @@ extension Wizard {
     }
 
     var newDetail: String {
+        if history.processingOnAlbum {
+            return previewText("The album has your files. Choose Check import progress above.",
+                               "Альбом отримав файли. Натисніть «Перевірити стан імпорту» вгорі.")
+        }
         if history.unfinished {
-            return previewText("What was chosen for it is sent first. After that, look for new photos again.",
-                               "Спершу буде надіслано те, що для нього вибрано. Потім знову пошукайте нові фото.")
+            return previewText("Choose Resume import to continue with the saved selection. Check for new items afterward.",
+                               "Натисніть «Продовжити імпорт», щоб надіслати збережений вибір. Потім перевірте нові матеріали.")
+        }
+        if possibleMatchesOnly {
+            return previewText("Review the photos below, or choose Done to leave them out.",
+                               "Перегляньте фото нижче або натисніть «Готово», щоб пропустити їх.")
         }
         guard let start = policy.startDate else {
             return nothingNew ? previewText("This computer has already sent everything that your rules let through.", "Цей комп’ютер уже надіслав усе, що дозволяють ваші правила.")
@@ -173,8 +198,7 @@ struct GreetingPage: View {
             SearchChoice(enabled: Binding(get: { model.greeting?.searchOn == true },
                                           set: { model.greeting?.searchOn = $0 }))
         }
-        Button(greeting.unfinished ? previewText("Go on with the import", "Продовжити імпорт")
-               : greeting.media == .videos ? previewText("Look for new videos", "Знайти нові відео") : previewText("Look for new photos", "Знайти нові фото")) {
+        Button(greeting.action) {
             Task { await model.lookForNew() }
         }.buttonStyle(.borderedProminent).controlSize(.large)
         QuietLink(previewText("Choose another library", "Вибрати іншу медіатеку")) { model.otherLibrary = true }
@@ -209,11 +233,11 @@ struct NewPreview<Details: View>: View {
         }
         if let videos = model.videos {
             if videos.unavailable > 0 {
-                Text(previewText("Videos that are only in iCloud and stay out: \(videos.unavailable). You can allow the download in Rules.",
-                                 "Відео, які є лише в iCloud і не будуть надіслані: \(videos.unavailable). Завантаження можна дозволити в «Правилах»."))
+                Text(previewText("Videos that are only in iCloud and stay out: \(videos.unavailable). You can allow the download in Import settings.",
+                                 "Відео, які є лише в iCloud і не будуть надіслані: \(videos.unavailable). Завантаження можна дозволити в «Параметрах імпорту»."))
             }
             if model.reviewedClips.reduce(0, { $0 + ($1.bytes ?? 0) }) > videos.limits.freeBytes {
-                Text(previewText("Space on the album may run out. Choose a shorter date range in Rules.", "В альбомі може забракнути місця. Скоротіть період у «Правилах».")).foregroundStyle(.orange)
+                Text(previewText("Space on the album may run out. Choose a shorter date range in Import settings.", "В альбомі може забракнути місця. Скоротіть період у «Параметрах імпорту».")).foregroundStyle(.orange)
             }
         }
         if let problem = model.memberProblem { Text(problem).foregroundStyle(.orange) }

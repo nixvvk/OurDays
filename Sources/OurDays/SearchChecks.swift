@@ -135,6 +135,18 @@ extension WizardChecks {
         let filtered = try await open(privateAlbum, [hidden, visible])
         try await until("Omitted photo check") { filtered.search?.state == .finished }
         precondition(filtered.search?.inDays == 1 && filtered.search?.inLibrary == 1)
+        let month = try example("month")
+        try month.imported(on: "2025-11-01")
+        looking.set(words: ["whatsapp": "unsure"])
+        let visit = try await open(month, [nameless(month, "whatsapp", "2025-12-01")])
+        try await until("Month-later search") { visit.search?.state == .finished }
+        precondition(visit.possibleMatchesOnly && !visit.hasTransfer && visit.newDetail.contains(previewText("Done", "Готово")))
+        visit.search?.open = true
+        visit.search?.choose("whatsapp")
+        precondition(!visit.possibleMatchesOnly && visit.hasTransfer)
+        _ = try visit.takeFound()
+        precondition(visit.toSend.map(\.id) == ["whatsapp"])
+        print("Month-later unnamed photo was offered for review before Send")
         let one = try example("later")
         try one.imported(on: "2025-12-01")
         let shots = [one.shot("named", ["mia"], "2025-12-02"), nameless(one, "a", "2025-12-03"), nameless(one, "b", "2025-12-04"), nameless(one, "c", "2025-12-05"),
