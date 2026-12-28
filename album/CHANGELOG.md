@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-28 — Many waiting videos added or set aside at once
+
+- **What was missing.** Videos with faces where the album is sure of nobody could only be decided one by one, and there can be hundreds after the first import.
+- **Now "Videos to check" has a third group,** "Faces, but nobody the album is sure of". In all three groups you look at small pictures, tick many videos and press "Add … to the album" or "Set … aside". One Undo takes the whole step back.
+- **What never goes in with a group:** a video marked private, one that looks like a document, one without a date, and one that was deleted for good. They stay, and the page says how many and why.
+- **Checked.** Tests with invented videos, also Undo before and after they appear in the album, and the page in Chrome at 375 and 1280 pixels, in English and Ukrainian.
+- **Not checked.** A real album with hundreds of waiting videos, phones and other browsers.
+
 ## 2026-12-28 — Fewer ordinary photos marked private, and private photos set aside together
 
 - **What was wrong.** One weak sign was enough to mark a photo "May be intimate", so many ordinary photos from the beach or the pool waited. And after some "Safe" answers the check became too easy: a few photos that really are private lost their only sign.
