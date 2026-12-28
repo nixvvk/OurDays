@@ -64,12 +64,14 @@ internal static partial class UiSelfCheck
             (84, 152, 152, 232, 186, 148)
         ];
 
-        // 12 named photos (enough to ensure BodyScroll has a non-zero scrollable range) + 6 unnamed photos
+        // 12 named photos (each unique bytes so Takeout SHA-256 deduplication keeps all 12) + 6 unnamed photos
         for (int i = 1; i <= 12; i++)
         {
             var p = palettes[(i - 1) % palettes.Length];
             string name = $"named_{i:D2}.jpg";
-            WriteGradientTileJpeg(Path.Combine(photosDir, name), 480, 320, p.R1, p.G1, p.B1, p.R2, p.G2, p.B2);
+            WriteGradientTileJpeg(Path.Combine(photosDir, name), 480, 320,
+                (byte)Math.Clamp(p.R1 + i * 4, 20, 235), (byte)Math.Clamp(p.G1 + i * 2, 20, 235), p.B1,
+                p.R2, p.G2, (byte)Math.Clamp(p.B2 - i * 3, 20, 235));
             string who = i % 2 == 0 ? "Mira" : "Lia";
             File.WriteAllText(Path.Combine(photosDir, name + ".supplemental-metadata.json"),
                 JsonSerializer.Serialize(new { people = new[] { new { name = who } }, photoTakenTime = new { timestamp = (1748779200 + i * 60).ToString() } }));
@@ -78,7 +80,9 @@ internal static partial class UiSelfCheck
         {
             var p = palettes[(i + 1) % palettes.Length];
             string name = $"unnamed_{i:D2}.jpg";
-            WriteGradientTileJpeg(Path.Combine(photosDir, name), 480, 320, p.R2, p.G1, p.B2, p.R1, p.G2, p.B1);
+            WriteGradientTileJpeg(Path.Combine(photosDir, name), 480, 320,
+                (byte)Math.Clamp(p.R2 - i * 6, 20, 235), p.G1, (byte)Math.Clamp(p.B2 + i * 5, 20, 235),
+                p.R1, (byte)Math.Clamp(p.G2 - i * 4, 20, 235), p.B1);
             File.WriteAllText(Path.Combine(photosDir, name + ".supplemental-metadata.json"),
                 JsonSerializer.Serialize(new { people = Array.Empty<object>(), photoTakenTime = new { timestamp = (1748865600 + i * 60).ToString() } }));
         }
@@ -163,7 +167,7 @@ internal static partial class UiSelfCheck
             await window.CheckSelectionInMediaAsync();
             await WaitUntil(() => entry.Page == EntryPage.Review && ReferenceEquals(window.NewEntryHost.Content, reviewView)
                 && reviewView.PhotoGridPanel.Children.Count == 16,
-                "Step 11 opened unified Review grid with 16 items");
+                $"Step 11 opened unified Review grid with 16 items (page={entry.Page}, items={review.Items.Count}, children={reviewView.PhotoGridPanel.Children.Count}, sure={media.FamilySearchSureIds.Count}, unsure={media.FamilySearchUnsureIds.Count})");
             await Task.Delay(250);
             await FlushRenderAsync(window);
 
