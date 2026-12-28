@@ -181,7 +181,9 @@ class DecisionTests(Reviewing):
         self.assertEqual(self.waiting()['last']['allowed'], 1)
         page = (Path(__file__).parent / 'dist/admin-videos.js').read_text(encoding='utf-8')
         self.assertEqual(page.count(f'are deleted after {video_review.ASIDE_DAYS} days.'), 3, 'the page says so each time')
-        page = (Path(__file__).parent / 'dist/admin.js').read_text(encoding='utf-8')
+        import build_locales
+        _, admin_translated = build_locales.admin_scripts(Path(__file__).parent / 'dist')
+        page = '\n'.join((Path(__file__).parent / 'dist' / f'{s}.js').read_text(encoding='utf-8') for s in admin_translated)
         self.assertEqual(page.count(f'The files of its videos are deleted after {video_review.ASIDE_DAYS} days.'), 1, 'and before an import is discarded')
 
     def test_a_video_that_came_back_from_its_step_has_its_time_again(self):

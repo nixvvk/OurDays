@@ -409,7 +409,7 @@ test('a video among the results of a person plays there, and loads nothing befor
   assert.doesNotMatch(film,/<img|data-full|Teach|Навчити/);
   assert.ok(film.endsWith(`<button type="button" class="text-button" data-video-correct="${ID}">${lang==='uk'?'Виправити імена':'Correct names'}</button>`));
   assert.match(ctx.videoResult({photo:'upload-'+ID,thumb:'/a',play:'/p',seconds:8,fixIn:'videos'},'2003'),lang==='uk'?/<small>Виправте це ім’я в розділі «Розпізнавання»/:/<small>Correct this name under Recognition → People → Faces in videos/);
-  assert.match(fs.readFileSync(lang==='uk'?'dist/admin.uk.js':'dist/admin.js','utf8'),/if\(p\.media==='video'\)return `<article>\$\{videoResult\(p,label\)\}/);
+  assert.match(require('./admin_scripts.cjs').readAdminSource(lang),/if\(p\.media==='video'\)return `<article>\$\{videoResult\(p,label\)\}/);
  }
 });
 // A video that is in the album: the names somebody chose can be changed, the others are only shown.
@@ -464,7 +464,7 @@ for(const lang of ['en','uk'])test(lang+' "Is everything ready?" gives the reaso
  const ctx={document,window:{addEventListener(){}},location:{hash:'',search:''},URLSearchParams,fetch:async()=>({ok:true,json:async()=>({configured:false})}),navigator:{languages:[]}};
  ctx.Locale={lang,locale:uk?'uk-UA':'en-GB',error:text=>uk&&text===reason?'Потрібен FFmpeg.':text,content:String};
  vm.createContext(ctx);
- for(const name of ['admin-videos','admin'])vm.runInContext(fs.readFileSync(`dist/${name}${uk?'.uk':''}.js`,'utf8'),ctx);
+ vm.runInContext(require('./admin_scripts.cjs').bundleAdmin(lang,['admin-videos']),ctx);
  const row=facts=>{ctx.drawReady({points:[{id:'faces',state:'done'},{id:'videos',...facts}]});const li=list.children.at(-1),[text,meta]=li.children;
   assert.equal(li.dataset.readyId,'videos');return {title:text.children[0].textContent,says:text.children[1].textContent,badge:meta.children[0].textContent,link:meta.children[1]}};
  const off=row({state:'off',reason});

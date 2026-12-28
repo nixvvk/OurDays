@@ -137,6 +137,15 @@ def translate(text,pairs,regions,used=None):
 # English page, its Ukrainian copy, its script, and the list its text is translated with.
 PAGES=[('index.html','uk.html','app','uk.tsv'),('upload.html','upload-uk.html','upload','uk.tsv'),('admin.html','admin-uk.html','admin','uk-admin.tsv')]
 LINKS=[('href="/upload.html"','href="/upload-uk.html"'),('href="/admin.html"','href="/admin-uk.html"'),('href="/"','href="/uk.html"'),('>Language<','>Мова<'),('aria-label="Language"','aria-label="Мова"')]
+# Scripts loaded by admin.html that carry no Ukrainian copy of their own.
+ADMIN_SHARED=frozenset({'site-settings.js','locale-data.js','locale.js','highlight-film.js','highlight-player.js','album-video.js','admin-space.js','admin-counts.js'})
+def admin_scripts(dist=None):
+ """Read the single list of admin page scripts from dist/admin.html, in load order.
+ Returns (all_scripts, translated_stems) excluding /api/* endpoints."""
+ html=((dist or ROOT/'dist')/'admin.html').read_text(encoding='utf-8')
+ names=[m[1] for m in re.finditer(r'<script[^>]+src="/([^"]+\.js)"',html) if not m[1].startswith('api/')]
+ translated=tuple(n[:-3] for n in names if n not in ADMIN_SHARED)
+ return tuple(names),translated
 def build(report=False):
  """The English pages and scripts in dist/ are the sources. This writes their Ukrainian copies and the data dictionary."""
  family()
@@ -144,6 +153,7 @@ def build(report=False):
  dump=lambda value:json.dumps(value,ensure_ascii=False,separators=(',',':'))
  (ROOT/'dist/locale-data.js').write_text('window.AlbumMessages='+dump(ukrainian('messages.tsv'))+';\nwindow.AlbumEnglish='+dump(dict(zip(('terms','months'),album_terms())))+';\n',encoding='utf-8')
  lists={};used={}
+ _,admin_parts=admin_scripts()
  for source,dest,script,name in PAGES:
   pairs=lists.setdefault(name,ukrainian(name));seen=used.setdefault(name,set())
   text=(ROOT/f'dist/{script}.js').read_text(encoding='utf-8');text=translate(text,pairs,js_text(text),seen)
@@ -152,11 +162,11 @@ def build(report=False):
   PARTS={
    'app':('event-shoot',),
    'upload':('upload-shoot',),
-   'admin':('highlight-editor','admin-setup','admin-welcome','admin-overview','admin-family','admin-videos','admin-video-people','admin-held-names','admin-own-adds','admin-tell-us','admin-short-home','admin-held-dates','admin-import-people'),
+   'admin':tuple(p for p in admin_parts if p!='admin'),
   }
   for part in PARTS.get(script,()):
    text=(ROOT/f'dist/{part}.js').read_text(encoding='utf-8')
-   (ROOT/f'dist/{part}.uk.js').write_text(translate(text,pairs,js_text(text),seen),encoding='utf-8')
+   (ROOT/f'dist/{part}.uk.js').write_text(translate(text,pairs,js_text(text),seen).replace('href="/?year=','href="/uk.html?year='),encoding='utf-8')
    html=html.replace(f'src="/{part}.js"',f'src="/{part}.uk.js"')
   for a,b in [('<html lang="en">','<html lang="uk">'),(f'src="/{script}.js"',f'src="/{script}.uk.js"'),*LINKS]:html=html.replace(a,b)
   (ROOT/'dist'/dest).write_text(html,encoding='utf-8')

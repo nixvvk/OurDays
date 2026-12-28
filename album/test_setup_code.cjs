@@ -1,8 +1,10 @@
 // The setup-code form of the admin page: what a new album asks for, in English and Ukrainian.
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),test=require('node:test');
+const {coreAdminScripts}=require('./admin_scripts.cjs');
 function adminPage(lang){
  const uk=lang==='uk',html=fs.readFileSync(uk?'dist/admin-uk.html':'dist/admin.html','utf8');
- const scripts=['admin-setup','admin-welcome','admin-videos','admin'].map(name=>name+(uk?'.uk.js':'.js'));
+ const core=coreAdminScripts(lang);
+ const scripts=[core[0],...['admin-setup','admin-welcome','admin-videos'].map(name=>name+(uk?'.uk.js':'.js')),...core.slice(1)];
  const at=scripts.map(name=>html.indexOf(`src="/${name}"`));
  assert.ok(at.every((n,i)=>n>(at[i-1]||0)),'the form scripts are loaded before the admin page script');
  const ctx={window:{addEventListener(){}},location:{hash:'',search:'',pathname:'/',replace(){},assign(){}},URLSearchParams,

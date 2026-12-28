@@ -9,6 +9,7 @@ size-limits.txt, each with a ceiling of its own: its size then and a little room
 file. --write never raises a ceiling; raising one is an edit of size-limits.txt that the reviewer has to agree to.
 """
 import argparse
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -19,18 +20,38 @@ LINES, KB = 1000, 64
 ROOM_LINES, ROOM_KB = 50, 3
 KINDS = {'.py', '.js', '.mjs', '.cjs', '.swift', '.cs', '.xaml', '.css', '.html', '.sh', '.ps1'}
 # Written by album/build_locales.py from the English pages, which are checked.
-GENERATED = {'album/dist/' + name for name in ('admin-uk.html', 'admin.uk.js', 'admin-held-names.uk.js', 'admin-own-adds.uk.js', 'admin-tell-us.uk.js', 'admin-short-home.uk.js', 'admin-held-dates.uk.js', 'admin-import-people.uk.js', 'app.uk.js', 'event-shoot.uk.js', 'highlight-editor.uk.js',
-                                               'locale-data.js', 'uk.html', 'upload-uk.html', 'upload.uk.js', 'upload-shoot.uk.js')}
+GENERATED_FIXED = {'album/dist/' + name for name in (
+    'admin-uk.html', 'admin.uk.js', 'app.uk.js', 'event-shoot.uk.js',
+    'locale-data.js', 'uk.html', 'upload-uk.html', 'upload.uk.js', 'upload-shoot.uk.js',
+)}
+ADMIN_SHARED = frozenset({
+    'site-settings.js', 'locale-data.js', 'locale.js', 'highlight-film.js',
+    'highlight-player.js', 'album-video.js', 'admin-space.js', 'admin-counts.js',
+})
+
+
+def generated_files(root):
+    """All generated Ukrainian/locale files, reading the admin script list from album/dist/admin.html."""
+    out = set(GENERATED_FIXED)
+    admin_html = root / 'album' / 'dist' / 'admin.html'
+    if admin_html.is_file():
+        html = admin_html.read_text(encoding='utf-8')
+        for match in re.finditer(r'<script[^>]+src="/([^"]+\.js)"', html):
+            name = match.group(1)
+            if not name.startswith('api/') and name not in ADMIN_SHARED:
+                out.add('album/dist/' + name[:-3] + '.uk.js')
+    return out
 
 
 def sizes(root):
     """{path: (lines, KB)} of the source files that git tracks or would add."""
     names = subprocess.run(['git', '-C', str(root), 'ls-files', '-z', '--cached', '--others', '--exclude-standard'],
                            check=True, capture_output=True).stdout.decode('utf-8').split('\0')
+    generated = generated_files(root)
     found = {}
     for name in sorted(set(names)):
         path = root / name
-        if Path(name).suffix not in KINDS or name in GENERATED or not path.is_file():
+        if Path(name).suffix not in KINDS or name in generated or not path.is_file():
             continue
         data = path.read_bytes().replace(b'\r\n', b'\n')
         lines = data.count(b'\n') + (not data.endswith(b'\n') and bool(data))

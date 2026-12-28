@@ -153,7 +153,7 @@ test('Ukrainian pages and scripts carry Ukrainian shoot labels with no leftover 
  const ukUpload = fs.readFileSync('dist/upload-uk.html', 'utf8');
  const ukAlbum = fs.readFileSync('dist/uk.html', 'utf8');
  const ukApp = fs.readFileSync('dist/app.uk.js', 'utf8');
- const ukAdmin = fs.readFileSync('dist/admin.uk.js', 'utf8');
+ const ukAdmin = require('./admin_scripts.cjs').readAdminSource('uk');
  const tvJs = fs.readFileSync('dist/tv.js', 'utf8');
  assert.ok(ukUpload.includes('Фотосесія'));
  assert.ok(ukUpload.includes('Дата фотосесії'));
