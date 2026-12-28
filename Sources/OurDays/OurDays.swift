@@ -177,7 +177,7 @@ struct ClassicWizardView: View {
             .foregroundStyle(ink)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .font(.system(size: large && model.stage == .preview ? 19 : 14))
+        .font(.system(size: large && (model.stage == .preview || model.stage == .result) ? 19 : 14))
         .frame(minWidth: 928, minHeight: 678)
         .background(paper).tint(pine)
         .sheet(isPresented: Binding(get: { model.check != nil }, set: { if !$0 { model.check = nil } })) {
@@ -733,7 +733,8 @@ struct ClassicWizardView: View {
     private var footer: some View {
         HStack {
             if model.stage != .start && !model.exporting && !model.recoveringImport {
-                Button(previewText("Start over", "Почати спочатку")) { model.reset() }.buttonStyle(.plain)
+                Button(model.stage == .result && model.sending != nil ? previewText("Done", "Готово") :
+                       previewText("Start over", "Почати спочатку")) { model.reset() }.buttonStyle(.plain)
             }
             Spacer()
             if model.stage == .preview && model.showsReview {

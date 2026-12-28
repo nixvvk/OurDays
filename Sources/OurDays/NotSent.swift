@@ -63,7 +63,7 @@ struct NotSentPage: View {
     static func needsCode(_ problem: ConnectProblem) -> Bool { problem == .ended || problem == .otherAlbum }
 
     var body: some View {
-        Group {
+        VStack(alignment: .leading, spacing: 16) {
             PageTitle(model.recoveringImport ? previewText("The import stopped", "Імпорт зупинено") : previewText("Nothing was sent", "Нічого не надіслано"),
                       problem.localizedDescription)
             if model.recoveringImport {
@@ -79,7 +79,7 @@ struct NotSentPage: View {
             }
             HStack(spacing: 18) {
                 if problem != .ended {
-                    Button(previewText("Try again", "Спробувати ще раз")) { Task { await model.tryAgain() } }.controlSize(.large)
+                    Button(previewText("Try again", "Спробувати ще раз")) { Task { await model.tryAgain() } }.controlSize(.large).buttonStyle(.borderedProminent)
                 }
                 if !Self.needsCode(problem) && !model.code.open {
                     QuietLink(previewText("I have a new code", "Я маю новий код")) { model.code.open = true }
@@ -98,6 +98,6 @@ struct NotSentPage: View {
                     }
                 }
             }
-        }.disabled(model.connecting)
+        }.padding(18).importCard().frame(maxWidth: 704).disabled(model.connecting)
     }
 }

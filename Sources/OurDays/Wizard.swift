@@ -168,6 +168,8 @@ final class Wizard: ObservableObject {
     @Published var busy = false
     @Published var message: String?
     @Published var sending: TransferProgress?
+    var uploadEstimate = UploadEstimate()
+    var sendingClips = false
     @Published var sendStopped = false
     @Published var readAgain = false        // Send stopped, because a person of the rules changed in Photos
     @Published var notifyOnFinish = false

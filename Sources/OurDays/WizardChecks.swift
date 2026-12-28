@@ -15,6 +15,7 @@ struct WizardChecks {
         try await checkImportEntry(base)
         try await checkFamilyPage(base)
         try checkReview(base)
+        checkImportOutcome()
         try await checkVideoChoice(base)
         try firstImport(base)
         let suggested = try JSONDecoder().decode(AlbumInfo.self, from: Data(
