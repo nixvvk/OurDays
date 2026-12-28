@@ -99,7 +99,7 @@ static class ImportFamilyChecks
         // 6. Partial approval (admin approves Person 7 with alias Person 3; Sky & Person 55 still waiting).
         var m7 = new Member("m7", "Person 7", ["Person 3"], "person", "family");
         var partialAlbum = MakeAlbum([m7]);
-        var partialSel = sel.WithUpdatedAlbum(partialAlbum, saved: null);
+        var partialSel = sel.WithUpdatedAlbum(partialAlbum);
         state.Attach(partialSel, "src-1");
         Check(state.MatchNewlyApprovedMembers(emptyAlbum.Info.Members), "Newly approved member matches Person 7 and alias Person 3");
         Check(partialSel.Rules["Person 7"].Include?.Id == "m7" && partialSel.Rules["Person 3"].Include?.Id == "m7",
@@ -119,7 +119,7 @@ static class ImportFamilyChecks
         // 7. Complete approval -> NextAction becomes null and BlockedReason becomes null (ready for Choose media)!
         var m55 = new Member("m55", "Person 55", [], "person", "relatives");
         var completeAlbum = MakeAlbum([m7, m55]);
-        var completeSel = partialSel.WithUpdatedAlbum(completeAlbum, saved: null);
+        var completeSel = partialSel.WithUpdatedAlbum(completeAlbum);
         state.Attach(completeSel, "src-1");
         Check(state.MatchNewlyApprovedMembers(partialAlbum.Info.Members), "Person 55 matched after complete approval");
         Check(state.UnlinkedRules().Count == 0 && state.NextAction() == null && state.BlockedReason() == null,
