@@ -18,6 +18,13 @@ spec.loader.exec_module(runner)
 class RunTests(unittest.TestCase):
     number = 0
 
+    def setUp(self):
+        # The strict job in CI sets this for everything it runs, also for these made-up suites.
+        strict = patch.dict(os.environ)
+        strict.start()
+        self.addCleanup(strict.stop)
+        os.environ.pop('OURDAYS_SKIPS', None)
+
     def check(self, body, *args):
         """Run a made-up suite. Each gets its own name, because a loaded module stays loaded."""
         RunTests.number += 1
