@@ -27,7 +27,7 @@ public partial class ImportReviewView : UserControl
     private readonly Dictionary<string, TileParts> activeById = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim decoders = new(3);
     private CancellationTokenSource largeCts = new();
-    private bool syncingInputs;
+    private bool syncingInputs = true;
     private string? lastAnnouncement;
 
     private sealed record TileParts(
@@ -153,6 +153,7 @@ public partial class ImportReviewView : UserControl
     /// Realizes only tiles in [firstVisibleRow - 1 .. lastVisibleRow + 1] and drops everything off-screen.
     public void SyncViewportTiles()
     {
+        if (GridCanvas == null || BodyScroll == null) return;
         int total = state.Items.Count;
         if (total == 0)
         {
