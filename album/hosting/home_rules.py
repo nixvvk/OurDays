@@ -82,9 +82,9 @@ def settings(db, uploads):
 
 def check(raw):
     try:
-        from .uploads import clean_homes
+        from .family_rules import clean_homes
     except ImportError:
-        from uploads import clean_homes
+        from family_rules import clean_homes
     homes, group = raw.get('homes'), raw.get('grouping')
     if not isinstance(group, dict) or set(group) != {'awayKm','bridgeKm','weeklyHomeGroups'}:
         raise ValueError('Invalid request')
@@ -223,9 +223,13 @@ def regroup(db, uploads, group, homes, hidden, choices=None, *, include_referenc
     """Plan the whole album again: (counts, events to remove, events to write). `trips` receives the photos of each
     trip that is offered under the smallest id of its photos (trip_evidence.choose)."""
     if __package__:
-        from .uploads import whereabouts, NO_LOCATION, trip_evidence, located, home_on, distance
+        from . import trip_evidence
+        from .photo_place import located
+        from .trip_rules import NO_LOCATION, distance, home_on, whereabouts
     else:
-        from uploads import whereabouts, NO_LOCATION, trip_evidence, located, home_on, distance
+        import trip_evidence
+        from photo_place import located
+        from trip_rules import NO_LOCATION, distance, home_on, whereabouts
     family = uploads.family_rules.family
     locked, fixed = protected(db), manual(db)
     home_refs = _home_refs()

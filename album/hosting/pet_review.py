@@ -8,9 +8,11 @@ import json
 import secrets
 
 try:
-    from .uploads import similarity, person_key
+    from .edit_rules import person_key
+    from .photo_prints import similarity
 except ImportError:
-    from uploads import similarity, person_key
+    from edit_rules import person_key
+    from photo_prints import similarity
 
 
 class Backfill:

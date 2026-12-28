@@ -12,9 +12,9 @@ import json
 from PIL import Image
 
 try:
-    from . import uploads as photos, video_frames
+    from . import photo_prints as photos, video_frames
 except ImportError:
-    import uploads as photos
+    import photo_prints as photos
     import video_frames
 
 PLACES = (.1, .5, .9)                       # the pictures to compare, as parts of the length
@@ -23,7 +23,7 @@ START = 2                                   # seconds that the starts may differ
 
 
 def prints(ffmpeg, play, seconds, frame, stop):
-    """What the three pictures look like. The numbers of `uploads.fingerprint`, with the colours in a short form."""
+    """What the three pictures look like. The numbers of `photo_prints.fingerprint`, with the colours in a short form."""
     found = []
     for part in PLACES:
         video_frames.picture(ffmpeg, play, round(seconds * part, 2), frame, stop)

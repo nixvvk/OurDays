@@ -28,10 +28,10 @@ class Refused(ValueError):
 
 def _uploads():
     if __package__:
-        from . import uploads
+        from . import trip_rules
     else:
-        import uploads
-    return uploads
+        import trip_rules
+    return trip_rules
 
 
 def _day(text):

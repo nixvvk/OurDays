@@ -220,7 +220,7 @@ class SiteSettingsTests(unittest.TestCase):
         import build_locales as b
         _, admin_translated = b.admin_scripts(ROOT / 'dist')
         for path in [*(ROOT / 'dist').glob('*.html'), ROOT / 'dist/app.js', ROOT / 'dist/event-shoot.js', ROOT / 'dist/upload.js', ROOT / 'dist/upload-shoot.js', *(ROOT / 'dist' / f'{s}.js' for s in admin_translated), ROOT / 'dist/album-download.js', ROOT / 'dist/tv-video.js', ROOT / 'dist/tv.js',
-                     ROOT / 'hosting/shared_edits.py', ROOT / 'hosting/edit_rules.py', ROOT / 'hosting/store.py', ROOT / 'hosting/archive.py', ROOT / 'hosting/face_positions.py', ROOT / 'hosting/people_review.py', ROOT / 'hosting/uploads.py', ROOT / 'hosting/agent_upload.py']:
+                     ROOT / 'hosting/shared_edits.py', ROOT / 'hosting/edit_rules.py', ROOT / 'hosting/store.py', ROOT / 'hosting/archive.py', ROOT / 'hosting/face_positions.py', ROOT / 'hosting/people_review.py', ROOT / 'hosting/uploads.py', ROOT / 'hosting/photo_prints.py', ROOT / 'hosting/trip_rules.py', ROOT / 'hosting/upload_hints.py', ROOT / 'hosting/scenes.py', ROOT / 'hosting/agent_upload.py']:
             text = path.read_text(encoding='utf-8').lower()
             for name in ('smith', 'сміт', 'ганна', 'hanna', 'лео', 'mimi', '192.168'): self.assertNotIn(name, text, path.name)
 
@@ -327,7 +327,7 @@ class ServiceMessagesTests(unittest.TestCase):
     """The service speaks English; locales/messages.tsv gives every message its Ukrainian wording for Ukrainian pages."""
     SOURCES = ('hosting/shared_edits.py', 'hosting/versions.py', 'hosting/edit_rules.py', 'hosting/store.py', 'hosting/archive.py',
                'hosting/face_positions.py', 'hosting/people_review.py',
-               'hosting/uploads.py', 'hosting/recognition_results.py', 'hosting/trip_places.py',
+               'hosting/uploads.py', 'hosting/photo_prints.py', 'hosting/trip_rules.py', 'hosting/upload_hints.py', 'hosting/scenes.py', 'hosting/recognition_results.py', 'hosting/trip_places.py',
                'hosting/home_refs.py', 'hosting/highlights.py', 'hosting/music.py', 'hosting/highlight_video.py', 'hosting/videos.py', 'hosting/video_people.py')
     # Words the document check looks for inside photographed documents.
     ALLOWED = ('паспорт', 'фамилия', 'дата рождения', 'счет на оплату', 'посадочный', 'рейс', 'пациент', 'диагноз',

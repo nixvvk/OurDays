@@ -7,9 +7,9 @@ import json
 import time
 
 try:
-    from . import processing, series_choices, stills, training, uploads, training_journal as journal
+    from . import processing, scenes, series_choices, stills, training, training_journal as journal
 except ImportError:
-    import processing, series_choices, stills, training, uploads, training_journal as journal
+    import processing, scenes, series_choices, stills, training, training_journal as journal
 
 
 def signal(admin, db, stack, event, photos, answer, cover=None, *, view, choice=None):
@@ -191,10 +191,10 @@ class Series:
             if len(items) < 2 or fresh is not None and all(p['id'] not in fresh for p in items):
                 continue
             prints = self.store.uploads.event_fingerprints(items)
-            for group in uploads.scene_candidates(items, prints, self.store.uploads.family_rules.family):
+            for group in scenes.scene_candidates(items, prints, self.store.uploads.family_rules.family):
                 if fresh is not None and fresh.isdisjoint(group):
                     continue
-                width = max(uploads.scene_change(group[0], k, prints, {}) for k in group[1:])
+                width = max(scenes.scene_change(group[0], k, prints, {}) for k in group[1:])
                 first = max(group, key=lambda k: (quality.get(k, 0), k == event.get('cover')))
                 keys = (first, *(p for p in group if p != first))
                 cards.append(training.Card(keys, band(width), width, event['id']))

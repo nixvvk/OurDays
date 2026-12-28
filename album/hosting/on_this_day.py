@@ -48,8 +48,8 @@ def answer(admin,uploads,day):
  found=find(events,hidden,day,0);near=not found
  if near:found=find(events,hidden,day,NEAR)
  # The names and crops are added to a copy: the list of events is shared by all requests.
- try:from .uploads import _clone_events
- except ImportError:from uploads import _clone_events
+ try:from .trip_rules import _clone_events
+ except ImportError:from trip_rules import _clone_events
  shown=admin.public_year(_clone_events([event for _,event in found]))
  return {'date':day.isoformat(),'near':near and bool(shown),
          'events':[{**{k:v for k,v in event.items() if k!='hiddenPhotos'},'yearsAgo':ago} for (ago,_),event in zip(found,shown) if event['photos']]}

@@ -3,7 +3,7 @@ title: Importing again
 summary: What happens when a library is imported a second time, from another computer, by another family member with the same photos, or after an interrupted import, and exactly how "already in the album" is decided.
 type: flow
 audience: [family, developer, agent]
-sources: [Sources/AlbumCore/Transfer.swift, Sources/AlbumCore/Finish.swift, Sources/AlbumCore/Known.swift, Sources/AlbumCore/History.swift, Sources/AlbumCore/Selection.swift, Sources/AlbumCore/LastImport.swift, Sources/OurDays/LastImport.swift, Fixtures/LastImport.json, Sources/OurDays/Wizard.swift, Sources/OurDays/Send.swift, windows/Import/AlbumClient.cs, windows/Import/Library.cs, windows/Desktop/MainWindow.xaml.cs, album/hosting/uploads.py, album/hosting/shared_edits.py, album/IMPORT.md, album/test_import.py, demo/test_reconnect.py, windows/README.md, docs/Import.md]
+sources: [Sources/AlbumCore/Transfer.swift, Sources/AlbumCore/Finish.swift, Sources/AlbumCore/Known.swift, Sources/AlbumCore/History.swift, Sources/AlbumCore/Selection.swift, Sources/AlbumCore/LastImport.swift, Sources/OurDays/LastImport.swift, Fixtures/LastImport.json, Sources/OurDays/Wizard.swift, Sources/OurDays/Send.swift, windows/Import/AlbumClient.cs, windows/Import/Library.cs, windows/Desktop/MainWindow.xaml.cs, album/hosting/uploads.py, album/hosting/upload_hints.py, album/hosting/shared_edits.py, album/IMPORT.md, album/test_import.py, demo/test_reconnect.py, windows/README.md, docs/Import.md]
 verified: 002d856
 ---
 
@@ -217,7 +217,7 @@ Files that were received but whose batch is never finished are not published and
 | Mac known and comparison | `Sources/AlbumCore/Known.swift`: `AlbumClient.known`, `LibraryComparison` |
 | Mac resume | `Sources/AlbumCore/Transfer.swift`: `Transfer.run`, `upload`; `Sources/AlbumCore/Finish.swift`: `Transfer.complete` |
 | Windows known, state and resume | `windows/Import/AlbumClient.cs`: `SendWithState`; `windows/Import/StateStore.cs`; `windows/Import/Library.cs`: `LibraryId`, `Recheck` |
-| Album known and updates | `album/hosting/uploads.py`: `UploadStore.known`, `clean_hints`, table `upload_hints`; `album/hosting/import_update.py`: compare, preview, apply, history, undo |
+| Album known and updates | `album/hosting/uploads.py`: `UploadStore.known`, table `upload_hints`; `album/hosting/upload_hints.py`: `clean_hints`; `album/hosting/import_update.py`: compare, preview, apply, history, undo |
 | Album duplicates | `UploadStore.process_one`, `removed_match`, `fingerprint`, `similarity` |
 | Album take-over of an unfinished import | `UploadStore.adopt`, `import_finish` |
 | Album counts | `UploadStore.import_summary` |

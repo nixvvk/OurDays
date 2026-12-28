@@ -326,10 +326,14 @@ def short_home_offer(db, uploads, hidden=()):
         return 0
     if __package__:
         from . import home_rules, photo_shoots
-        from .uploads import clean_homes, home_on, located, whereabouts
+        from .family_rules import clean_homes
+        from .photo_place import located
+        from .trip_rules import home_on, whereabouts
     else:
         import home_rules, photo_shoots
-        from uploads import clean_homes, home_on, located, whereabouts
+        from family_rules import clean_homes
+        from photo_place import located
+        from trip_rules import home_on, whereabouts
     cfg = home_rules.settings(db, uploads)
     group = cfg.get('grouping') or {}
     raw_homes = cfg.get('homes') or []

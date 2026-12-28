@@ -87,7 +87,8 @@ class KnownTests(VideoAlbum):
 
     def test_the_photo_check_still_says_the_same_sentences(self):
         """`refused` for photos goes by the stored sentence, so the two files must agree."""
-        source = inspect.getsource(known.photos.UploadStore)
+        from hosting import uploads
+        source = inspect.getsource(uploads.UploadStore)
         for sentence in known.FORMAT:
             self.assertIn(f"ValueError('{sentence}')", source)
 
