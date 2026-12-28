@@ -3,7 +3,7 @@ title: Album pages
 summary: What the family sees and can do on the album website (timeline, filters, places, event window, viewer, favourites, downloads, series, languages) and how those pages are built and translated.
 type: part
 audience: [family, developer, agent]
-sources: [album/dist/index.html, album/dist/style.css, album/dist/app.js, album/dist/on-this-day.js, album/dist/album-video.js, album/dist/album-download.js, album/hosting/on_this_day.py, album/hosting/downloads.py, album/dist/highlight-player.js, album/dist/highlight-film.js, album/dist/highlight-player.css, album/dist/album-core.js, album/dist/family-filter.js, album/dist/locale.js, album/dist/site-settings.js, album/dist/seasonal.css, album/dist/theme-dark.css, album/dist/theme-christmas.css, album/build_locales.py, album/refresh_static_frontend.py, album/locales/README.md, album/hosting/shared_edits.py, album/hosting/uploads.py, album/test_album_core.js, album/test_family_filter.cjs, album/test_locales.cjs, album/test_album_video.cjs, album/test_album_download.cjs, album/test_downloads.py, album/test_theme_tokens.cjs, album/test_dark_theme.cjs, album/test_christmas_theme.cjs]
+sources: [album/dist/index.html, album/dist/style.css, album/dist/app.js, album/dist/on-this-day.js, album/dist/album-video.js, album/dist/album-download.js, album/hosting/on_this_day.py, album/hosting/favourites.py, album/hosting/downloads.py, album/dist/highlight-player.js, album/dist/highlight-film.js, album/dist/highlight-player.css, album/dist/album-core.js, album/dist/family-filter.js, album/dist/locale.js, album/dist/site-settings.js, album/dist/seasonal.css, album/dist/theme-dark.css, album/dist/theme-christmas.css, album/build_locales.py, album/refresh_static_frontend.py, album/locales/README.md, album/hosting/shared_edits.py, album/hosting/uploads.py, album/test_album_core.js, album/test_family_filter.cjs, album/test_locales.cjs, album/test_album_video.cjs, album/test_album_download.cjs, album/test_downloads.py, album/test_theme_tokens.cjs, album/test_dark_theme.cjs, album/test_christmas_theme.cjs]
 verified: 6aa58bb
 ---
 
@@ -273,7 +273,8 @@ For the translation rules and the other word lists, see [album/locales/README.md
 | Language | `album/dist/locale.js`, `album/dist/locale-data.js` (generated), `album/locales/*.tsv` |
 | Name and design templates | `album/dist/site-settings.js`, `album/dist/seasonal.css`, `album/dist/theme-dark.css`, `album/dist/theme-christmas.css` |
 | Build | `album/build_locales.py`: `build`, `family`, `translate`; `album/refresh_static_frontend.py`: `frontend`, `site_texts`, `hashed_copy` |
-| Edit rules | `album/hosting/store.py`: `Store.save`; `album/hosting/edit_rules.py`: `public_edit`; `album/hosting/shared_edits.py`: `Admin.public_year`, `favourite`, `favourites`, `print_copy` |
+| Edit rules | `album/hosting/store.py`: `Store.save`; `album/hosting/edit_rules.py`: `public_edit`; `album/hosting/shared_edits.py`: `Admin.public_year`, `print_copy` |
+| Hearts | `album/hosting/favourites.py`: `Favourites`, as `Admin.favourites` |
 
 ## Tests that cover it
 

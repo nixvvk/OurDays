@@ -138,7 +138,7 @@ class SqliteWalIndexesAndLocksTests(AdminBase):
     self.server.store.events()
     self.server.store.purged()
     self.server.admin.accounts()
-    self.server.admin.favourites()
+    self.server.admin.favourites.years()
     self.server.admin.inbox()
     people_input.awaiting(self.server.admin)
     if HAVE_IMAGES:

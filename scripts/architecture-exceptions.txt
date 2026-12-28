@@ -126,7 +126,6 @@ table-write event_series_choices home_refs.py
 table-write event_series_choices series_rounds.py
 table-write event_series_choices shared_edits.py
 table-write face people_live.py
-table-write favourites shared_edits.py
 table-write highlight highlight_video.py
 table-write home_undo home_rules.py
 table-write home_undo trip_questions.py
