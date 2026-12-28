@@ -149,7 +149,7 @@ No longer marked as private	Більше не позначені як прива
 The album tells private photos apart better now. These photos still wait here. Nothing was shared.	Тепер альбом точніше розпізнає приватні фото. Ці фото й далі чекають тут. Нічого не опубліковано.
 Look at them	Переглянути їх
 Recheck private photos	Повторно перевірити приватні фото
-To select a photo individually, confirm it is safe to share.	Щоб вибрати фото окремо, підтвердьте, що його можна показати всім.
+Tick photos to set them aside together. To add one, first confirm that it is safe.	Позначте фото, щоб відкласти їх разом. Щоб додати фото, спершу підтвердьте, що його можна показати всім.
 Return all eligible photos with no exposure flagged across all pages. No selection needed. Ready photos will be visible to the family.	Поверніть до імпорту всі придатні фото без ознак оголеності з усіх сторінок. Вибирати їх окремо не потрібно. Готові фото побачить родина.
 Only finished imports can resume together. Check the remaining photos individually.	Разом можна відновити лише завершені імпорти. Решту фото перевірте окремо.
 Privacy recheck	Повторна перевірка приватності
@@ -1233,11 +1233,14 @@ Already here	Уже в альбомі
 Awaiting review	На перегляді
 Files checked	Перевірено файлів
 Unfinished	Незавершено
-Open and check each private photo. Confirmed photos can be added together. Set aside keeps a photo out of the album. Videos have a list of their own below.	Відкрийте й перевірте кожне приватне фото. Підтверджені фото можна додати разом. Відкладені фото не потраплять в альбом. Для відео є окремий список нижче.
+Set aside keeps a photo out of the album. Private photos can be ticked and set aside together. Open and check each one before you add it. Videos have a list of their own below.	«Відкласти» залишає фото поза альбомом. Приватні фото можна позначити й відкласти разом. Перш ніж додати таке фото, відкрийте й перевірте його. Для відео є окремий список нижче.
 Safe to share · select	Можна показати всім · вибрати
 Select all eligible	Вибрати всі доступні
-Open each private photo and confirm it is safe before selecting it. Still locked	Відкрийте кожне приватне фото й підтвердьте, що його можна показати всім. Ще заблоковано
-Checked by you. You can now select this photo.	Ви перевірили фото. Тепер його можна вибрати.
+Tick private photos to set them aside together. To add one, first confirm that it is safe. Not confirmed	Позначте приватні фото, щоб відкласти їх разом. Щоб додати фото, спершу підтвердьте, що його можна показати всім. Не підтверджено
+Select private photos	Вибрати приватні фото
+Not confirmed as safe ·	Не підтверджено, що можна показати ·
+. You can set the selection aside. To add it, confirm these photos or untick them.	. Вибране можна відкласти. Щоб додати його, підтвердьте ці фото або зніміть з них позначки.
+Checked by you. You can now add this photo.	Ви перевірили фото. Тепер його можна додати.
 Wait for the photo to load. If it fails, refresh this page.	Дочекайтеся завантаження фото. Якщо воно не з’явиться, оновіть сторінку.
 Private photos you confirmed for everyone	Приватних фото, які ви дозволили показати всім
 Imported without names	Імпортовано без імен

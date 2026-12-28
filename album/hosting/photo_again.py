@@ -7,8 +7,9 @@ from contextlib import closing
 import secrets
 
 try:
-    from . import processing, training_journal as journal
+    from . import private_answers, processing, training_journal as journal
 except ImportError:
+    import private_answers
     import processing
     import training_journal as journal
 
@@ -36,12 +37,18 @@ def begin(uploads):
             continue
         with closing(worker.store.connect()) as db:
             photos = unread(worker, db)
-            if not photos:
+            # An update can also bring other limits for scores that are complete. That needs no reading.
+            judged = private_answers.judge_again(worker, None) if module == 'nudity' else None
+            if not photos and not judged:
                 continue
             with db:
                 db.execute('BEGIN IMMEDIATE')
                 if not processing.epoch(db):
                     return False    # a restore is not finished
+                if judged:
+                    judged(db)
+                if not photos:
+                    continue
                 if db.execute("""SELECT 1 FROM processing_job WHERE module=? AND kind='rescore-all'
                         AND state IN ('queued','working') AND retry LIKE ?""", (module, RETRY+'%')).fetchone():
                     continue

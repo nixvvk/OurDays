@@ -66,6 +66,20 @@ class PhotoAgain(PrivateBase):
         self.assertEqual(self.privacy([mine, other]), ['hold', 'clear'])
         self.assertFalse(s.has_scene_scores(self.worker.cached(shown)[shown[0]]))
 
+    def test_new_limits_reach_waiting_photos_whose_scores_are_complete(self):
+        ids = self.waiting(2, context=.60)
+        self.update(**INDOORS)
+        self.work('index-new')
+        photo_again.begin(self.store)
+        self.work('rescore-all')
+        self.assertEqual(self.privacy(ids), ['hold']*2)
+        jobs = self.jobs()
+        with patch.object(s, 'BARE_SCENE_MIN', .31):    # the limits of the next version
+            photo_again.begin(self.store)
+        self.assertEqual(self.privacy(ids), ['clear']*2)
+        self.assertEqual([self.payload(i)[0] for i in ids], ['similar']*2)
+        self.assertEqual(self.jobs(), jobs)             # nothing was read again
+
     def marks(self, photo=None, **values):
         """Read the saved marks, or write one: how the album knows that saved scores belong to this file."""
         with closing(sqlite3.connect(self.worker.cache.path)) as db, db:

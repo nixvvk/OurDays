@@ -60,6 +60,22 @@ const HeldDates=(()=>{
   clear:()=>typed.clear()
  };
 })();
+function heldRecheckPanel(){
+ const cleared=held.totals?.cleared;
+ if(!held.totals?.sensitive&&!cleared)return '';
+ const counts=held.recheck;
+ if(!counts&&cleared)return `<div class="held-group"><p><strong>No longer marked as private · ${cleared}</strong><small>The album tells private photos apart better now. These photos still wait here. Nothing was shared.</small></p><button class="admin-restore" type="button" data-import="recheck">Look at them</button></div>`;
+ if(!counts)return `<div class="held-group"><p><strong>Private review</strong><small>Check earlier holds for visible exposure using saved results. Nothing will be shared.</small></p><button class="admin-restore" type="button" data-import="recheck">Recheck private photos</button></div>`;
+ const count=resumeTab(heldKind)?(held.resumeParts||[]).reduce((n,p)=>n+p.photos.length,0):0;
+ const tabs={recheck:'No exposure flagged',flagged:'Exposure flagged',unverified:'Needs a manual check'};
+ return `<div class="held-group"><div><strong>Privacy recheck</strong>
+ <small>This check changes nothing. Flagged photos, missing results and previous decisions stay private.</small>
+ <div class="people-tabs">${Object.entries(tabs).map(([id,label])=>
+  `<button type="button" data-import="${id}" aria-pressed="${id===heldKind}">${label} · ${Number(counts[id])}</button>`).join('')}</div>
+ ${count?'<div class="resume-imports"><button type="button" class="primary" data-resume-cleared>Resume cleared imports ('+count+')</button><small>Return all eligible photos with no exposure flagged across all pages. No selection needed. Ready photos will be visible to the family.</small></div><small role="status" id="resume-progress"></small>':
+   resumeTab(heldKind)&&counts.recheck?'<small>Only finished imports can resume together. Check the remaining photos individually.</small>':''}
+ </div></div>`;
+}
 function heldToolbar(labels){
  const end=held.offset+held.unsure.length,more=held.filtered>end;
  return `<div class="held-pages">
@@ -70,11 +86,12 @@ function heldToolbar(labels){
  <div class="held-tools">
  <div><strong aria-live="polite">Selected now: <span id="held-count">0</span></strong>
  <button type="button" class="text-button" data-held-select>Select all eligible</button>
+ <button type="button" class="text-button" data-held-private hidden>Select private photos</button>
  ${HeldNames.select()}
  ${HeldDates.acceptButton()}
  <button type="button" class="text-button" data-held-clear>Clear selection</button></div>
  <small id="held-explain" aria-live="polite" ${privateTab(heldKind)?'hidden':''}></small>
- ${privateTab(heldKind)?'<small>To select a photo individually, confirm it is safe to share.</small>':''}
+ ${privateTab(heldKind)?'<small>Tick photos to set them aside together. To add one, first confirm that it is safe.</small>':''}
  <div class="held-selection" hidden><div class="held-people"><span>In every selected photo</span>
  ${[...labels].map(([id,name])=>`<button type="button" class="held-person" data-held-tag="${esc(id)}" aria-pressed="false">${esc(name)}</button>`).join('')}</div>
  ${HeldDates.all(held.unsure)}
@@ -85,6 +102,8 @@ function heldToolbar(labels){
 }
 /* What still holds the buttons for the selection back. Old photos need neither a date nor names, the album needs both. */
 function heldMissing(chosen,waiting,archive,people){
+ const secret=chosen.filter(p=>!heldEligible(p)).length;
+ if(secret)return `Not confirmed as safe · ${secret}. You can set the selection aside. To add it, confirm these photos or untick them.`;
  if(waiting)return 'Wait for the selected previews to load.';
  const dates=chosen.filter(HeldDates.missing).length,needs=[];
  if(dates)needs.push(`Still need a date · ${dates}`);

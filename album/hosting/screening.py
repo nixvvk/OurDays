@@ -11,15 +11,14 @@ MODELS = ['c15d8273adad2d0a92f014cc69ab2d6c311a06777a55545f2c4eb46f51911f0f',
 # privacy_limits.py says how the answers are read. A limit is one of the steps .20, .25, .30 and so on.
 DEFAULT_EXPOSURE = .25
 DEFAULT_CONTEXT = .40
-# Proposed numbers when outdoor.f32 and private_scene.f32 are present (draft; pending owner approval).
-# Change any limit on one line here; without those tables, an album keeps the previous rule below.
+# The numbers when outdoor.f32 and private_scene.f32 are present. Without those tables, an album keeps the previous rule.
 BREAST_HOLD = .25          # Starting breast zone hold (same as today; Safe answers may raise it up to .70).
 ANUS_HOLD = .25            # Direct anus zone hold (never weakened by Safe answers).
 BUTTOCKS_HOLD = .25        # Direct buttocks zone hold (never weakened by Safe answers).
 OUTDOOR_CLEAR = .20        # Outdoor score below which a scene hold is confirmed (indoor/home).
 SCENE_V3_HOLD = .50        # Separate v3_no_bath_no_undressing score that also confirms a scene hold outdoors.
 BARE_SMALL_HOLD = .70      # Separate bare_small score that holds by itself (never weakened by Safe answers).
-BARE_SCENE_MIN = .05       # Minimum bare score required to keep a scene-only hold.
+BARE_SCENE_MIN = .15       # Minimum bare score required to keep a scene-only hold.
 # Learned thresholds saved under an earlier start (.60) are not reused.
 RULE_VERSION = 2
 ZONES = ('FEMALE_GENITALIA_EXPOSED', 'MALE_GENITALIA_EXPOSED', 'FEMALE_BREAST_EXPOSED')
@@ -28,6 +27,9 @@ EXTRA_FIELDS = ('outdoor', 'scene_v3', 'bare', 'bare_small', 'scene_checked', 'b
 STORED_FIELDS = FIELDS + EXTRA_FIELDS
 GENITALS = ZONES[:2]
 DIRECT_EXTRA = (('ANUS_EXPOSED', ANUS_HOLD), ('BUTTOCKS_EXPOSED', BUTTOCKS_HOLD))
+# A weak sign of a zone holds a photo only together with a second one, the separate `bare` score. For each zone:
+# (score from which it holds alone, bare score that a weaker one needs). Only with bare.f32; videos do not use it.
+SECOND = {**dict.fromkeys(GENITALS, (.45, .30)), 'BUTTOCKS_EXPOSED': (.55, .20), ZONES[2]: (.35, .30)}
 
 START = {**dict.fromkeys(GENITALS, DEFAULT_EXPOSURE), ZONES[2]: DEFAULT_EXPOSURE, 'context': DEFAULT_CONTEXT}
 # How high a limit can get. No answer raises the ones for exposed genitals: they can only become stricter.
@@ -131,7 +133,7 @@ def questions(scores, offsets=None):
 
 
 class Limits(dict):
-    """Thresholds returned by limits(), carrying explicit Hide ceilings below TOP."""
+    """Thresholds returned by limits(), with the ceilings that Hide answers have set. .70 is none."""
     def __init__(self, values, ceilings=None):
         super().__init__(values)
         self.ceilings = dict(ceilings or {})
@@ -145,7 +147,7 @@ def limits(rule):
     result = {k: min(ceilings.get(k, TOP[k]), TOP[k], max(START[k], old.get(k, 0))) for k in ZONES}
     scene = rule.get('context') if current else None
     result['context'] = START['context'] if scene is None else max(SCENE_RANGE[0], min(scene, SCENE_RANGE[1]))
-    caps = {k: ceilings[k] for k in ZONES if k in ceilings and ceilings[k] < TOP[k]}
+    caps = {k: ceilings[k] for k in ZONES if ceilings.get(k, .70) < .70}
     return Limits(result, caps)
 
 
@@ -175,23 +177,37 @@ def breast_limit(thresholds=None):
     return cut
 
 
-def classify(scores, thresholds=None):
-    # Independent reasons to hold. Neither can cancel the other.
+def cut(scores, zone, thresholds=None):
+    """The score from which this zone holds this photo."""
+    if zone == ZONES[2]:
+        limit = breast_limit(thresholds)
+    else:
+        limit = dict(DIRECT_EXTRA).get(zone) or {**START, **(thresholds or {})}[zone]
+    if zone not in SECOND or not has_bare_scores(scores):
+        return limit
+    alone, bare = SECOND[zone]
+    if scores['bare'] >= bare:              # two signs: no Safe answer weakens them
+        return min(limit, START.get(zone, limit))
+    # A Hide answer counts without a second sign, from the score that it was about.
+    return max(limit, min(alone, getattr(thresholds, 'ceilings', {}).get(zone, alone)))
+
+
+def reasons(scores, thresholds=None):
+    """Everything that holds this photo: zones, 'bare_small' and 'context'. Independent, none can cancel another."""
     levels = {**START, **(thresholds or {})}
-    if has_scene_scores(scores):
-        if any(scores[k] >= levels[k] for k in GENITALS):
-            return 'hold'
-        if any(scores[k] >= cut for k, cut in DIRECT_EXTRA):
-            return 'hold'
-        if scores[ZONES[2]] >= breast_limit(thresholds):
-            return 'hold'
-        if has_bare_scores(scores) and scores['bare_small'] >= BARE_SMALL_HOLD:
-            return 'hold'
-        if scores['context'] >= levels['context'] and scene_confirmed(scores):
-            return 'hold'
-        return 'clear'
-    # Legacy rule when outdoor.f32 / private_scene.f32 are absent.
-    return 'hold' if any(scores[k] >= levels[k] for k in (*ZONES, 'context')) else 'clear'
+    if not has_scene_scores(scores):
+        # Legacy rule when outdoor.f32 / private_scene.f32 are absent.
+        return [k for k in (*ZONES, 'context') if scores[k] >= levels[k]]
+    found = [k for k in (*ZONES, *dict(DIRECT_EXTRA)) if scores[k] >= cut(scores, k, thresholds)]
+    if has_bare_scores(scores) and scores['bare_small'] >= BARE_SMALL_HOLD:
+        found.append('bare_small')
+    if scores['context'] >= levels['context'] and scene_confirmed(scores):
+        found.append('context')
+    return found
+
+
+def classify(scores, thresholds=None):
+    return 'hold' if reasons(scores, thresholds) else 'clear'
 
 
 def has_id_head(gate):

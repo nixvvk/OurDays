@@ -852,7 +852,7 @@ for(const lang of ['en','uk']){
    const grid=render(key);
    assert.doesNotMatch(grid,/data-reveal|data-src=/);
    assert.match(grid,/ src="\/thumb"/);
-   assert.match(grid,/data-held-pick disabled/);
+   assert.match(grid,/data-held-pick aria/);
    assert.match(grid,/data-held-confirm hidden/);
    assert.equal(ctx.heldRecheckPanel().includes('data-resume-cleared'),['sensitive','recheck'].includes(key));
   }

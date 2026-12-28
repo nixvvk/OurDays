@@ -57,6 +57,22 @@ for(const lang of ['en','uk'])test(lang+' the field for all appears only when a 
  assert.ok(page(lang).ctx.heldToolbar(new Map()).includes(words));
  assert.ok(!page(lang,[{id:'c',date:'2020-05-01'},{id:'d',date:'',printProof:'x'}]).ctx.heldToolbar(new Map()).includes(words));
 });
+test('private photos can be ticked to set them aside, and hold back adding until each is confirmed',async()=>{
+ const {ctx}=page('en',[{id:'a',date:'2020-05-01',private:true},{id:'b',date:'2020-05-01',private:true},{id:'c',date:'2020-05-01'}]);
+ ctx.heldEligible=p=>!p.private||ctx.heldChecked.has(p.id);
+ for(const id of ['a','b','c']){ctx.heldSelected.add(id);ctx.heldPeople.set(id,new Set(['ben']))}
+ const says=()=>ctx.heldMissing(ctx.held.unsure,false,false,0);
+ assert.match(says(),/^Not confirmed as safe · 2\. You can set the selection aside\./);
+ await ctx.addHeldSelection();assert.equal(ctx.calls.length,0,'nothing is added while a private photo is not confirmed');
+ ctx.heldChecked.set('a','proof');assert.match(says(),/^Not confirmed as safe · 1\./);
+ ctx.heldChecked.set('b','proof');assert.equal(says(),'');
+});
+for(const lang of ['en','uk'])test(lang+' the selection has a button for the private photos of the page',()=>{
+ assert.ok(page(lang).ctx.heldToolbar(new Map()).includes('data-held-private hidden>'+(lang==='uk'?'Вибрати приватні фото':'Select private photos')));
+ const src=fs.readFileSync(lang==='uk'?'dist/admin.uk.js':'dist/admin.js','utf8');
+ assert.match(src,/\[data-held-private\]'\)\)\{held\.unsure\.filter\(p=>!heldEligible\(p\)\)/);
+ assert.match(src,/\[data-held-many\]'\)\.disabled=[^;]*!heldEligible\(p\)/);
+});
 for(const [lang,label,btnLabel] of [
  ['en','Date is a guess: saved on 3 May 2026','Accept guessed dates (2)'],
  ['uk','Дата приблизна: збережено 3 травня 2026','Прийняти приблизні дати (2)'],

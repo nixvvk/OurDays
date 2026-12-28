@@ -357,7 +357,7 @@ class PrivateAnswers(PrivateBase):
         self.add(ids[5:])
         self.assertEqual(self.limits()[BREAST], .45)
         with closing(self.store.connect()) as db:
-            log = json.dumps([tuple(r) for r in db.execute('SELECT * FROM admin_log')])
+            log = json.dumps([[v for v in r if v != r['at']] for r in db.execute('SELECT * FROM admin_log')])  # a time may hold 0.42
         for word in ('keep', '0.42', 'nudity', 'private'):
             self.assertNotIn(word, log)
 

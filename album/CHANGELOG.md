@@ -2,6 +2,16 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-28 — Fewer ordinary photos marked private, and private photos set aside together
+
+- **What was wrong.** One weak sign was enough to mark a photo "May be intimate", so many ordinary photos from the beach or the pool waited. And after some "Safe" answers the check became too easy: a few photos that really are private lost their only sign.
+- **Now a weak sign needs a second one.** A low score for an exposed part of the body holds a photo only when the separate score for bare skin agrees. A strong score still holds it alone. A photo with both signs stays held whatever was answered "Safe". The scene check asks for more bare skin than before. Waiting photos are judged by the new limits at the first start after the update. They can only lose or get the mark. Nothing is added by itself.
+- **The price.** Some photos of a bare breast without any other sign pass now. No check catches everything, so look before you share.
+- **Private photos in Sort imports can be ticked** and set aside together with "Set aside selected". "Select private photos" ticks all of the page. To add such a photo, each one still has to be confirmed as safe.
+- **Automatic hiding** of private photos needs a new verification, because the limits are different.
+- **Checked.** Tests with invented scores on both sides of every limit, and the page with invented photos in Chrome at 390 and 1280 pixels, in English.
+- **Not checked.** Phones and other browsers. Videos keep their own rule.
+
 ## 2026-12-28 — Photos lose "May be intimate" after a restart too
 
 - **What was wrong.** The album keeps the scores of each photo and a mark that says which file they belong to. The mark also held the number of the disk, and a computer may number its disks anew when it starts. Then no saved score fitted any more. New limits, learned from "Safe" answers or brought by an update, no longer reached the waiting photos, and ordinary photos kept "May be intimate".

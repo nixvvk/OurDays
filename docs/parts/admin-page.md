@@ -205,9 +205,9 @@ Uploads held back when they were checked and not yet decided. Photos here are pr
 | Person buttons on a card, "Capture date" | Name who is in the photo; give a missing date. | n/a |
 | "Add to the album" | Adds one photo to the album with the chosen people. Needs at least one person and a date. Asks first and shows the photo. For a private photo the dialog asks you to confirm it is safe for everyone. | "Undo this step" |
 | "Set aside" | Sets one photo aside. Asks first only when several are selected. | "Undo this step" |
-| "Select all eligible", "Clear selection", "In every selected photo" | Select cards and tag them together. Check each private photo and choose “Safe to share · select” to include it. Select all eligible skips every unconfirmed private photo. Leaving the page clears these confirmations. | n/a |
+| "Select all eligible", "Select private photos", "Clear selection", "In every selected photo" | Select cards and tag them together. Select all eligible skips every private photo that is not confirmed. Select private photos ticks exactly those on this page, to set them aside together. While one of them is ticked, "Add selected" is off: confirm it with “Safe to share · select” or untick it. Leaving the page clears these confirmations. | n/a |
 | "Add selected" | Adds the selected photos with the chosen people. Asks first and requires you to confirm you checked for documents and screenshots. | "Undo this step" |
-| "Set aside selected" | Sets the selected photos aside. Asks first. | "Undo this step" |
+| "Set aside selected" | Sets the selected photos aside, private ones too. No confirmation for each photo is needed. The privacy check learns nothing from it. Asks first. | "Undo this step" |
 | "Undo this step" | Takes back the last step only (copies set aside, frames added, photos added or set aside). Frames hidden since then stay hidden. | The undo itself has none |
 | Links "Match library names", "Check privacy in the album", "Fix missing dates" | Go to Family, Privacy check and the upload page. | n/a |
 

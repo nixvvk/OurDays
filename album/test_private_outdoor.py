@@ -42,7 +42,7 @@ class PrivateOutdoorRuleTests(unittest.TestCase):
         self.assertEqual(screening.OUTDOOR_CLEAR, .20)
         self.assertEqual(screening.SCENE_V3_HOLD, .50)
         self.assertEqual(screening.BARE_SMALL_HOLD, .70)
-        self.assertEqual(screening.BARE_SCENE_MIN, .05)
+        self.assertEqual(screening.BARE_SCENE_MIN, .15)
         self.assertEqual(len(privacy_worker.OUTDOOR_OUT), 9)
         self.assertEqual(len(privacy_worker.OUTDOOR_IN), 10)
         self.assertEqual(len(privacy_worker.OUTDOOR_PROMPTS), 19)
@@ -68,18 +68,23 @@ class PrivateOutdoorRuleTests(unittest.TestCase):
         # 1) bare_small >= .70 holds by itself, even outdoors with low regions/context/bare.
         self.assertEqual(screening.classify(bare_scores(outdoor=.99, scene_v3=.0, context=.0, bare=.0, bare_small=.699)), 'clear')
         self.assertEqual(screening.classify(bare_scores(outdoor=.99, scene_v3=.0, context=.0, bare=.0, bare_small=.70)), 'hold')
-        # 2) Scene-only hold (context + scene_confirmed) ALSO needs bare >= .05 when bare scores are present.
-        self.assertEqual(screening.classify(bare_scores(context=.40, outdoor=.199, scene_v3=.0, bare=.049, bare_small=.0)), 'clear')
-        self.assertEqual(screening.classify(bare_scores(context=.40, outdoor=.199, scene_v3=.0, bare=.05, bare_small=.0)), 'hold')
-        self.assertEqual(screening.classify(bare_scores(context=.40, outdoor=.95, scene_v3=.50, bare=.049, bare_small=.0)), 'clear')
-        self.assertEqual(screening.classify(bare_scores(context=.40, outdoor=.95, scene_v3=.50, bare=.05, bare_small=.0)), 'hold')
+        # 2) Scene-only hold (context + scene_confirmed) ALSO needs bare >= .15 when bare scores are present.
+        self.assertEqual(screening.classify(bare_scores(context=.40, outdoor=.199, scene_v3=.0, bare=.149, bare_small=.0)), 'clear')
+        self.assertEqual(screening.classify(bare_scores(context=.40, outdoor=.199, scene_v3=.0, bare=.15, bare_small=.0)), 'hold')
+        self.assertEqual(screening.classify(bare_scores(context=.40, outdoor=.95, scene_v3=.50, bare=.149, bare_small=.0)), 'clear')
+        self.assertEqual(screening.classify(bare_scores(context=.40, outdoor=.95, scene_v3=.50, bare=.15, bare_small=.0)), 'hold')
         # High bare alone does not hold without context + scene_confirmed.
         self.assertEqual(screening.classify(bare_scores(context=.399, outdoor=.05, scene_v3=.90, bare=.95, bare_small=.699)), 'clear')
         self.assertEqual(screening.classify(bare_scores(context=.60, outdoor=.20, scene_v3=.499, bare=.95, bare_small=.699)), 'clear')
-        # 3) Regions stay as they are even when bare and bare_small are 0.
-        for zone in ('FEMALE_GENITALIA_EXPOSED', 'MALE_GENITALIA_EXPOSED', 'ANUS_EXPOSED', 'BUTTOCKS_EXPOSED', 'FEMALE_BREAST_EXPOSED'):
-            self.assertEqual(screening.classify(bare_scores(outdoor=.99, scene_v3=.0, bare=.0, bare_small=.0, **{zone: .249})), 'clear', zone)
-            self.assertEqual(screening.classify(bare_scores(outdoor=.99, scene_v3=.0, bare=.0, bare_small=.0, **{zone: .25})), 'hold', zone)
+        # 3) A strong region holds by itself, a weak one only together with bare skin.
+        for zone, alone, bare in (('FEMALE_GENITALIA_EXPOSED', .45, .30), ('MALE_GENITALIA_EXPOSED', .45, .30),
+                                  ('BUTTOCKS_EXPOSED', .55, .20), ('FEMALE_BREAST_EXPOSED', .35, .30), ('ANUS_EXPOSED', .25, 0.)):
+            for score, skin, said in ((alone, .0, 'hold'), (alone-.001, max(0., bare-.001), 'clear' if bare else 'hold'),
+                                      (.25, bare, 'hold'), (.249, .99, 'clear')):
+                if zone == 'ANUS_EXPOSED' and score < .25:
+                    said = 'clear'
+                values = bare_scores(outdoor=.99, scene_v3=.0, bare=skin, bare_small=.0, **{zone: score})
+                self.assertEqual(screening.classify(values), said, (zone, score, skin))
         # 4) Without bare and bare_small, today's #783 rule applies unchanged.
         self.assertEqual(screening.classify(scene_scores(context=.40, outdoor=.199, scene_v3=.0)), 'hold')
         self.assertEqual(screening.classify(scene_scores(context=.40, outdoor=.95, scene_v3=.50)), 'hold')

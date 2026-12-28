@@ -244,9 +244,8 @@ class Privacy(document_rounds.Documents):
         decision = screening.classify(values, thresholds)
         if screening.has_scene_scores(values):
             distances = (
-                [values[k]-thresholds[k] for k in screening.GENITALS]
-                + [values[k]-cut for k, cut in screening.DIRECT_EXTRA]
-                + [values[screening.ZONES[2]]-screening.breast_limit(thresholds)]
+                [values[k]-screening.cut(values, k, thresholds)
+                 for k in (*screening.ZONES, *dict(screening.DIRECT_EXTRA))]
             )
             if screening.has_bare_scores(values):
                 distances.append(values['bare_small']-screening.BARE_SMALL_HOLD)

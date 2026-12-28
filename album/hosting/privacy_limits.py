@@ -47,7 +47,7 @@ def cause(example):
 
 
 def quiet(scores, limits):
-    """No direct hold from genitals, or from anus/buttocks/bare_small under the new tables."""
+    """No sign of genitals, anus, buttocks or bare_small, not even a weak one that needs a second sign to hold."""
     if any(scores[k] >= min(limits[k], screening.START[k]) for k in screening.GENITALS):
         return False
     if screening.has_scene_scores(scores) and any(scores[k] >= cut for k, cut in screening.DIRECT_EXTRA):
@@ -55,6 +55,11 @@ def quiet(scores, limits):
     if screening.has_bare_scores(scores) and scores['bare_small'] >= screening.BARE_SMALL_HOLD:
         return False
     return True
+
+
+def two_signs(scores):
+    """A breast together with bare skin holds under every limit. An answer about it says nothing about the limit."""
+    return screening.has_bare_scores(scores) and scores['bare'] >= screening.SECOND[screening.ZONES[2]][1]
 
 
 def _body_held(scores, limits):
@@ -83,7 +88,7 @@ def _strict_body_limits(before, after, breast_guard=None):
 
 def about(example, zone, limits):
     """Whether this Safe answer says something about the limit of the zone."""
-    if zone in screening.GENITALS or step(example.scores[zone]) < LOWEST:
+    if zone in screening.GENITALS or step(example.scores[zone]) < LOWEST or two_signs(example.scores):
         return False
     return LABELS.get(example.reason, zone) == zone and quiet(example.scores, limits)
 

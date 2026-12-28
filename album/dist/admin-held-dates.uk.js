@@ -60,6 +60,22 @@ const HeldDates=(()=>{
   clear:()=>typed.clear()
  };
 })();
+function heldRecheckPanel(){
+ const cleared=held.totals?.cleared;
+ if(!held.totals?.sensitive&&!cleared)return '';
+ const counts=held.recheck;
+ if(!counts&&cleared)return `<div class="held-group"><p><strong>Більше не позначені як приватні · ${cleared}</strong><small>Тепер альбом точніше розпізнає приватні фото. Ці фото й далі чекають тут. Нічого не опубліковано.</small></p><button class="admin-restore" type="button" data-import="recheck">Переглянути їх</button></div>`;
+ if(!counts)return `<div class="held-group"><p><strong>Приватна перевірка</strong><small>Повторно перевірте відкладені фото на оголеність за збереженими результатами. Нічого не буде опубліковано.</small></p><button class="admin-restore" type="button" data-import="recheck">Повторно перевірити приватні фото</button></div>`;
+ const count=resumeTab(heldKind)?(held.resumeParts||[]).reduce((n,p)=>n+p.photos.length,0):0;
+ const tabs={recheck:'Оголеності не виявлено',flagged:'Можлива оголеність',unverified:'Потрібна ручна перевірка'};
+ return `<div class="held-group"><div><strong>Повторна перевірка приватності</strong>
+ <small>Перевірка нічого не змінює. Позначені фото, знімки без результатів і попередні рішення залишаються приватними.</small>
+ <div class="people-tabs">${Object.entries(tabs).map(([id,label])=>
+  `<button type="button" data-import="${id}" aria-pressed="${id===heldKind}">${label} · ${Number(counts[id])}</button>`).join('')}</div>
+ ${count?'<div class="resume-imports"><button type="button" class="primary" data-resume-cleared>Відновити імпорт перевірених фото ('+count+')</button><small>Поверніть до імпорту всі придатні фото без ознак оголеності з усіх сторінок. Вибирати їх окремо не потрібно. Готові фото побачить родина.</small></div><small role="status" id="resume-progress"></small>':
+   resumeTab(heldKind)&&counts.recheck?'<small>Разом можна відновити лише завершені імпорти. Решту фото перевірте окремо.</small>':''}
+ </div></div>`;
+}
 function heldToolbar(labels){
  const end=held.offset+held.unsure.length,more=held.filtered>end;
  return `<div class="held-pages">
@@ -70,11 +86,12 @@ function heldToolbar(labels){
  <div class="held-tools">
  <div><strong aria-live="polite">Вибрано: <span id="held-count">0</span></strong>
  <button type="button" class="text-button" data-held-select>Вибрати всі доступні</button>
+ <button type="button" class="text-button" data-held-private hidden>Вибрати приватні фото</button>
  ${HeldNames.select()}
  ${HeldDates.acceptButton()}
  <button type="button" class="text-button" data-held-clear>Зняти вибір</button></div>
  <small id="held-explain" aria-live="polite" ${privateTab(heldKind)?'hidden':''}></small>
- ${privateTab(heldKind)?'<small>Щоб вибрати фото окремо, підтвердьте, що його можна показати всім.</small>':''}
+ ${privateTab(heldKind)?'<small>Позначте фото, щоб відкласти їх разом. Щоб додати фото, спершу підтвердьте, що його можна показати всім.</small>':''}
  <div class="held-selection" hidden><div class="held-people"><span>На кожному вибраному фото</span>
  ${[...labels].map(([id,name])=>`<button type="button" class="held-person" data-held-tag="${esc(id)}" aria-pressed="false">${esc(name)}</button>`).join('')}</div>
  ${HeldDates.all(held.unsure)}
@@ -85,6 +102,8 @@ function heldToolbar(labels){
 }
 /* What still holds the buttons for the selection back. Old photos need neither a date nor names, the album needs both. */
 function heldMissing(chosen,waiting,archive,people){
+ const secret=chosen.filter(p=>!heldEligible(p)).length;
+ if(secret)return `Не підтверджено, що можна показати · ${secret}. Вибране можна відкласти. Щоб додати його, підтвердьте ці фото або зніміть з них позначки.`;
  if(waiting)return 'Зачекайте, поки завантажаться вибрані фото.';
  const dates=chosen.filter(HeldDates.missing).length,needs=[];
  if(dates)needs.push(`Ще потрібна дата · ${dates}`);

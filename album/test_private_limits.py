@@ -100,6 +100,37 @@ class SafeSide(unittest.TestCase):
                 self.assertTrue(s.SCENE_RANGE[0] <= limits['context'] <= s.SCENE_RANGE[1])
 
 
+class SecondSign(unittest.TestCase):
+    """With all tables a weak sign needs bare skin as a second one. Answers move this only where they should."""
+
+    def photo(self, **values):
+        return dict(scores(**values), outdoor=.9, scene_v3=0., bare=values.get('bare', 0.), bare_small=0.)
+
+    def test_safe_answers_free_swimwear_and_never_a_photo_with_both_signs(self):
+        saved = rule(safe(self.photo(breast=.60), 40))
+        self.assertEqual(s.limits(saved)[BREAST], .65)
+        self.assertFalse(held(self.photo(breast=.60), saved))
+        for breast in (.25, .40, .60):
+            self.assertTrue(held(self.photo(breast=breast, bare=.30), saved))
+
+    def test_safe_answers_about_both_signs_say_nothing_about_the_limit(self):
+        saved = rule(safe(self.photo(breast=.60, bare=.40), 40))
+        self.assertEqual(s.limits(saved)[BREAST], s.START[BREAST])
+
+    def test_a_hide_holds_similar_photos_without_the_second_sign(self):
+        for zone in ('female', 'male', 'breast'):
+            mine, weaker = self.photo(**{zone: .32}), self.photo(**{zone: .27})
+            self.assertFalse(held(mine, rule([])))
+            saved = rule(hide(mine))
+            self.assertTrue(held(mine, saved), zone)
+            self.assertFalse(held(weaker, saved), zone)
+
+    def test_videos_and_albums_without_the_table_keep_the_plain_limits(self):
+        for zone in ('female', 'male', 'breast'):
+            values = {k: v for k, v in self.photo(**{zone: .25}).items() if k not in ('bare', 'bare_small')}
+            self.assertTrue(held(values, rule([])), zone)
+
+
 class Learning(unittest.TestCase):
     def test_one_click_opens_nothing(self):
         for values in (scores(breast=.45), scores(context=.45)):

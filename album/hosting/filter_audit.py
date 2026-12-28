@@ -59,7 +59,7 @@ def policy(db, module, signature):
             # A pass for an earlier rule cannot authorize the current one.
             limits = screening.limits(rule)
             rule = {'context': limits.pop('context'), 'directExposure': limits,
-                    'rule': screening.RULE_VERSION}
+                    'rule': screening.RULE_VERSION, 'second': [screening.SECOND, screening.BARE_SCENE_MIN]}
         encoded = json.dumps([signature, rule], sort_keys=True, separators=(',', ':'), allow_nan=False)
     except (ValueError, RecursionError, AttributeError, TypeError):
         return ''

@@ -45,9 +45,20 @@ One JSON line of at most 2,048 bytes must contain version 1, the matching reques
 - A photo is held for review when any of these is true:
   - a direct detection of exposed genitals, exposed female breasts, or (when the separate scene tables are present) exposed anus or buttocks scores **0.25 or higher**;
   - when the optional `bare.f32` and `bare_small.f32` tables are present, `bare_small` scores **0.70 or higher** (a direct hold that Safe answers cannot weaken);
-  - the private-scene score (`context`) scores **0.40 or higher** — and when `outdoor.f32` and `private_scene.f32` are present, only when `outdoor < 0.20` or `private_scene >= 0.50`, plus `bare >= 0.05` when `bare.f32` and `bare_small.f32` are present.
+  - the private-scene score (`context`) scores **0.40 or higher** — and when `outdoor.f32` and `private_scene.f32` are present, only when `outdoor < 0.20` or `private_scene >= 0.50`, plus `bare >= 0.15` when `bare.f32` and `bare_small.f32` are present.
 
-  These are the starting values. [Your answers](#what-it-learns-from-your-answers) can move breasts (up to 0.70) and `context` (between 0.35 and 0.55) within fixed bounds; exposed genitals, anus, buttocks and `bare_small` never rise. Albums without the optional tables keep the earlier rule (`context >= 0.40` or genitals/breasts `>= 0.25`, or the `outdoor` / `private_scene` rule when only those two tables exist).
+  **A weak sign needs a second one.** With `bare.f32` and `bare_small.f32`, a low score of a body zone holds a photo only when the separate `bare` score (bare skin) agrees:
+
+  | Zone | Holds alone from | Between 0.25 and that score it also needs |
+  |---|---|---|
+  | Exposed genitals | 0.45 | `bare >= 0.30` |
+  | Exposed buttocks | 0.55 | `bare >= 0.20` |
+  | Exposed female breasts | 0.35 (or the learned limit, when that is higher) | `bare >= 0.30` |
+  | Exposed anus | 0.25 | nothing |
+
+  This lets more ordinary beach and pool photos pass. The price: some photos of a bare breast without other signs pass too.
+
+  These are the starting values. [Your answers](#what-it-learns-from-your-answers) can move breasts (up to 0.70) and `context` (between 0.35 and 0.55) within fixed bounds; exposed genitals, anus, buttocks and `bare_small` never rise, and neither does any limit for a photo with both signs. Albums without the optional tables keep the earlier rule (`context >= 0.40` or genitals/breasts `>= 0.25`, or the `outdoor` / `private_scene` rule when only those two tables exist).
 
   **Videos** count their pictures. A video waits as private when a part of the body shows in two of its pictures, or when at least half of its pictures would hold a photo. One sign is not enough, because in a video of a beach or a pool some picture nearly always looks private. The price: a private moment of a second or two can pass, so watch a video before you share it widely.
 
@@ -72,17 +83,17 @@ Swimwear and bare shoulders are ordinary in one family and private in another. T
 
 **How far an answer reaches**
 
-- One answer never opens the check. The limit for exposed breasts rises after 5 Safe answers, and only as far as those five photos reach. It never goes above 0.70.
+- One answer never opens the check. The limit for exposed breasts rises after 5 Safe answers, and only as far as those five photos reach. It never goes above 0.70. A photo with a sign of a breast and `bare >= 0.30` stays held whatever the limit is, and a Safe answer about it does not move the limit.
 - One click on many photos counts as 3 Safe answers at most.
 - A **Hide** works at once: similar photos are held again. It stops counting after 10 newer Safe answers about photos with the same or a higher score, so an old answer or a wrong click can be corrected. For exposed genitals it stays for good, unless you take it back.
 - **The limit for a private scene** needs answers of both kinds: at least 10 Safe and 5 Hide about photos that were held because of the scene and not because of a body zone. It then stays between 0.35 and 0.55. **A family that never hides such a photo keeps the starting value of 0.40**, whatever else it answers.
-- **Exposed genitals:** no answer loosens these two limits, not in a round either, because the album cannot know what an answer was about. From the starting value on, such a photo is always held. A Hide can make them stricter.
+- **Exposed genitals:** no answer loosens these two limits, not in a round either, because the album cannot know what an answer was about. A Hide can make them stricter: from then on a similar photo is held without a second sign. This is also so for breasts.
 
 Sort imports learns after every fifth Safe answer, and at once after a Hide or an Undo. While a round has answers but is not finished, and during a verification, the check waits with learning until the end.
 
 **After the limits changed**
 
-- The photos that wait in Sort imports are judged again from their saved scores. A photo may lose the mark "May be intimate", or get it. **It still waits.** The page says how many lost the mark, and **Look at them** shows them. They are ordinary waiting photos now: **Resume cleared imports** adds all that have a name and a date with one click, and the others can be selected and added together.
+- The photos that wait in Sort imports are judged again from their saved scores, also at the first start after an update that changed the limits. A photo may lose the mark "May be intimate", or get it. **It still waits.** The page says how many lost the mark, and **Look at them** shows them. They are ordinary waiting photos now: **Resume cleared imports** adds all that have a name and a date with one click, and the others can be selected and added together.
 - The album never adds such a photo by itself, also not when it recognizes the people in it.
 - Photos in the album stay where they are.
 - **Automatic hiding goes on only while its verification still proves the same.** Otherwise it is switched off and asks for a new verification.

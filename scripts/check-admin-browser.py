@@ -7,6 +7,7 @@ Exercises every menu entry, every data-tool, every tool's confirmation dialog, F
 edit/cancel/save/unsaved-leave flows, and Overview Done + backup-reminder toggle.
 """
 import base64
+from contextlib import closing
 import json
 import os
 from pathlib import Path
@@ -627,6 +628,49 @@ def check_keyboard_focus_flows(br, origin, server):
     br.assert_clean('4C held focus flows')
 
 
+def check_private_selection(br, origin, server):
+    """Sort imports: photos marked private can be ticked and set aside together, and never be added without a confirmation."""
+    import io
+    from hosting import uploads as uploads_mod
+    from hosting.uploads import PrivacyGate
+    from PIL import Image, ImageDraw
+    store = server.uploads
+    bid = store.create_import({'source': 'local-album', 'library': 'private-pick'})['id']
+    for n in range(3):
+        im = Image.new('RGB', (320, 240), (200 - 60 * n, 90 + 40 * n, 120))
+        ImageDraw.Draw(im).ellipse([30 + 70 * n, 40, 130 + 70 * n, 200], fill=(40, 60 + 80 * n, 210))
+        buf = io.BytesIO(); im.save(buf, 'JPEG', quality=90); raw = buf.getvalue()
+        hints = {**uploads_mod.clean_hints(f'pick-{n}', '2026-09-05T00:00:00Z'), 'fileTime': f'2026-08-0{n + 1}T10:00:00'}
+        store.receive(bid, f'pick-{n}', f'pick-{n}.jpg', io.BytesIO(raw), len(raw), hints)
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline and any(f['status'] in ('queued', 'processing') for f in store.batch(bid)['files']):
+        time.sleep(0.1)
+    server.admin.import_finish(bid, {'photos': [{'id': f'pick-{n}', 'members': ['anna'], 'pet': False} for n in range(3)]})
+    with closing(store.connect()) as db, db:    # as the privacy check would mark them
+        ids = [row[0] for row in db.execute("SELECT id FROM upload_files WHERE batch=? AND status='similar' ORDER BY id", (bid,))]
+        assert len(ids) == 3, ids
+        db.executemany("UPDATE upload_files SET payload=json_set(payload,'$.privacy',?) WHERE id=?",
+                       zip(('hold', 'hold', 'clear'), ids))
+    br.call('Page.bringToFront')    # the link of the check before opened a tab of its own; a hidden page delays the question
+    server.admin.held_cache = None
+    store.screening = store.screening or PrivacyGate(store.db.parent / 'no-reader')    # the page as with the privacy check
+    for width, height in ((390, 844), (1280, 900)):
+        br.goto(origin + '/admin.html?private=' + str(width) + '#admin-held', width, height)
+        wait_tool_settled(br, 'private selection open')
+        br.wait_until("document.querySelectorAll('#held-unsure .held-card').length === 3", 'three waiting photos')
+        br.js("document.querySelector('[data-held-private]').click()")
+        state = br.js("""({ticked: document.querySelectorAll('#held-unsure [data-held-pick]:checked').length,
+            add: document.querySelector('[data-held-many]').disabled, aside: document.querySelector('[data-held-aside]').disabled,
+            said: document.querySelector('#held-missing').textContent, wide: document.documentElement.scrollWidth > innerWidth})""")
+        assert state['ticked'] == 2 and state['add'] and not state['aside'] and state['said'] and not state['wide'], state
+    br.js("document.querySelector('[data-held-aside]').click()")
+    br.wait_until("document.querySelector('#admin-confirm')?.open === true", 'the question before setting aside')
+    br.js("[...document.querySelectorAll('#admin-confirm button')].find(b => b.textContent.trim() === 'Set aside').click()")
+    br.wait_until("document.querySelectorAll('#held-unsure .held-card').length === 1", 'the private photos are set aside')
+    assert br.js("document.querySelector('#held-unsure .held-card [data-held-pick]').checked") is False
+    br.assert_clean('private selection')
+
+
 def main():
     t0 = time.monotonic()
     chrome_bin = find_chrome()
@@ -669,11 +713,12 @@ def main():
             check_family_flows(br, origin)
             check_overview_and_backup_flows(br, origin)
             check_keyboard_focus_flows(br, origin, server)
+            check_private_selection(br, origin, server)
             elapsed = time.monotonic() - t0
             print(
                 f'Browser check passed in {elapsed:.1f}s: album + open/close event + upload (EN/UK), '
                 f'{areas_n} menu checks, {tools_n} tool checks (1280px & 390px), {q_n} askAdmin dialogs, '
-                f'Family edit/cancel/save/leave, Overview Done/backup-reminder, and keyboard focus (4A-4C).'
+                f'Family edit/cancel/save/leave, Overview Done/backup-reminder, keyboard focus (4A-4C), and private photos set aside together.'
             )
         finally:
             if br:
