@@ -10,8 +10,8 @@ static class ImportMediaChecks
 {
     private static readonly Limits DefaultLimits = new(true, true, true, 40_000_000, 300, ["jpeg", "png"]);
     private static readonly VideoLimits DefaultVideoLimits = new(
-        MaxFileBytes: 4_000_000_000L, ChunkBytes: 4_000_000, MaxSeconds: 600,
-        Formats: ["mp4", "mov"], FreeBytes: 20_000_000_000L, KeepOut: true);
+        Version: 1, MaxBytes: 4_000_000_000L, MaxBatch: 50, ChunkBytes: 4_000_000,
+        FreeBytes: 20_000_000_000L, Formats: ["mp4", "mov"], FileTime: true, KeepOut: true);
 
     private static Destination MakeAlbum(bool unlabelled = true, bool minimumMembers = true)
     {
