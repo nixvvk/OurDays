@@ -49,7 +49,7 @@ All thirteen workflows default to read-only permissions (`contents: read`); only
 | "Build Docker image" (`docker-image.yml`) | `build-and-check`, `build-source-image`, `publish` (gated) | none | no | yes (dry run by default; builds and verifies the companion source image too; `publish` requires explicit confirmation, pushes `-source` first, and is the only job with `packages: write`) |
 | "Home service rehearsal" (`home-service.yml`) | `native` | `scripts/*album-service.py`, `scripts/home_service/**`, `.github/workflows/home-service.yml` | same paths | yes |
 | "Proxy and headless Linux check" (`proxy-and-headless.yml`) | `proxy-and-headless` | `docs/parts/album-service.md`, `album/home_album.py`, `album/hosting/shared_edits.py`, `album/hosting/admin_cookies.py`, `scripts/home_service/native.py`, `scripts/check-proxy-and-headless.py`, `scripts/test_check_proxy_and_headless.py`, `.github/workflows/proxy-and-headless.yml` | same paths | yes |
-| "Rehearse service update" (`rehearse-update.yml`) | `rehearse-update` | none | no | yes (`from_tag` input, default `v0.1.0-preview.4.4`) |
+| "Rehearse service update" (`rehearse-update.yml`) | `rehearse-update` | none | no | yes (`from_tag` input, default `v0.1.0-preview.5`) |
 | "Weak home computer check" (`weak-host.yml`) | `weak-host` | none | no | only by hand (`part`, `memories`, `cpus`, `photos`, `videos`, `idle_minutes` inputs; uploads `weak-host-report` artifact and writes summary table) |
 | "Clean install rehearsal" (`installation.yml`) | `setup` | `album/**`, `scripts/*install.py`, `scripts/try-demo.py`, `.github/workflows/installation.yml` | always | yes |
 | "Fictional family weekend" (`journey.yml`) | `weekend` | `demo/**`, `Sources/**`, `Package.swift` | always | yes |

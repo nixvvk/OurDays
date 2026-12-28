@@ -1,6 +1,6 @@
 ---
 title: "Preview 5 plan: videos, repeat imports and Docker"
-summary: How Preview 5 will store, check, play and place videos, import a library again without duplicates, and run the album in Docker. Partly in the album.
+summary: How Preview 5 stores, checks, plays and places videos, imports a library again without duplicates, and runs the album in Docker. Released with Preview 5.
 type: overview
 audience: [developer, agent]
 sources: [album/hosting/uploads.py, album/hosting/import_queue.py, album/hosting/shared_edits.py, album/hosting/highlight_video.py, album/hosting/music.py, album/home_album.py, album/setup_readers.py]
@@ -9,7 +9,7 @@ verified: c1a00c7
 
 # Preview 5 plan: videos, repeat imports and Docker
 
-**Planned, partly built.** This page says how the parts fit, so several people can build them at once. The exchange between apps and album is in [the contract plan](preview-5-contract.md). Remove a section here when the page about that part describes it.
+**Released with Preview 5.** This page was the plan: it says how the parts fit, so several people could build them at once. The exchange between apps and album is in [the contract plan](preview-5-contract.md). Remove a section here when the page about that part describes it.
 
 ## Decided by the owner
 
