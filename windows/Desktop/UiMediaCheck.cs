@@ -208,7 +208,7 @@ internal static partial class UiSelfCheck
             string name = $"u{i:D2}.jpg";
             WriteSyntheticJpeg(Path.Combine(photosDir, name), 320, 240, (byte)(100 + i * 10), 130, 150);
             File.WriteAllText(Path.Combine(photosDir, name + ".supplemental-metadata.json"),
-                $$"""{"people":[],"photoTakenTime":{"timestamp":"{{1748779300 + i * 60}}"}}""");
+                JsonSerializer.Serialize(new { people = Array.Empty<object>(), photoTakenTime = new { timestamp = (1748779300 + i * 60).ToString() } }));
         }
 
         // Verify SmallCopy shrinks 2400x1200 -> 1600x800 and stays well below 2 MB.
