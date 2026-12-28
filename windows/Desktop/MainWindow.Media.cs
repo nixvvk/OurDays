@@ -222,6 +222,7 @@ public partial class MainWindow
     private void SaveFamilySearchToggle(bool on)
     {
         if (selection == null || demo != null) return;
+        reviewSaver?.SupersedeAndWait();
         try
         {
             var existing = store.Load(selection.Album.Address, selection.Album.Info.AlbumId, selection.Album.Info.Generation);
@@ -259,11 +260,9 @@ public partial class MainWindow
             rulesChanged = false;
         }
         SaveChoices();
-        // Hand off to classic Review (Step 3) while keeping live search state intact.
-        entryState.SwitchToClassic(rememberPreference: false);
+        // Open Fluent Step 11 Review grid while keeping live search running in the background.
+        entryState.EnterReview();
         SyncEntryHostVisibility();
-        ShowStep(3);
-        SyncReviewSearchNotice();
     }
 
     internal async Task ProbeFamilyLookAvailabilityAsync()
@@ -352,12 +351,11 @@ public partial class MainWindow
         SaveChoices();
 
         bool runFamilyLook = mediaState.FamilySearchEnabled;
-        // Photo-only check without family search opens Review directly without an unnecessary waiting screen.
+        // Photo-only check without family search opens Fluent Review directly without an unnecessary waiting screen.
         if (!mediaState.WantsVideos && !runFamilyLook)
         {
-            entryState.SwitchToClassic(rememberPreference: false);
+            entryState.EnterReview();
             SyncEntryHostVisibility();
-            ShowStep(3);
             return;
         }
 
@@ -429,6 +427,7 @@ public partial class MainWindow
 
             if (runFamilyLook)
             {
+                long lookGeneration = ++searchSessionGeneration;
                 var saved = LoadCurrentSavedAlbum();
                 var unticked = CombinedUnticked(selection, saved);
                 var alreadySent = FamilyLookRunner.AlreadySentRelatives(selection.Library, ProfileKey(), saved);
@@ -445,11 +444,25 @@ public partial class MainWindow
                     {
                         _ = Dispatcher.BeginInvoke(() =>
                         {
+                            if (lookGeneration != searchSessionGeneration || reviewState?.FrozenForSend == true) return;
                             if (active == operation && (mediaState.IsChecking || mediaState.BackgroundCheckContinuing))
                             {
                                 mediaState.ApplyLookProgress(p);
                                 if (mediaState.IsChecking) mediaView?.Sync();
+                                else if (entryState.Page == EntryPage.Review && reviewState != null && reviewView != null)
+                                {
+                                    reviewState.UpdateLiveSearchStatus(true, p.Done, p.All);
+                                    reviewView.AppendTiles([]);
+                                }
                             }
+                        });
+                    },
+                    onNoted: noted =>
+                    {
+                        _ = Dispatcher.BeginInvoke(() =>
+                        {
+                            if (lookGeneration == searchSessionGeneration && active == operation && reviewState?.FrozenForSend != true)
+                                AppendLiveLookAnswersToReview(noted, lookGeneration);
                         });
                     });
 
@@ -460,12 +473,29 @@ public partial class MainWindow
                     if (mediaState.IsChecking) mediaView?.Sync();
 
                     var lookResult = await runner.RunAsync(candidates, unticked, stop);
+
+                    // If Send already stopped and froze this search, keep answers already written to LookList
+                    // and do NOT mutate selection or Review UI.
+                    if (lookGeneration != searchSessionGeneration || reviewState?.FrozenForSend == true)
+                        return;
+
                     mediaState.ApplyLookResult(lookResult);
 
                     if (mediaState.BackgroundCheckContinuing)
                     {
-                        // User already moved to Review via "Review selection now"; keep answers and update notice quietly.
+                        // User already moved to Review via "Review selection now"; append any remaining matches at the tail without moving scroll.
                         mediaState.FinishCheck();
+                        if (entryState.Page == EntryPage.Review && reviewState != null && reviewView != null)
+                        {
+                            var tail = reviewState.AppendLiveMatches(selection, lookResult.Family, lookResult.Unsure);
+                            foreach (var item in tail)
+                            {
+                                if (item.Kind == ReviewItemKind.SureMatch && reviewState.IsTicked(item.Id) && selection.AllowsUnlabelled)
+                                    selection.AssignUnlabelled(item.Photo, null);
+                            }
+                            reviewState.UpdateLiveSearchStatus(false, lookResult.Progress.Done, lookResult.Progress.All, mediaState.FamilySearchNotice());
+                            reviewView.AppendTiles(tail);
+                        }
                         SyncReviewSearchNotice();
                         return;
                     }
@@ -481,34 +511,34 @@ public partial class MainWindow
                 }
             }
 
+            if (reviewState?.FrozenForSend == true) return;
+
             mediaState.FinishCheck();
-            entryState.SwitchToClassic(rememberPreference: false);
+            entryState.EnterReview();
             SyncEntryHostVisibility();
-            if (mediaState.VideosOnly)
-            {
-                ShowStep(4);
-                Next.IsEnabled = CanSend();
-            }
-            else
-            {
-                ShowStep(3);
-                SyncReviewSearchNotice();
-            }
+            SyncReviewSearchNotice();
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
-            mediaState.StopCheck();
-            mediaView?.Sync();
+            if (reviewState?.FrozenForSend != true)
+            {
+                mediaState.StopCheck();
+                mediaView?.Sync();
+            }
         }
         catch (Exception ex) when (ex is ImportProblem or IOException or HttpRequestException)
         {
-            string msg = ex is ImportProblem ip ? Strings.TranslateProblem(ip.Message) : ex.Message;
-            mediaState.FinishCheck(msg);
-            mediaView?.Sync();
+            if (reviewState?.FrozenForSend != true)
+            {
+                string msg = ex is ImportProblem ip ? Strings.TranslateProblem(ip.Message) : ex.Message;
+                mediaState.FinishCheck(msg);
+                mediaView?.Sync();
+            }
         }
         finally
         {
-            active = null;
+            if (active == operation)
+                active = null;
         }
     }
 }

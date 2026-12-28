@@ -489,6 +489,52 @@ public sealed class Selection
 
     private bool Veto(Photo photo) => photo.Data.People.Any(label => Rules[label].KeepOut);
 
+    private enum RuleMatchKind { None, Blocked, OnlyAlone, TooFew, Named, Unlabelled }
+
+    private (RuleMatchKind Kind, List<Member>? Matched) EvaluatePhotoByRules(Photo photo, HashSet<string> strictMembers)
+    {
+        if (!available.Contains(photo)) return (RuleMatchKind.None, null);
+        if (photo.Data.Trashed == true) return (RuleMatchKind.Blocked, null);
+
+        var entries = new List<EvaluationEntry>(photo.Data.People.Length);
+        var matched = new List<Member>();
+        foreach (var label in photo.Data.People)
+        {
+            if (!Rules.TryGetValue(label, out var rule)) continue;
+            if (rule.KeepOut)
+            {
+                entries.Add(new EvaluationEntry("", "exclude", false));
+                continue;
+            }
+            if (rule.Include is { } member)
+            {
+                bool withOthers = !member.IsPet && (rule.WithOthers || strictMembers.Contains(member.Id));
+                entries.Add(new EvaluationEntry(member.Id, withOthers ? "withOthers" : "include", member.IsPet));
+                if (!member.IsPet || IncludePets) matched.Add(member);
+            }
+            else if (Album.Info.Members.FirstOrDefault(m => m.IsPet && m.Matches(label)) is { } unruledPet)
+            {
+                entries.Add(new EvaluationEntry(unruledPet.Id, "neutral", true));
+            }
+        }
+        var outcome = EvaluateEntries(entries, detectedPet: false, includePets: IncludePets, minimum: Minimum);
+        if (outcome == SelectionOutcome.Blocked) return (RuleMatchKind.Blocked, null);
+        if (!IncludeArchived && photo.Data.Archived == true) return (RuleMatchKind.None, null);
+        if (!MatchesStartDate(photo)) return (RuleMatchKind.None, null);
+        if (outcome == SelectionOutcome.OnlyAlone) return (RuleMatchKind.OnlyAlone, null);
+        // A Takeout photo with a copy whose labels could not be read is never chosen by rules; nothing is chosen at all
+        // while part of the export could not be read (G4: restrictions from every copy before selection).
+        if (Library.IncompleteTakeout || (Library.IsTakeout && photo.Data.Status is Match.Ambiguous or Match.Invalid))
+            return (RuleMatchKind.None, null);
+        if (outcome == SelectionOutcome.Ready && matched.Count != 0)
+            return (RuleMatchKind.Named, matched);
+        if (IncludeUnlabelled && Album.Info.UnlabelledImport && photo.Data.People.Length == 0)
+            return (RuleMatchKind.Unlabelled, null);
+        if (Minimum > 1 && outcome == SelectionOutcome.NoMatch && matched.Count != 0)
+            return (RuleMatchKind.TooFew, null);
+        return (RuleMatchKind.None, null);
+    }
+
     public void ApplyRules()
     {
         ClearComparison();
@@ -499,53 +545,38 @@ public sealed class Selection
         var strictMembers = EffectiveWithOthersMembers();
         foreach (var photo in available)
         {
-            if (photo.Data.Trashed == true) { excluded.Add(photo); continue; }
-            var entries = new List<EvaluationEntry>();
-            var matched = new List<Member>();
-            foreach (var label in photo.Data.People)
+            var (kind, matched) = EvaluatePhotoByRules(photo, strictMembers);
+            switch (kind)
             {
-                var rule = Rules[label];
-                if (rule.KeepOut)
-                {
-                    entries.Add(new EvaluationEntry("", "exclude", false));
-                    continue;
-                }
-                if (rule.Include is { } member)
-                {
-                    bool withOthers = !member.IsPet && (rule.WithOthers || strictMembers.Contains(member.Id));
-                    entries.Add(new EvaluationEntry(member.Id, withOthers ? "withOthers" : "include", member.IsPet));
-                    if (!member.IsPet || IncludePets) matched.Add(member);
-                }
-                else if (Album.Info.Members.FirstOrDefault(m => m.IsPet && m.Matches(label)) is { } unruledPet)
-                {
-                    entries.Add(new EvaluationEntry(unruledPet.Id, "neutral", true));
-                }
-            }
-            var outcome = EvaluateEntries(entries, detectedPet: false, includePets: IncludePets, minimum: Minimum);
-            if (outcome == SelectionOutcome.Blocked) { excluded.Add(photo); continue; }
-            if (!IncludeArchived && photo.Data.Archived == true) continue;
-            if (!MatchesStartDate(photo)) continue;
-            if (outcome == SelectionOutcome.OnlyAlone) { aloneOnly[photo] = null; continue; }
-            // A Takeout photo with a copy whose labels could not be read is never chosen by rules; nothing is chosen at all
-            // while part of the export could not be read (G4: restrictions from every copy before selection).
-            if (Library.IncompleteTakeout || (Library.IsTakeout && photo.Data.Status is Match.Ambiguous or Match.Invalid)) continue;
-            if (outcome == SelectionOutcome.Ready && matched.Count != 0)
-            {
-                var ids = matched.Select(m => m.Id).Distinct(StringComparer.Ordinal).Order().ToArray();
-                chosen[photo] = new Choice(photo, ids, null);
-            }
-            else if (IncludeUnlabelled && Album.Info.UnlabelledImport && photo.Data.People.Length == 0 && !removedByUser.Contains(photo))
-            {
-                Place(photo, new Choice(photo, [], null, Recognize: true), []);
-            }
-            else if (Minimum > 1 && outcome == SelectionOutcome.NoMatch && matched.Count != 0)
-            {
-                tooFew[photo] = null;
+                case RuleMatchKind.Blocked:
+                    excluded.Add(photo);
+                    break;
+                case RuleMatchKind.OnlyAlone:
+                    aloneOnly[photo] = null;
+                    break;
+                case RuleMatchKind.Named:
+                    var ids = matched!.Select(m => m.Id).Distinct(StringComparer.Ordinal).Order().ToArray();
+                    chosen[photo] = new Choice(photo, ids, null);
+                    break;
+                case RuleMatchKind.Unlabelled:
+                    if (!removedByUser.Contains(photo))
+                        Place(photo, new Choice(photo, [], null, Recognize: true), []);
+                    break;
+                case RuleMatchKind.TooFew:
+                    tooFew[photo] = null;
+                    break;
             }
         }
     }
 
     public SelectionOutcome EvaluateManualMembers(IEnumerable<Member> members) => Evaluate(members, Minimum);
+
+    /// True when this photo matches the current rules (ignoring whether the user unticked it in Review).
+    public bool MatchesCurrentRules(Photo photo)
+    {
+        var (kind, _) = EvaluatePhotoByRules(photo, EffectiveWithOthersMembers());
+        return kind == RuleMatchKind.Named || (kind == RuleMatchKind.Unlabelled && AllowsUnlabelled);
+    }
 
     private SelectionOutcome Evaluate(IEnumerable<Member> members, int minimum)
     {
