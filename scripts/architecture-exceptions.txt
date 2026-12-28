@@ -46,7 +46,6 @@ cycle people_generation
 cycle people_input
 cycle people_live
 cycle people_worker
-cycle pet_review
 cycle photo_shoots
 cycle privacy_limits
 cycle privacy_rounds

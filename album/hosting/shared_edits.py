@@ -1191,8 +1191,8 @@ class Admin:
   key=(self.held_key(),tuple(missing))
   cache=getattr(self,'match_cache',None)
   if cache and cache[0]==key:return cache[1]
-  try:from .uploads import similarity
-  except ImportError:from uploads import similarity
+  try:from .photo_prints import similarity
+  except ImportError:from photo_prints import similarity
   # The import allows eight differing hash bits. With nine disjoint
   # pieces at least one must match exactly. Only compare those pairs.
   def bands(bits):
@@ -2474,8 +2474,8 @@ class Admin:
   """Sharpness of one photo, measured once from its preview file and remembered (a trial run measures without remembering)."""
   with contextlib.closing(self.store.connect()) as db:row=db.execute('SELECT sharp FROM photo_quality WHERE photo=?',(photo_id,)).fetchone()
   if row:return row[0]
-  try:from .uploads import sharpness
-  except ImportError:from uploads import sharpness
+  try:from .photo_prints import sharpness
+  except ImportError:from photo_prints import sharpness
   try:value=sharpness(self.file_of(p,'preview'))
   except (OSError,LookupError,ValueError):return 0
   if not remember:return value

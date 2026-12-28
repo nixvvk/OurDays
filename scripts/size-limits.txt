@@ -2,7 +2,7 @@
 # They may be fixed, not extended. Lower a line with: python3 scripts/check-size.py --write
   4907  298 album/test_locales.cjs
   3317  211 album/hosting/shared_edits.py
-  3194  196 album/hosting/uploads.py
+  3072  191 album/hosting/uploads.py
   2944  165 album/test_admin_inbox.py
   1576  104 album/test_import.py
   1524   99 album/test_uploads.py
