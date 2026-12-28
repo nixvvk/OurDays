@@ -161,15 +161,18 @@ class CardTests(Cards):
 
 
 class GroupTests(Cards):
-    """The two groups that an administrator can set aside many at once (hosting/video_groups.py)."""
+    """The three groups that an administrator can allow or set aside many at once (hosting/video_groups.py)."""
     def group(self, name='none', offset=0):
         status, answer = self.admin(f'/api/admin/videos/group?name={name}&offset={offset}')
         self.assertEqual(status, 200, answer)
         self.assertEqual(answer['total'], self.waiting()['groups'][name])
         return [video['id'] for video in answer['videos']]
 
-    def aside(self, *videos, name='none'):
-        return self.admin('/api/admin/videos/group', {'name': name, 'videos': list(videos)})
+    def aside(self, *videos, name='none', **more):
+        return self.admin('/api/admin/videos/group', {'name': name, 'videos': list(videos), **more})
+
+    def allow_group(self, *videos, name='faces'):
+        return self.admin('/api/admin/videos/group', {'name': name, 'action': 'allow', 'videos': list(videos)})
 
     def many(self, count):
         return [self.unnamed(f'v-{n}', self.new_batch()) for n in range(1, count + 1)]
@@ -181,12 +184,14 @@ class GroupTests(Cards):
         self.faces(some, 1)
         private = self.held('v-9', batch=self.new_batch(), **PRIVATE)
         self.faces(private)
-        self.assertEqual((self.group(), self.group('outside')), ([empty], []))
+        self.assertEqual((self.group(), self.group('outside'), self.group('faces')), ([empty], [], [some]))
         for wrong in (unread, failed, some, private):
             self.assertEqual(self.aside(wrong)[0], 404)
         self.assertEqual(self.admin('/api/admin/videos/group?name=x')[0], 400)
         for wrong in ([], [empty, empty], ['x'], [1], None, [empty] * 49):
             self.assertEqual(self.admin('/api/admin/videos/group', {'name': 'none', 'videos': wrong})[0], 400, wrong)
+        for wrong in ('x', None, 1):
+            self.assertEqual(self.admin('/api/admin/videos/group', {'name': 'none', 'action': wrong, 'videos': [empty]})[0], 400, wrong)
         self.assertEqual(self.fetch('/api/admin/videos/group?name=none')[0], 401)
 
     def test_only_strangers_is_a_group_when_every_face_has_its_answer(self):
@@ -194,12 +199,119 @@ class GroupTests(Cards):
         self.faces(video, 1, 1, 2)
         faces = [face['id'] for face in json.loads(self.as_admin(PATH)[1])['faces']]
         answer = lambda face, action, **more: self.assertEqual(self.admin(PATH, {'action': action, 'face': face, **more})[0], 200)
+        self.assertEqual(self.group('faces'), [video])
         answer(faces[0], 'aside')
-        self.assertEqual(self.group('outside'), [], 'one face still waits for an answer')
+        self.assertEqual((self.group('outside'), self.group('faces')), ([], [video]), 'one face still waits for an answer')
         answer(faces[1], 'aside')
-        self.assertEqual((self.group('outside'), self.group()), ([video], []))
+        self.assertEqual((self.group('outside'), self.group(), self.group('faces')), ([video], [], []))
         answer(faces[1], 'teach', member=self.member)
-        self.assertEqual(self.group('outside'), [], 'one of the family is in it')
+        self.assertEqual((self.group('outside'), self.group('faces')), ([], []), 'one of the family is in it')
+
+    def test_faces_group_excludes_sure_named_forgotten_private_and_document(self):
+        plain, suggested, sure, passed, paused, forgotten = self.many(6)
+        self.faces(plain, 1)
+        self.faces(suggested, 1)
+        self.change('INSERT INTO video_suggestion(member,face,score) SELECT ?,id,0.9 FROM video_face WHERE video=?', self.other, suggested)
+        self.faces(sure, 1)
+        self.change('INSERT INTO video_sure(face,member) SELECT id,? FROM video_face WHERE video=?', self.member, sure)
+        self.faces(passed, 1)
+        self.faces(paused, 1)
+        with closing(self.store.connect()) as db, db:
+            f_passed, = db.execute('SELECT id FROM video_face WHERE video=?', (passed,)).fetchone()
+            f_paused, = db.execute('SELECT id FROM video_face WHERE video=?', (paused,)).fetchone()
+            r1 = db.execute("INSERT INTO video_check(member,state,total,planned,enabled) VALUES(?,'passed',120,104,1)", (self.member,)).lastrowid
+            r2 = db.execute("INSERT INTO video_check(member,state,total,planned,enabled) VALUES(?,'passed',120,104,0)", (self.other,)).lastrowid
+            db.execute('INSERT INTO video_draw(round,face,video,position) VALUES(?,?,?,110)', (r1, f_passed, passed))
+            db.execute('INSERT INTO video_draw(round,face,video,position) VALUES(?,?,?,110)', (r2, f_paused, paused))
+        self.faces(forgotten, 1, 2)
+        with closing(self.store.connect()) as db, db:
+            db.execute('DELETE FROM video_face WHERE video=?', (forgotten,))
+        private = self.held('v-priv', batch=self.new_batch(), **PRIVATE)
+        self.faces(private, 1)
+        doc = self.held('v-doc', batch=self.new_batch(), status='document', privacy='clear', awaitPeople=True,
+                        asked={'members': [], 'pet': False, 'recognize': True})
+        self.faces(doc, 1)
+        self.assertEqual(self.group('faces'), [plain, suggested, paused])
+
+    def test_group_allow_mixed_page_and_refusal_rules(self):
+        ok1, ok2, undated, removed, gone = self.many(5)
+        for video in (ok1, ok2, undated, removed, gone):
+            self.faces(video, 1)
+        self.change("UPDATE video_files SET details=json_set(json_remove(details,'$.date'),'$.guess','2026-07-04T10:00:00') WHERE id=?", undated)
+        self.change('INSERT INTO removed_photos(id,sha,at) VALUES(?,?,?)', 'upload-' + 'b' * 32, self.row(removed)['sha256'], '2026-07-05')
+        self.add(gone)
+        private = self.held('v-priv', batch=self.new_batch(), **PRIVATE)
+        doc = self.held('v-doc', batch=self.new_batch(), status='document', privacy='clear')
+
+        status, answer = self.allow_group(ok1, ok2, undated, removed, private, doc, gone, name='faces')
+        self.assertEqual(status, 200, answer)
+        self.assertEqual(answer['videos'], 2)
+        self.assertEqual(answer['skipped'], 5)
+        self.assertEqual(answer['reasons'], {'date': 1, 'removed': 1, 'private': 1, 'document': 1, 'gone': 1})
+        self.assertTrue(answer['batch'])
+        self.settled(ok1, 'published')
+        self.settled(ok2, 'published')
+        self.assertEqual(self.state(undated)[0], 'similar')
+        self.assertEqual(self.state(removed)[0], 'similar')
+        self.assertEqual(self.state(private)[0], 'similar')
+        self.assertEqual(self.state(doc)[0], 'document')
+        self.assertEqual(self.state(gone)[0], 'published')
+        self.assertEqual(self.waiting()['last'], {'step': answer['batch'], 'videos': 2, 'allowed': 2})
+
+        # A page where none can go in still says how many stayed and why, without changing anything.
+        status, refuse = self.allow_group(undated, removed, private, doc, name='faces')
+        self.assertEqual(status, 200, refuse)
+        self.assertEqual((refuse['batch'], refuse['videos'], refuse['skipped']), (None, 0, 4))
+        self.assertEqual(refuse['reasons'], {'date': 1, 'removed': 1, 'private': 1, 'document': 1})
+        self.assertEqual(self.state(undated)[0], 'similar')
+        self.assertEqual(self.state(removed)[0], 'similar')
+        self.assertEqual(self.state(private)[0], 'similar')
+        self.assertEqual(self.state(doc)[0], 'document')
+        # Only videos that left the group -> 404.
+        self.assertEqual(self.allow_group(gone, name='faces')[0], 404)
+
+    def test_group_allow_undo_before_and_after_publishing(self):
+        from hosting import video_places
+        v1, v2 = self.many(2)
+        for video in (v1, v2):
+            self.faces(video, 1)
+
+        # 1. Undo while both are still 'ready' (before publishing).
+        self.store.index_ready = False
+        try:
+            status, answer = self.allow_group(v1, v2, name='faces')
+            self.assertEqual((status, answer['videos']), (200, 2))
+            self.assertEqual([self.state(v)[0] for v in (v1, v2)], ['ready', 'ready'])
+            self.assertEqual(self.waiting()['last'], {'step': answer['batch'], 'videos': 2, 'allowed': 2})
+            self.assertEqual(self.admin('/api/admin/held/undo', {'batch': answer['batch']})[0], 200)
+            self.assertEqual([self.state(v)[0] for v in (v1, v2)], ['similar', 'similar'])
+            self.assertEqual(self.group('faces'), [v1, v2], 'faces stay intact after allow undo')
+
+            # 2. Undo when one is already published in the album and the other is still 'ready'.
+            status, mixed = self.allow_group(v1, v2, name='faces')
+            self.assertEqual((status, mixed['videos']), (200, 2))
+            b1 = self.row(v1)['batch']
+            with self.store.lock:
+                video_places.place(self.store, b1)
+            self.assertEqual([self.state(v)[0] for v in (v1, v2)], ['published', 'ready'])
+            self.assertTrue(self.where(v1))
+            self.assertEqual(self.admin('/api/admin/held/undo', {'batch': mixed['batch']})[0], 200)
+            self.assertEqual([self.state(v)[0] for v in (v1, v2)], ['similar', 'similar'])
+            self.assertEqual((self.where(v1), self.where(v2)), ([], []))
+            self.assertEqual(self.group('faces'), [v1, v2])
+        finally:
+            self.store.index_ready = True
+
+        # 3. Undo after all videos of the step are published.
+        status, full = self.allow_group(v1, v2, name='faces')
+        self.assertEqual((status, full['videos']), (200, 2))
+        self.settled(v1, 'published')
+        self.settled(v2, 'published')
+        self.assertTrue(self.where(v1) and self.where(v2))
+        self.assertEqual(self.admin('/api/admin/held/undo', {'batch': full['batch']})[0], 200)
+        self.assertEqual([self.state(v)[0] for v in (v1, v2)], ['similar', 'similar'])
+        self.assertEqual((self.where(v1), self.where(v2)), ([], []))
+        self.assertEqual(self.group('faces'), [v1, v2])
 
     def test_a_group_is_one_step_and_undo_brings_all_of_it_back(self):
         videos = self.many(3)
@@ -208,7 +320,7 @@ class GroupTests(Cards):
         self.assertEqual(self.decide('allow', videos[2])[0], 200)       # by somebody else, after the page was read
         self.settled(videos[2], 'published')
         status, answer = self.aside(*videos)
-        self.assertEqual((status, answer['videos']), (200, 2))
+        self.assertEqual((status, answer['videos'], answer['skipped'], answer['reasons']), (200, 2, 1, {'gone': 1}))
         self.assertEqual([self.state(video)[0] for video in videos], ['dismissed', 'dismissed', 'published'])
         self.assertEqual(self.waiting()['last'], {'step': answer['batch'], 'videos': 2, 'allowed': 0})
         self.assertEqual(self.group(), [])
@@ -217,6 +329,10 @@ class GroupTests(Cards):
         self.assertEqual(self.group(), [], 'the faces are looked for again first')
         self.faces(videos[0])
         self.assertEqual(self.group(), [videos[0]])
+        # Explicit action='dismiss' behaves identically to the old call without action.
+        status, explicit = self.aside(videos[0], action='dismiss')
+        self.assertEqual((status, explicit['videos']), (200, 1))
+        self.assertEqual(self.state(videos[0])[0], 'dismissed')
 
     def test_the_files_go_after_thirty_days_as_for_one_video(self):
         video = self.unnamed()

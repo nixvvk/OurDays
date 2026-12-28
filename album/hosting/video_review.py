@@ -131,6 +131,40 @@ def forget_old(uploads):
     uploads.videos.unlink(gone)
 
 
+class Refused(ValueError):
+    """A held video cannot be allowed as asked. `reason` names why, for group decisions."""
+    def __init__(self, reason, message):
+        super().__init__(message)
+        self.reason = reason
+
+
+def apply(db, action, ident, row, step, *, checked=False, date='', named=(), allow_document=True):
+    """Apply `allow` or `dismiss` to one waiting video row inside the caller's transaction."""
+    details = json.loads(row['details'])
+    details['held'] = receipt(step, row['status'])
+    if action == 'allow':
+        if row['status'] == 'document' and not allow_document:
+            raise Refused('document', 'Review this video on its own card')
+        if details.get('privacy', 'clear') != 'clear' and checked is not True:
+            raise Refused('private', 'Watch this video and confirm it is safe to share')
+        if db.execute('SELECT 1 FROM removed_photos WHERE sha=?', (row['sha256'],)).fetchone():
+            raise Refused('removed', 'This video was deleted for good. Set it aside.')
+        if not details.get('date'):
+            try:
+                day = dt.datetime.fromisoformat(date).replace(tzinfo=None).isoformat(timespec='seconds')
+            except ValueError:
+                raise Refused('date', 'Enter the day when this video was made') from None
+            guess = details.get('guess', '')
+            details['date'] = guess if guess[:10] == date else day      # a day that was right keeps its time
+            details['dateFrom'], details['held']['dated'] = 'administrator', 1
+        said = names(db, ident) if details.get('awaitPeople') else []
+        if said:                        # they go into the album with the video, and out again with Undo
+            details['held']['asked'], details['asked'] = details['asked'], {**details['asked'], 'members': said}
+        if named:
+            details['named'] = list(named)
+    db.execute('UPDATE video_files SET status=?,details=? WHERE id=?', ('ready' if action == 'allow' else 'dismissed', json.dumps(details), ident))
+
+
 def decide(uploads, action, ident, checked=False, date='', named=()):
     """Allow one held video or set it aside. Returns the step, for Undo. `named` are the people chosen on its card."""
     if action not in ('allow', 'dismiss') or not isinstance(ident, str) or not re.fullmatch('[a-f0-9]{32}', ident) or not isinstance(date, str):
@@ -141,27 +175,7 @@ def decide(uploads, action, ident, checked=False, date='', named=()):
         row = db.execute(f'SELECT status,sha256,details FROM video_files WHERE id=? AND {ALL}', (ident,)).fetchone()
         if not row:
             raise LookupError(GONE)
-        details = json.loads(row['details'])
-        details['held'] = receipt(step, row['status'])
-        if action == 'allow':
-            if details.get('privacy', 'clear') != 'clear' and checked is not True:
-                raise ValueError('Watch this video and confirm it is safe to share')
-            if db.execute('SELECT 1 FROM removed_photos WHERE sha=?', (row['sha256'],)).fetchone():
-                raise ValueError('This video was deleted for good. Set it aside.')
-            if not details.get('date'):
-                try:
-                    day = dt.datetime.fromisoformat(date).replace(tzinfo=None).isoformat(timespec='seconds')
-                except ValueError:
-                    raise ValueError('Enter the day when this video was made') from None
-                guess = details.get('guess', '')
-                details['date'] = guess if guess[:10] == date else day      # a day that was right keeps its time
-                details['dateFrom'], details['held']['dated'] = 'administrator', 1
-            said = names(db, ident) if details.get('awaitPeople') else []
-            if said:                        # they go into the album with the video, and out again with Undo
-                details['held']['asked'], details['asked'] = details['asked'], {**details['asked'], 'members': said}
-            if named:
-                details['named'] = list(named)
-        db.execute('UPDATE video_files SET status=?,details=? WHERE id=?', ('ready' if action == 'allow' else 'dismissed', json.dumps(details), ident))
+        apply(db, action, ident, row, step, checked=checked, date=date, named=named)
     uploads.videos.wake.set()
     return step
 
@@ -261,9 +275,11 @@ def route(handler, admin, method, path, payload, headers):
         admin.log('video-names', 'upload-' + ident, '', 'video')
         return handler.reply(200, {'ok': True}, headers)
     if method == 'POST' and path == '/api/admin/videos/group':
-        step, taken = video_groups.set_aside(uploads, payload.get('name'), payload.get('videos'))
-        admin.log('held-dismiss', str(taken), '', 'video')
-        return handler.reply(200, {'ok': True, 'batch': step, 'videos': taken}, headers)
+        action = payload.get('action', 'dismiss')
+        step, taken, reasons = video_groups.decide(uploads, payload.get('name'), payload.get('videos'), action)
+        if taken:
+            admin.log('video-allow' if action == 'allow' else 'held-dismiss', str(taken), '', 'video')
+        return handler.reply(200, {'ok': True, 'batch': step, 'videos': taken, 'skipped': sum(reasons.values()), 'reasons': reasons}, headers)
     if method == 'POST' and path == '/api/admin/videos/keep-out':
         covered = video_own.answer(uploads, payload.get('imports'), payload.get('answer'))
         admin.log('video-keep-out', str(covered), '', payload['answer'])
