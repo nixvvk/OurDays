@@ -21,9 +21,7 @@ public sealed record ReviewItem(
 }
 
 /// Pure-C# state machine for the Windows Fluent Step 11 unified Review grid and Large view.
-/// Kept beside ImportReviewView with zero WPF imports and compile-linked into windows/Checks
-/// so one-grid assembly, sure-ticked / unsure-unticked defaults, toggling, large-view navigation,
-/// and non-disruptive tail-append from "Review selection now" are verified without a window.
+/// All counts and lookups are O(1) so 20,000+ item imports open, scroll, and tick without lag.
 public sealed class ImportReviewState
 {
     public const double MinTileWidth = 160;
@@ -36,6 +34,11 @@ public sealed class ImportReviewState
     private readonly HashSet<string> untickedByUser = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> tickedUnsureByUser = new(StringComparer.OrdinalIgnoreCase);
 
+    private int selectedPhotoCount;
+    private int selectedVideoCount;
+    private int unsureTotalCount;
+    private int unsureRemainingCount;
+
     public IReadOnlyList<ReviewItem> Items => items;
     public string AlbumName { get; private set; } = "";
     public string DatesSummary { get; private set; } = "";
@@ -46,24 +49,27 @@ public sealed class ImportReviewState
     public int LiveSearchDone { get; private set; }
     public int LiveSearchTotal { get; private set; }
     public int LiveAddedCount { get; private set; }
+    public bool FrozenForSend { get; private set; }
 
     public bool IsLargeOpen => LargeIndex is { } idx && idx >= 0 && idx < items.Count;
     public ReviewItem? CurrentLargeItem => IsLargeOpen ? items[LargeIndex!.Value] : null;
 
-    public int SelectedPhotoCount => items.Count(i => !i.IsVideo && tickedIds.Contains(i.Id));
-    public int SelectedVideoCount => items.Count(i => i.IsVideo && tickedIds.Contains(i.Id));
+    public int SelectedPhotoCount => selectedPhotoCount;
+    public int SelectedVideoCount => selectedVideoCount;
     public int SelectedTotalCount => tickedIds.Count;
-    public int UnsureTotalCount => items.Count(i => i.Kind == ReviewItemKind.UnsureMatch);
-    public int UnsureRemainingCount => items.Count(i => i.Kind == ReviewItemKind.UnsureMatch && !tickedIds.Contains(i.Id));
+    public int UnsureTotalCount => unsureTotalCount;
+    public int UnsureRemainingCount => unsureRemainingCount;
 
     public IReadOnlySet<string> TickedIds => tickedIds;
     public IReadOnlySet<string> UntickedByUser => untickedByUser;
     public IReadOnlySet<string> TickedUnsureByUser => tickedUnsureByUser;
 
     public bool IsTicked(string id) => tickedIds.Contains(id);
+    public ReviewItem? TryGetItem(string id) => indexById.TryGetValue(id, out int idx) ? items[idx] : null;
+    public int IndexOf(string id) => indexById.TryGetValue(id, out int idx) ? idx : -1;
 
-    /// Populates the unified grid from named/selected photos, family search matches (sure ticked, unsure unticked),
-    /// and ready videos. Preserves saved unticked omissions and previously ticked unsure matches.
+    /// Populates the unified grid from named/rule-matched photos (including unticked ones so they can be re-ticked),
+    /// family search matches (sure ticked, unsure unticked), and ready videos.
     public void Load(
         string albumName,
         string datesSummary,
@@ -78,14 +84,7 @@ public sealed class ImportReviewState
         string? searchNotice = null)
     {
         ArgumentNullException.ThrowIfNull(selection);
-        items.Clear();
-        indexById.Clear();
-        tickedIds.Clear();
-        untickedByUser.Clear();
-        tickedUnsureByUser.Clear();
-        LargeIndex = null;
-        LiveAddedCount = 0;
-
+        ResetCollections();
         AlbumName = albumName;
         DatesSummary = datesSummary;
         LiveSearchRunning = liveSearchRunning;
@@ -101,15 +100,21 @@ public sealed class ImportReviewState
 
         var savedTickedUnsure = new HashSet<string>(saved?.Search?.Ticked ?? [], StringComparer.OrdinalIgnoreCase);
 
-        var photosByRel = selection.Library.Photos.ToDictionary(p => p.Relative, StringComparer.OrdinalIgnoreCase);
+        var photosByRel = new Dictionary<string, Photo>(selection.Library.Photos.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var p in selection.Library.Photos)
+            photosByRel[p.Relative] = p;
 
-        // 1. Named / already-selected photos from Selection (ticked unless user unticked).
+        // 1. Named / rule-matched photos, including any unticked by the user so they remain visible, dimmed, and re-tickable.
         foreach (var photo in selection.Library.Photos)
         {
-            if (selection.Get(photo) == null) continue;
             if (sureMatchRelatives.Contains(photo.Relative) || unsureMatchRelatives.Contains(photo.Relative)) continue;
-            AddItemInternal(new ReviewItem(photo.Relative, photo, ReviewItemKind.NamedPhoto, DefaultTicked: true),
-                ticked: !savedUnticked.Contains(photo.Relative));
+            bool inChosen = selection.Get(photo) != null;
+            bool untickedNamed = !inChosen
+                && savedUnticked.Contains(photo.Relative)
+                && selection.MatchesCurrentRules(photo);
+            if (!inChosen && !untickedNamed) continue;
+            bool ticked = inChosen && !savedUnticked.Contains(photo.Relative);
+            AddItemInternal(new ReviewItem(photo.Relative, photo, ReviewItemKind.NamedPhoto, DefaultTicked: true), ticked);
         }
 
         // 2. Sure family matches from /api/import/look (ticked by default unless unticked by user).
@@ -143,15 +148,58 @@ public sealed class ImportReviewState
         }
     }
 
+    /// Loads synthetic or pre-built items directly (for scale/benchmark verification).
+    public void LoadItems(string albumName, string datesSummary, IEnumerable<ReviewItem> initialItems)
+    {
+        ResetCollections();
+        AlbumName = albumName;
+        DatesSummary = datesSummary;
+        foreach (var item in initialItems)
+            AddItemInternal(item, item.DefaultTicked);
+    }
+
     public static string VideoKey(string relative) => "video:" + relative;
+
+    private void ResetCollections()
+    {
+        items.Clear();
+        indexById.Clear();
+        tickedIds.Clear();
+        untickedByUser.Clear();
+        tickedUnsureByUser.Clear();
+        selectedPhotoCount = 0;
+        selectedVideoCount = 0;
+        unsureTotalCount = 0;
+        unsureRemainingCount = 0;
+        LargeIndex = null;
+        LiveAddedCount = 0;
+        FrozenForSend = false;
+    }
 
     private bool AddItemInternal(ReviewItem item, bool ticked)
     {
         if (indexById.ContainsKey(item.Id)) return false;
         indexById[item.Id] = items.Count;
         items.Add(item);
-        if (ticked) tickedIds.Add(item.Id);
+        if (item.Kind == ReviewItemKind.UnsureMatch)
+        {
+            unsureTotalCount++;
+            if (!ticked) unsureRemainingCount++;
+        }
+        if (ticked)
+        {
+            tickedIds.Add(item.Id);
+            if (item.IsVideo) selectedVideoCount++;
+            else selectedPhotoCount++;
+        }
         return true;
+    }
+
+    /// Freezes the selection when the user presses Send so no late search answer can join the running import.
+    public void FreezeForSend()
+    {
+        FrozenForSend = true;
+        LiveSearchRunning = false;
     }
 
     /// Appends newly discovered matches from a background "Review selection now" search strictly at the end
@@ -161,7 +209,10 @@ public sealed class ImportReviewState
         IEnumerable<string> sureRelatives,
         IEnumerable<string> unsureRelatives)
     {
-        var photosByRel = selection.Library.Photos.ToDictionary(p => p.Relative, StringComparer.OrdinalIgnoreCase);
+        if (FrozenForSend) return [];
+        var photosByRel = new Dictionary<string, Photo>(selection.Library.Photos.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var p in selection.Library.Photos)
+            photosByRel[p.Relative] = p;
         var added = new List<ReviewItem>();
 
         foreach (string rel in sureRelatives.OrderBy(r => r, StringComparer.OrdinalIgnoreCase))
@@ -195,6 +246,7 @@ public sealed class ImportReviewState
 
     public void UpdateLiveSearchStatus(bool running, int done, int total, string? notice = null)
     {
+        if (FrozenForSend) return;
         LiveSearchRunning = running;
         LiveSearchDone = Math.Max(0, done);
         LiveSearchTotal = Math.Max(0, total);
@@ -204,7 +256,7 @@ public sealed class ImportReviewState
 
     public bool SetTicked(string id, bool ticked)
     {
-        if (!indexById.TryGetValue(id, out int idx)) return false;
+        if (FrozenForSend || !indexById.TryGetValue(id, out int idx)) return false;
         var item = items[idx];
         bool wasTicked = tickedIds.Contains(id);
         if (wasTicked == ticked) return false;
@@ -213,16 +265,28 @@ public sealed class ImportReviewState
         {
             tickedIds.Add(id);
             untickedByUser.Remove(id);
+            if (item.IsVideo) selectedVideoCount++;
+            else selectedPhotoCount++;
             if (item.Kind == ReviewItemKind.UnsureMatch)
+            {
                 tickedUnsureByUser.Add(id);
+                unsureRemainingCount--;
+            }
         }
         else
         {
             tickedIds.Remove(id);
+            if (item.IsVideo) selectedVideoCount--;
+            else selectedPhotoCount--;
             if (item.Kind == ReviewItemKind.UnsureMatch)
+            {
                 tickedUnsureByUser.Remove(id);
+                unsureRemainingCount++;
+            }
             else
+            {
                 untickedByUser.Add(id);
+            }
         }
         return true;
     }
@@ -249,19 +313,13 @@ public sealed class ImportReviewState
 
     public void Clear()
     {
-        items.Clear();
-        indexById.Clear();
-        tickedIds.Clear();
-        untickedByUser.Clear();
-        tickedUnsureByUser.Clear();
-        LargeIndex = null;
+        ResetCollections();
         AlbumName = "";
         DatesSummary = "";
         SearchNotice = null;
         LiveSearchRunning = false;
         LiveSearchDone = 0;
         LiveSearchTotal = 0;
-        LiveAddedCount = 0;
     }
 
     public string HeadingText(bool? uk = null)
@@ -274,7 +332,7 @@ public sealed class ImportReviewState
             string unsStr = ImportEntryState.FormatCount(unsure, uk);
             return ImportEntryState.T(uk,
                 $"{selStr} ready, {unsStr} to review",
-                $"{selStr} з родиною, ще {unsStr} варто переглянути");
+                $"{selStr} готово, ще {unsStr} варто переглянути");
         }
         if (items.Count == 0)
             return ImportEntryState.T(uk, "Nothing to send yet", "Поки що немає що надсилати");

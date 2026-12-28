@@ -161,10 +161,11 @@ internal static partial class UiSelfCheck
             // 5. Real end-to-end /api/import/look flow with code, SmallCopy resizing, learning guard, and all endings.
             await VerifyFamilyLookUiAsync(url, stateDir, shotsDir, themeTag, steps);
 
-            // 6. Step 11 Fluent Review grid, Large view, and non-disruptive live tail-append from "Review selection now".
-            await VerifyReviewUiAsync(url, stateDir, shotsDir, themeTag, steps);
+            // 6. Step 11 Fluent Review grid, Large view, untick-Back-forward, Send-stops-search, and 20k scale benchmark.
+            string benchNote = await VerifyReviewUiAsync(url, stateDir, shotsDir, themeTag, steps);
 
-            return $"Step 10+11 Fluent media, family look & review ({themeTag}, {(Strings.Uk ? "UK" : "EN")}) verified";
+            return $"Step 10+11 Fluent media, family look & review ({themeTag}, {(Strings.Uk ? "UK" : "EN")}) verified"
+                + (string.IsNullOrEmpty(benchNote) ? "" : $" [{benchNote}]");
         }
         finally
         {

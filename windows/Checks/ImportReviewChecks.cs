@@ -74,7 +74,7 @@ static class ImportReviewChecks
         Check(state.SelectedPhotoCount == 4 && state.SelectedVideoCount == 1 && state.SelectedTotalCount == 5 && state.UnsureRemainingCount == 2,
             $"Unexpected initial counts: photos={state.SelectedPhotoCount}, videos={state.SelectedVideoCount}, unsure={state.UnsureRemainingCount}");
         Check(state.HeadingText(uk: false) == "5 ready, 2 to review", $"Unexpected EN heading: '{state.HeadingText(uk: false)}'");
-        Check(state.HeadingText(uk: true) == "5 з родиною, ще 2 варто переглянути", $"Unexpected UK heading: '{state.HeadingText(uk: true)}'");
+        Check(state.HeadingText(uk: true) == "5 готово, ще 2 варто переглянути", $"Unexpected UK heading: '{state.HeadingText(uk: true)}'");
 
         // 2. Toggling unsure ON ticks it; unticking a sure match records it in UntickedByUser; re-ticking clears UntickedByUser.
         Check(state.ToggleTicked("unsure1.jpg") && state.IsTicked("unsure1.jpg") && state.TickedUnsureByUser.Contains("unsure1.jpg"),
@@ -118,7 +118,59 @@ static class ImportReviewChecks
         Check(!reloaded.IsTicked("sure1.jpg") && reloaded.IsTicked("unsure1.jpg"),
             "Reloaded Review grid must respect saved Unticked and Ticked unsure memory");
 
-        // 6. EntryPage transition Media <-> Review.
+        // 6. Unticked named photo stays in grid (unticked) across Back/forward and restart, and re-ticking sends it!
+        sel.Remove(named1);
+        var exportedAfterUntick = sel.ExportState(null);
+        var reopenedSel = new Selection(lib, album);
+        reopenedSel.RestoreFrom(exportedAfterUntick);
+        Check(reopenedSel.Get(named1) == null && reopenedSel.MatchesCurrentRules(named1),
+            "Unticked named photo must still satisfy MatchesCurrentRules");
+
+        var afterBackForward = new ImportReviewState();
+        afterBackForward.Load("Willow family", "All years", reopenedSel, new HashSet<string>(), new HashSet<string>(), saved: exportedAfterUntick);
+        Check(afterBackForward.TryGetItem("named1.jpg") != null && !afterBackForward.IsTicked("named1.jpg"),
+            "Unticked named photo must remain visible in the grid as unticked");
+        Check(afterBackForward.ToggleTicked("named1.jpg") && afterBackForward.IsTicked("named1.jpg"),
+            "Unticked named photo can be ticked again in Review");
+        reopenedSel.Assign(named1, [album.Info.Members[0]], null);
+        var exportedAfterRetick = reopenedSel.ExportState(exportedAfterUntick);
+        var finalSel = new Selection(lib, album);
+        finalSel.RestoreFrom(exportedAfterRetick);
+        Check(finalSel.Get(named1) != null && !SavedSearchMemory.UntickedSet(exportedAfterRetick).Contains("named1.jpg"),
+            "Re-ticked named photo must stay chosen and be cleared from Unticked");
+
+        // 7. FreezeForSend stops live additions so nothing found afterwards joins the import.
+        state.FreezeForSend();
+        Check(state.FrozenForSend && !state.LiveSearchRunning, "FreezeForSend marks state frozen and stops live search flag");
+        int countBeforeLate = state.Items.Count;
+        var latePhoto = MakePhoto("late_after_send.jpg");
+        var lateLib = new Library(@"C:\Takeout", true, [named1, latePhoto], 0);
+        var lateSel = new Selection(lateLib, album);
+        var lateAdded = state.AppendLiveMatches(lateSel, ["late_after_send.jpg"], []);
+        Check(lateAdded.Count == 0 && state.Items.Count == countBeforeLate,
+            "Late search results after FreezeForSend must never join the Review selection");
+
+        // 8. 20,000-item O(1) scale check in ImportReviewState.
+        var bigItems = new ReviewItem[20_000];
+        for (int i = 0; i < bigItems.Length; i++)
+        {
+            var kind = i < 19_800 ? ReviewItemKind.NamedPhoto : i < 19_900 ? ReviewItemKind.SureMatch : ReviewItemKind.UnsureMatch;
+            var p = MakePhoto($"big_{i:D5}.jpg");
+            bigItems[i] = new ReviewItem(p.Relative, p, kind, DefaultTicked: kind != ReviewItemKind.UnsureMatch);
+        }
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var bigState = new ImportReviewState();
+        bigState.LoadItems("Willow family", "All years", bigItems);
+        sw.Stop();
+        Check(bigState.Items.Count == 20_000 && bigState.SelectedPhotoCount == 19_900 && bigState.UnsureRemainingCount == 100,
+            $"20k initial counts mismatch: {bigState.Items.Count}/{bigState.SelectedPhotoCount}/{bigState.UnsureRemainingCount}");
+        var swTick = System.Diagnostics.Stopwatch.StartNew();
+        Check(bigState.ToggleTicked("big_19950.jpg") && bigState.SelectedPhotoCount == 19_901 && bigState.UnsureRemainingCount == 99,
+            "20k O(1) toggle must update counts immediately");
+        swTick.Stop();
+        Check(swTick.ElapsedMilliseconds < 50, $"20k single tick took too long: {swTick.ElapsedMilliseconds}ms");
+
+        // 9. EntryPage transition Media <-> Review.
         var entry = new ImportEntryState();
         entry.BeginScan(EntrySourceKind.Takeout, @"C:\Takeout");
         entry.FinishScanSuccess(6, 1, hasPeopleLabels: true);
@@ -129,6 +181,6 @@ static class ImportReviewChecks
         Check(entry.Page == EntryPage.Review && entry.StepNumber == 5, "EnterReview sets EntryPage.Review (Step 5)");
         Check(entry.GoBack(videosOnly: false) && entry.Page == EntryPage.Media, "Back from Review returns to Media");
 
-        Console.WriteLine("Windows Fluent Step 11 review state checks (one grid, sure/unsure defaults, toggle memory, large view, live tail-append) passed.");
+        Console.WriteLine($"Windows Fluent Step 11 review state checks passed (20k LoadItems={sw.ElapsedMilliseconds}ms, 1 tick={swTick.Elapsed.TotalMilliseconds:F3}ms).");
     }
 }

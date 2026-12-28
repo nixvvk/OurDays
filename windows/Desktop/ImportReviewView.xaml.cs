@@ -10,27 +10,38 @@ using OurDays.Import;
 
 namespace OurDays.Desktop;
 
-/// Native .NET 10 WPF Fluent view for Step 11 (Unified Review grid + Large preview).
-/// Appends live matches from "Review selection now" strictly at the tail of PhotoGridPanel
-/// without clearing existing tiles or disturbing BodyScroll.VerticalOffset.
+/// Native .NET 10 WPF Fluent view for Step 11 (Viewport-virtualized unified Review grid + Large preview).
+/// Only creates, keeps, and decodes tiles for the currently visible rows (+1 overscan row above/below),
+/// immediately cancels decodes and releases bitmaps when tiles leave the viewport, and appends live
+/// search matches strictly at the tail without rebuilding existing tiles or moving BodyScroll.VerticalOffset.
 public partial class ImportReviewView : UserControl
 {
     private const string FluentLightUri = "pack://application:,,,/PresentationFramework.Fluent;component/Themes/Fluent.Light.xaml";
     private const string FluentDarkUri = "pack://application:,,,/PresentationFramework.Fluent;component/Themes/Fluent.Dark.xaml";
     private const string FluentHcUri = "pack://application:,,,/PresentationFramework.Fluent;component/Themes/Fluent.HC.xaml";
+    private const double TileGap = 10;
 
     private readonly ImportEntryState entryState;
     private readonly ImportReviewState state;
-    private readonly Dictionary<string, TileParts> tilesById = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<int, TileParts> activeByIndex = [];
+    private readonly Dictionary<string, TileParts> activeById = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim decoders = new(3);
-    private CancellationTokenSource thumbCts = new();
     private CancellationTokenSource largeCts = new();
     private bool syncingInputs;
     private string? lastAnnouncement;
 
-    private sealed record TileParts(Border Container, Border ImageHost, CheckBox CheckBox, TextBlock? BadgeText);
+    private sealed record TileParts(
+        int Index,
+        string Id,
+        Border Container,
+        Border ImageHost,
+        Image Image,
+        CheckBox CheckBox,
+        TextBlock? BadgeText,
+        CancellationTokenSource DecodeCts);
 
     public string BuildLabel { get; set; } = "Our Days";
+    internal int AliveTileCount => activeByIndex.Count;
 
     public event Action<string, bool>? ItemTickChanged;
     public event Action? SendRequested;
@@ -43,8 +54,15 @@ public partial class ImportReviewView : UserControl
         this.state = state;
         InitializeComponent();
         ApplyFluentTheme();
+        Unloaded += (_, _) => DropAllTiles();
         Sync();
     }
+
+    internal Border? TryGetAliveTile(string id) =>
+        activeById.TryGetValue(id, out var parts) ? parts.Container : null;
+
+    internal Border? TryGetAliveTileAt(int index) =>
+        activeByIndex.TryGetValue(index, out var parts) ? parts.Container : null;
 
     public void ApplyFluentTheme()
     {
@@ -97,37 +115,118 @@ public partial class ImportReviewView : UserControl
         Resources["ReviewCheckBg"] = Brush(dark ? "#D92B2B2B" : "#E6FFFFFF");
     }
 
-    /// Rebuilds the entire grid from scratch (used on initial entry into Review).
+    private void DropAllTiles()
+    {
+        foreach (var parts in activeByIndex.Values)
+            DisposeTile(parts);
+        activeByIndex.Clear();
+        activeById.Clear();
+        GridCanvas.Children.Clear();
+    }
+
+    private static void DisposeTile(TileParts parts)
+    {
+        try { parts.DecodeCts.Cancel(); } catch (ObjectDisposedException) { }
+        parts.DecodeCts.Dispose();
+        parts.Image.Source = null;
+    }
+
+    /// Rebuilds the viewport for a fresh Review session (O(visible) tiles created, never O(N)).
     public void RebuildGrid()
     {
-        thumbCts.Cancel();
-        thumbCts.Dispose();
-        thumbCts = new CancellationTokenSource();
-
-        PhotoGridPanel.Children.Clear();
-        tilesById.Clear();
+        DropAllTiles();
         BodyScroll.ScrollToTop();
-
-        AppendTiles(state.Items);
+        SyncViewportTiles();
         Sync();
     }
 
-    /// Appends newly arrived items strictly at the end of the grid without clearing existing children
+    /// Updates grid height and realizes only newly visible tail items without rebuilding existing tiles
     /// or moving BodyScroll.VerticalOffset.
     public void AppendTiles(IReadOnlyList<ReviewItem> newItems)
     {
-        bool uk = Strings.Uk;
-        var stop = thumbCts.Token;
-        foreach (var item in newItems)
-        {
-            if (tilesById.ContainsKey(item.Id)) continue;
-            var parts = BuildTile(item, uk, stop);
-            tilesById[item.Id] = parts;
-            PhotoGridPanel.Children.Add(parts.Container);
-        }
+        SyncViewportTiles();
         SyncHeaderAndFooter();
         if (state.IsLargeOpen)
             SyncLargeMetadata();
+    }
+
+    /// Realizes only tiles in [firstVisibleRow - 1 .. lastVisibleRow + 1] and drops everything off-screen.
+    public void SyncViewportTiles()
+    {
+        int total = state.Items.Count;
+        if (total == 0)
+        {
+            if (activeByIndex.Count > 0) DropAllTiles();
+            GridCanvas.Width = 0;
+            GridCanvas.Height = 0;
+            return;
+        }
+
+        double availW = BodyScroll.ViewportWidth > 80
+            ? Math.Min(764, Math.Max(220, BodyScroll.ViewportWidth - 56))
+            : 764;
+        double tileW = Math.Clamp(state.TileWidth, ImportReviewState.MinTileWidth, ImportReviewState.MaxTileWidth);
+        double tileH = Math.Round(tileW / 1.48);
+        double pitchX = tileW + TileGap;
+        double pitchY = tileH + TileGap;
+        int columns = Math.Max(1, (int)Math.Floor((availW + TileGap) / pitchX));
+        int totalRows = (total + columns - 1) / columns;
+
+        GridCanvas.Width = columns * pitchX - TileGap;
+        GridCanvas.Height = totalRows * pitchY - TileGap;
+
+        double viewH = BodyScroll.ViewportHeight > 40 ? BodyScroll.ViewportHeight : 460;
+        double offset = Math.Max(0, BodyScroll.VerticalOffset);
+        int firstRow = Math.Max(0, (int)Math.Floor(offset / pitchY) - 1);
+        int lastRow = Math.Min(totalRows - 1, (int)Math.Ceiling((offset + viewH) / pitchY) + 1);
+        int firstIdx = firstRow * columns;
+        int lastIdx = Math.Min(total - 1, (lastRow + 1) * columns - 1);
+
+        // 1. Drop tiles that left the viewport (cancels pending decode and frees bitmap memory immediately).
+        List<int>? toRemove = null;
+        foreach (int idx in activeByIndex.Keys)
+        {
+            if (idx < firstIdx || idx > lastIdx)
+                (toRemove ??= []).Add(idx);
+        }
+        if (toRemove != null)
+        {
+            foreach (int idx in toRemove)
+            {
+                var parts = activeByIndex[idx];
+                activeByIndex.Remove(idx);
+                activeById.Remove(parts.Id);
+                GridCanvas.Children.Remove(parts.Container);
+                DisposeTile(parts);
+            }
+        }
+
+        // 2. Realize or reposition tiles in the visible window.
+        bool uk = Strings.Uk;
+        for (int i = firstIdx; i <= lastIdx; i++)
+        {
+            int col = i % columns;
+            int row = i / columns;
+            double left = col * pitchX;
+            double top = row * pitchY;
+
+            if (activeByIndex.TryGetValue(i, out var existing))
+            {
+                if (Math.Abs(existing.Container.Width - tileW) > 0.5) existing.Container.Width = tileW;
+                if (Math.Abs(existing.Container.Height - tileH) > 0.5) existing.Container.Height = tileH;
+                Canvas.SetLeft(existing.Container, left);
+                Canvas.SetTop(existing.Container, top);
+                continue;
+            }
+
+            var item = state.Items[i];
+            var created = BuildTile(i, item, tileW, tileH, uk);
+            Canvas.SetLeft(created.Container, left);
+            Canvas.SetTop(created.Container, top);
+            activeByIndex[i] = created;
+            activeById[item.Id] = created;
+            GridCanvas.Children.Add(created.Container);
+        }
     }
 
     public void Sync()
@@ -151,8 +250,12 @@ public partial class ImportReviewView : UserControl
         SizeLabel.Text = T("Size", "Розмір");
         syncingInputs = false;
 
-        foreach (var item in state.Items)
-            SyncTileVisual(item, uk);
+        // O(visible) only: never walk all 20,000+ items.
+        foreach (var parts in activeByIndex.Values)
+        {
+            if (parts.Index < state.Items.Count)
+                SyncTileVisual(parts, state.Items[parts.Index], uk);
+        }
 
         bool large = state.IsLargeOpen;
         GridModePanel.Visibility = large ? Visibility.Collapsed : Visibility.Visible;
@@ -212,11 +315,9 @@ public partial class ImportReviewView : UserControl
         Announce(large ? LargeTitleText.Text : TitleText.Text);
     }
 
-    private TileParts BuildTile(ReviewItem item, bool uk, CancellationToken stop)
+    private TileParts BuildTile(int index, ReviewItem item, double w, double h, bool uk)
     {
-        double w = state.TileWidth;
-        double h = Math.Round(w / 1.48);
-
+        var decodeCts = new CancellationTokenSource();
         var image = new Image
         {
             Stretch = Stretch.UniformToFill,
@@ -270,7 +371,6 @@ public partial class ImportReviewView : UserControl
             }
         };
 
-        // Top-right tick checkbox overlaid cleanly in a rounded translucent badge
         var tickBox = new CheckBox
         {
             IsChecked = state.IsTicked(item.Id),
@@ -339,7 +439,6 @@ public partial class ImportReviewView : UserControl
         {
             Width = w,
             Height = h,
-            Margin = new Thickness(0, 0, 10, 10),
             CornerRadius = new CornerRadius(8),
             BorderBrush = (Brush)Resources["EntryCardBorder"],
             BorderThickness = new Thickness(1),
@@ -348,14 +447,13 @@ public partial class ImportReviewView : UserControl
         };
 
         if (!item.IsVideo)
-            _ = DecodeThumbnailAsync(item.Photo, image, placeholder, (int)Math.Ceiling(w * 1.5), stop);
+            _ = DecodeThumbnailAsync(item.Photo, image, placeholder, (int)Math.Ceiling(w * 1.5), decodeCts.Token);
 
-        return new TileParts(container, imageHost, tickBox, badgeTextBlock);
+        return new TileParts(index, item.Id, container, imageHost, image, tickBox, badgeTextBlock, decodeCts);
     }
 
-    private void SyncTileVisual(ReviewItem item, bool uk)
+    private void SyncTileVisual(TileParts parts, ReviewItem item, bool uk)
     {
-        if (!tilesById.TryGetValue(item.Id, out var parts)) return;
         bool ticked = state.IsTicked(item.Id);
         parts.ImageHost.Opacity = ticked ? 1.0 : 0.42;
         syncingInputs = true;
@@ -365,12 +463,12 @@ public partial class ImportReviewView : UserControl
             parts.BadgeText.Text = ImportReviewState.BadgeText(item.Kind, uk) ?? "";
     }
 
-    private void HandleTileTick(string id, bool ticked)
+    internal void HandleTileTick(string id, bool ticked)
     {
         if (!state.SetTicked(id, ticked)) return;
         ItemTickChanged?.Invoke(id, ticked);
-        var item = state.Items.FirstOrDefault(i => string.Equals(i.Id, id, StringComparison.OrdinalIgnoreCase));
-        if (item != null) SyncTileVisual(item, Strings.Uk);
+        if (activeById.TryGetValue(id, out var parts) && state.TryGetItem(id) is { } item)
+            SyncTileVisual(parts, item, Strings.Uk);
         SyncHeaderAndFooter();
         if (state.IsLargeOpen) SyncLargeMetadata();
     }
@@ -439,6 +537,7 @@ public partial class ImportReviewView : UserControl
             await decoders.WaitAsync(stop);
             try
             {
+                if (stop.IsCancellationRequested) return;
                 var bitmap = await Task.Run(() => LoadBitmap(photo, decodeWidth), stop);
                 if (stop.IsCancellationRequested || bitmap == null) return;
                 target.Source = bitmap;
@@ -511,17 +610,19 @@ public partial class ImportReviewView : UserControl
             peer.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
+    private void BodyScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        if (Math.Abs(e.VerticalChange) > 0.1 || Math.Abs(e.ViewportHeightChange) > 0.1 || Math.Abs(e.ViewportWidthChange) > 0.1)
+            SyncViewportTiles();
+    }
+
+    private void BodyScrollSizeChanged(object sender, SizeChangedEventArgs e) => SyncViewportTiles();
+
     private void SizeSliderChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (syncingInputs) return;
         state.TileWidth = Math.Clamp(e.NewValue, ImportReviewState.MinTileWidth, ImportReviewState.MaxTileWidth);
-        double w = state.TileWidth;
-        double h = Math.Round(w / 1.48);
-        foreach (var parts in tilesById.Values)
-        {
-            parts.Container.Width = w;
-            parts.Container.Height = h;
-        }
+        SyncViewportTiles();
     }
 
     private void LargeIncludeChanged(object sender, RoutedEventArgs e)

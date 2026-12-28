@@ -426,6 +426,7 @@ public partial class MainWindow
 
             if (runFamilyLook)
             {
+                long lookGeneration = ++searchSessionGeneration;
                 var saved = LoadCurrentSavedAlbum();
                 var unticked = CombinedUnticked(selection, saved);
                 var alreadySent = FamilyLookRunner.AlreadySentRelatives(selection.Library, ProfileKey(), saved);
@@ -442,6 +443,7 @@ public partial class MainWindow
                     {
                         _ = Dispatcher.BeginInvoke(() =>
                         {
+                            if (lookGeneration != searchSessionGeneration || reviewState?.FrozenForSend == true) return;
                             if (active == operation && (mediaState.IsChecking || mediaState.BackgroundCheckContinuing))
                             {
                                 mediaState.ApplyLookProgress(p);
@@ -458,8 +460,8 @@ public partial class MainWindow
                     {
                         _ = Dispatcher.BeginInvoke(() =>
                         {
-                            if (active == operation)
-                                AppendLiveLookAnswersToReview(noted);
+                            if (lookGeneration == searchSessionGeneration && active == operation && reviewState?.FrozenForSend != true)
+                                AppendLiveLookAnswersToReview(noted, lookGeneration);
                         });
                     });
 
@@ -470,6 +472,12 @@ public partial class MainWindow
                     if (mediaState.IsChecking) mediaView?.Sync();
 
                     var lookResult = await runner.RunAsync(candidates, unticked, stop);
+
+                    // If Send already stopped and froze this search, keep answers already written to LookList
+                    // and do NOT mutate selection or Review UI.
+                    if (lookGeneration != searchSessionGeneration || reviewState?.FrozenForSend == true)
+                        return;
+
                     mediaState.ApplyLookResult(lookResult);
 
                     if (mediaState.BackgroundCheckContinuing)
@@ -502,6 +510,8 @@ public partial class MainWindow
                 }
             }
 
+            if (reviewState?.FrozenForSend == true) return;
+
             mediaState.FinishCheck();
             entryState.EnterReview();
             SyncEntryHostVisibility();
@@ -509,18 +519,25 @@ public partial class MainWindow
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
-            mediaState.StopCheck();
-            mediaView?.Sync();
+            if (reviewState?.FrozenForSend != true)
+            {
+                mediaState.StopCheck();
+                mediaView?.Sync();
+            }
         }
         catch (Exception ex) when (ex is ImportProblem or IOException or HttpRequestException)
         {
-            string msg = ex is ImportProblem ip ? Strings.TranslateProblem(ip.Message) : ex.Message;
-            mediaState.FinishCheck(msg);
-            mediaView?.Sync();
+            if (reviewState?.FrozenForSend != true)
+            {
+                string msg = ex is ImportProblem ip ? Strings.TranslateProblem(ip.Message) : ex.Message;
+                mediaState.FinishCheck(msg);
+                mediaView?.Sync();
+            }
         }
         finally
         {
-            active = null;
+            if (active == operation)
+                active = null;
         }
     }
 }

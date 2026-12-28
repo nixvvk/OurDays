@@ -78,11 +78,13 @@
                 </Grid>
             </StackPanel>
 
-            <!-- Scrollable one-grid body (scroll offset preserved when live matches append at the tail) -->
+            <!-- Scrollable viewport-virtualized one-grid body (only visible rows exist in visual tree) -->
             <ScrollViewer x:Name="BodyScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto"
-                          HorizontalScrollBarVisibility="Disabled">
+                          HorizontalScrollBarVisibility="Disabled"
+                          ScrollChanged="BodyScrollChanged"
+                          SizeChanged="BodyScrollSizeChanged">
                 <StackPanel MaxWidth="820" Margin="28,2,28,20">
-                    <WrapPanel x:Name="PhotoGridPanel" Orientation="Horizontal"/>
+                    <Canvas x:Name="GridCanvas" HorizontalAlignment="Left"/>
                     <TextBlock x:Name="EmptyGridText" Foreground="{DynamicResource EntryMutedFg}"
                                TextWrapping="Wrap" Margin="0,24,0,0" Visibility="Collapsed"/>
                 </StackPanel>

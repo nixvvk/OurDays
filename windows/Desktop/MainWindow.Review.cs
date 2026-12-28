@@ -1,14 +1,20 @@
 using System.IO;
+using System.Windows.Threading;
 using OurDays.Import;
 
 namespace OurDays.Desktop;
 
 /// Wires the Step 11 Fluent unified Review grid & Large preview (ImportReviewView + ImportReviewState)
-/// into MainWindow, including live tail-append from "Review selection now" without moving scroll.
+/// into MainWindow, with O(1) tick handling, debounced background state persistence, non-disruptive
+/// live tail-append from "Review selection now", and a strict Send rule that stops any running search.
 public partial class MainWindow
 {
     private ImportReviewState? reviewState;
     private ImportReviewView? reviewView;
+    private DispatcherTimer? reviewSaveTimer;
+    private bool reviewSaveDirty;
+    private readonly object reviewSaveLock = new();
+    private long searchSessionGeneration;
 
     internal ImportReviewState? ReviewState => reviewState;
     internal ImportReviewView? ReviewView => reviewView;
@@ -25,6 +31,17 @@ public partial class MainWindow
         reviewView.SendRequested += OnReviewSendRequested;
         reviewView.BackRequested += OnReviewBackRequested;
         reviewView.UseClassicRequested += OnEntryUseClassic;
+
+        reviewSaveTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
+        {
+            Interval = TimeSpan.FromMilliseconds(250)
+        };
+        reviewSaveTimer.Tick += (_, _) =>
+        {
+            reviewSaveTimer.Stop();
+            FlushReviewSaveBackground();
+        };
+        Closing += (_, _) => FlushReviewSaveSync();
     }
 
     private void AttachReviewGrid()
@@ -81,8 +98,8 @@ public partial class MainWindow
 
     private void OnReviewItemTickChanged(string id, bool ticked)
     {
-        if (reviewState == null || selection == null) return;
-        var item = reviewState.Items.FirstOrDefault(i => string.Equals(i.Id, id, StringComparison.OrdinalIgnoreCase));
+        if (reviewState == null || selection == null || reviewState.FrozenForSend) return;
+        var item = reviewState.TryGetItem(id);
         if (item == null) return;
 
         if (item.IsVideo)
@@ -94,7 +111,7 @@ public partial class MainWindow
                 else if (!ticked)
                     videoChoice.Review.Remove(item.Photo);
             }
-            SaveReviewChoices();
+            ScheduleReviewSave();
             return;
         }
 
@@ -122,42 +139,83 @@ public partial class MainWindow
             selection.Remove(item.Photo);
         }
 
-        SaveReviewChoices();
+        ScheduleReviewSave();
     }
 
-    private void SaveReviewChoices()
+    private void ScheduleReviewSave()
     {
-        if (selection == null || reviewState == null || demo != null) return;
+        if (demo != null) return;
+        reviewSaveDirty = true;
+        reviewSaveTimer?.Stop();
+        reviewSaveTimer?.Start();
+    }
+
+    private SavedAlbumState? BuildReviewSaveSnapshot()
+    {
+        if (selection == null || reviewState == null || demo != null) return null;
         try
         {
             var existing = store.Load(selection.Album.Address, selection.Album.Info.AlbumId, selection.Album.Info.Generation);
             var exported = selection.ExportState(existing).WithSendsFor(client.ConnectedMember, selection.Album.Info);
 
-            // Merge ticked unsure matches and video unticks cleanly into SavedSearchMemory.
-            var tickedItems = reviewState.Items.Where(i => reviewState.IsTicked(i.Id)).Select(i => i.Id);
+            // Sync video unticks and ticked unsure matches cleanly into SavedSearchMemory.
+            var tickedItems = reviewState.TickedIds;
             var untickedItems = reviewState.UntickedByUser;
             var synced = SavedSearchMemory.SyncUnticked(exported.Search, untickedItems, tickedItems) ?? new SavedSearchMemory();
             string[]? tickedUnsure = reviewState.TickedUnsureByUser.Count > 0
                 ? reviewState.TickedUnsureByUser.OrderBy(r => r, StringComparer.OrdinalIgnoreCase).ToArray()
                 : null;
 
-            store.Save(exported with
+            return exported with
             {
                 Media = wantedMedia,
                 LeftOutApps = SavedApps,
                 OwnStartDate = hasOwnStartDate ? LocalDay.Format(ownStartDate) : null,
                 HasOwnStartDate = hasOwnStartDate,
                 Search = synced with { Ticked = tickedUnsure }
-            });
+            };
         }
         catch (Exception ex) when (ex is ImportProblem or IOException or UnauthorizedAccessException)
         {
+            return null;
         }
     }
 
-    internal void AppendLiveLookAnswersToReview(Dictionary<string, LookAnswer> noted)
+    private void FlushReviewSaveBackground()
     {
-        if (mediaState == null || selection == null) return;
+        if (!reviewSaveDirty) return;
+        reviewSaveDirty = false;
+        var snapshot = BuildReviewSaveSnapshot();
+        if (snapshot == null) return;
+        _ = Task.Run(() =>
+        {
+            lock (reviewSaveLock)
+            {
+                try { store.Save(snapshot); }
+                catch (Exception ex) when (ex is ImportProblem or IOException or UnauthorizedAccessException) { }
+            }
+        });
+    }
+
+    internal void FlushReviewSaveSync()
+    {
+        reviewSaveTimer?.Stop();
+        if (!reviewSaveDirty) return;
+        reviewSaveDirty = false;
+        var snapshot = BuildReviewSaveSnapshot();
+        if (snapshot == null) return;
+        lock (reviewSaveLock)
+        {
+            try { store.Save(snapshot); }
+            catch (Exception ex) when (ex is ImportProblem or IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    internal void AppendLiveLookAnswersToReview(Dictionary<string, LookAnswer> noted, long generation)
+    {
+        if (generation != searchSessionGeneration || mediaState == null || selection == null) return;
+        if (reviewState?.FrozenForSend == true) return;
+
         var newSure = new List<string>();
         var newUnsure = new List<string>();
         foreach (var (rel, ans) in noted)
@@ -189,16 +247,35 @@ public partial class MainWindow
     private void OnReviewBackRequested()
     {
         if (entryState == null) return;
-        SaveReviewChoices();
+        FlushReviewSaveSync();
         if (entryState.GoBack(videosOnly: false))
             SyncEntryHostVisibility();
     }
 
+    /// One clear rule for Send while search still runs:
+    /// End the search immediately, keep all answers already saved, freeze the selection so nothing
+    /// found afterwards can join the running import, flush saved choices, and hand off cleanly to Send.
     private void OnReviewSendRequested()
     {
         if (entryState == null || reviewState == null || reviewState.SelectedTotalCount == 0) return;
-        SaveReviewChoices();
-        // Hand off to Step 4 Sending (replaced by Fluent Sending in Step 12).
+
+        // 1. Invalidate any in-flight live-search UI callbacks and freeze the selection.
+        searchSessionGeneration++;
+        reviewState.FreezeForSend();
+
+        // 2. Stop any running background search immediately so `active` is clear before Send starts.
+        if (active != null)
+        {
+            var running = active;
+            active = null;
+            try { running.Cancel(); } catch (ObjectDisposedException) { }
+        }
+        mediaState?.FinishCheck();
+
+        // 3. Flush any debounced tick saves synchronously before entering Sending.
+        FlushReviewSaveSync();
+
+        // 4. Hand off to Step 4 Sending (replaced by Fluent Sending in Step 12).
         entryState.SwitchToClassic(rememberPreference: false);
         SyncEntryHostVisibility();
         ShowStep(4);

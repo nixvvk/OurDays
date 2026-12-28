@@ -547,6 +547,40 @@ public sealed class Selection
 
     public SelectionOutcome EvaluateManualMembers(IEnumerable<Member> members) => Evaluate(members, Minimum);
 
+    /// True when this photo matches the current rules (ignoring whether the user unticked it in Review).
+    public bool MatchesCurrentRules(Photo photo)
+    {
+        if (Library.IncompleteTakeout || !CanChoose(photo) || IsBlocked(photo)) return false;
+        if (Library.IsTakeout && photo.Data.Status is Match.Ambiguous or Match.Invalid) return false;
+        if (photo.Data.People.Length == 0)
+            return IncludeUnlabelled && Album.Info.UnlabelledImport;
+        if (Rules.Count == 0) return false;
+
+        var strictMembers = EffectiveWithOthersMembers();
+        var entries = new List<EvaluationEntry>(photo.Data.People.Length);
+        bool anyIncluded = false;
+        foreach (var label in photo.Data.People)
+        {
+            if (!Rules.TryGetValue(label, out var rule)) continue;
+            if (rule.KeepOut)
+            {
+                entries.Add(new EvaluationEntry("", "exclude", false));
+                continue;
+            }
+            if (rule.Include is { } member)
+            {
+                bool withOthers = !member.IsPet && (rule.WithOthers || strictMembers.Contains(member.Id));
+                entries.Add(new EvaluationEntry(member.Id, withOthers ? "withOthers" : "include", member.IsPet));
+                if (!member.IsPet || IncludePets) anyIncluded = true;
+            }
+            else if (Album.Info.Members.FirstOrDefault(m => m.IsPet && m.Matches(label)) is { } unruledPet)
+            {
+                entries.Add(new EvaluationEntry(unruledPet.Id, "neutral", true));
+            }
+        }
+        return anyIncluded && EvaluateEntries(entries, detectedPet: false, includePets: IncludePets, minimum: Minimum) == SelectionOutcome.Ready;
+    }
+
     private SelectionOutcome Evaluate(IEnumerable<Member> members, int minimum)
     {
         var strict = EffectiveWithOthersMembers();
