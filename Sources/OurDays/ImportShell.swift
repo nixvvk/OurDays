@@ -84,6 +84,15 @@ final class ImportEntry: ObservableObject {
         page = guided ? .code : .classic
     }
 
+    func returningRoute(_ model: Wizard) -> Bool {
+        page == .library && !prefersClassic && model.returning && model.stage != .start
+    }
+
+    func returningChoices(_ model: Wizard) -> Bool {
+        returningRoute(model) && !advanced && !model.looking && model.album != nil &&
+            model.code.library == nil && model.issues.isEmpty && !model.history.unfinished
+    }
+
     func back(_ model: Wizard) {
         guard !submitting, !model.connecting else { return }
         guided = false
@@ -136,22 +145,24 @@ struct WizardView: View {
     @StateObject private var entry = ImportEntry()
 
     var body: some View {
-        if entry.page == .classic && entry.guided && !entry.advanced && model.stage == .people &&
+        let guided = (entry.page == .classic && entry.guided && !entry.advanced) || entry.returningChoices(model)
+        if guided && model.stage == .people &&
             !model.busy && !model.choosingMedia && model.issues.isEmpty && model.refused == nil &&
             !model.plainFolder && !model.history.unfinished && model.library.people.contains(where: { !$0.unnamed }) {
             FamilyPage(model: model, entry: entry)
         } else if model.returning && !model.looking && model.showMediaCheck && model.refused == nil {
             MediaPage(model: model, entry: entry)
-        } else if entry.page == .classic && entry.guided && !entry.advanced &&
+        } else if guided &&
             !model.busy && !model.choosingMedia && model.refused == nil && !model.history.unfinished &&
             (model.stage == .rules || model.showMediaCheck) {
             MediaPage(model: model, entry: entry)
         } else if entry.page == .classic || model.check != nil || model.looking ||
             (entry.page == .library && (model.stage != .start || model.showsGreeting || model.busy)) {
-            ClassicWizardView(model: model, guided: entry.guided && model.stage != .start, large: entry.large)
+            ClassicWizardView(model: model, guided: (entry.guided || entry.returningRoute(model) || model.looking) && model.stage != .start, large: entry.large)
                 .onAppear { if model.stage == .preview { model.guidedCheck = false } }
                 .onChange(of: model.stage) { _, stage in
                     if stage == .start && !entry.prefersClassic {
+                        entry.advanced = false
                         entry.guided = false
                         entry.page = .library
                     }
@@ -270,10 +281,17 @@ struct ImportStatus: View {
     }
 
     var body: some View {
-        let n = step ?? min(5, model.stage.number + 1)
+        let n = step ?? (model.looking ? 1 : min(5, model.stage.number + 1))
         let progress = previewText("Step \(n) of 5", "Крок \(n) із 5")
         let identity = n == 1 && model.connectedPerson == nil ? "" : sender + "   ·   "
-        Text(progress + "   ·   " + identity + ImportShell.build)
-            .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 4) {
+            Text(progress + "   ·   " + identity + ImportShell.build)
+            if model.returning && n > 1 && model.album != nil && model.refused == nil {
+                let labels = [previewText("Library", "Медіатека"), previewText("Album", "Альбом"),
+                              previewText("Family", "Родина"), previewText("Media", "Медіа")]
+                Text(labels.prefix(n - 1).map { "✓ " + $0 }.joined(separator: "   "))
+                    .accessibilityLabel(previewText("Completed steps", "Завершені кроки") + " " + labels.prefix(n - 1).joined(separator: ", "))
+            }
+        }.foregroundStyle(.secondary)
     }
 }

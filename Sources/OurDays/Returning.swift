@@ -220,7 +220,7 @@ struct NewPreview<Details: View>: View {
             Text(model.newDetail).foregroundStyle(.secondary)
         }
         HStack(spacing: 18) {
-            if model.returning && !model.videoOnly { QuietLink(Stage.people.label) { model.stage = .people } }
+            if model.returning && !model.videoOnly { QuietLink(previewText("Family", "Родина")) { model.stage = .people } }
             QuietLink(previewText("Import settings", "Параметри імпорту")) { model.stage = .rules }
             if model.scanningPets {
                 Text(model.petStatus)

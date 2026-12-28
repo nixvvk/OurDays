@@ -120,6 +120,8 @@ extension WizardChecks {
         precondition(Returning(reopened.history)?.action == previewText("Review unfinished import", "Переглянути незавершений імпорт"))
         await reopened.goOnLooking { reopened.album = album }
         precondition(reopened.stage == .preview && reopened.newDetail.contains(Returning.resume) && reopened.recoveringImport && !reopened.showsReview && reopened.history.pending?.id == "overnight")
+        let route = ImportEntry()
+        precondition(route.returningRoute(reopened) && !route.returningChoices(reopened))
         print("Whole library through Preview and reopened overnight import reached", reopened.stage)
     }
 
@@ -158,6 +160,12 @@ extension WizardChecks {
         var w = try await look([mia, alex], [sent, new])
         precondition(w.stage == .preview && w.reviewed && w.newPhotos == [new] && !w.nothingNew && w.hasTransfer && w.memberProblem == nil)
         precondition(w.policy.startDate == day && w.newTitle.contains("1") && w.newDetail.contains("2025"))
+        let route = ImportEntry()
+        precondition(route.returningRoute(w) && route.returningChoices(w))
+        route.advanced = true
+        precondition(!route.returningChoices(w))
+        route.prefersClassic = true
+        precondition(!route.returningRoute(w))
         // People and Rules are one click away, and lead back.
         w.stage = .people
         await w.continueFromPeople()
