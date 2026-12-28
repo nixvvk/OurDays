@@ -156,19 +156,44 @@ let tables = """
 CREATE TABLE ZASSET(Z_PK,ZKIND,ZTRASHEDSTATE,ZHIDDEN,ZKINDSUBTYPE,ZAVALANCHEUUID,ZLIBRARYSCOPE,ZCLOUDPLACEHOLDERKIND);
 CREATE TABLE ZDETECTEDFACE(ZASSETFORFACE,ZPERSONFORFACE,ZDETECTIONTYPE);
 CREATE TABLE ZPERSON(Z_PK,ZPERSONUUID,ZFULLNAME,ZDISPLAYNAME);
-INSERT INTO ZPERSON VALUES(1,'id-secret','never-serialize',NULL),(2,'anonymous',NULL,NULL);
-INSERT INTO ZASSET VALUES(1,0,0,0,2,'burst',NULL,3),(2,0,0,0,10,NULL,1,0),(3,0,0,1,0,NULL,0,0),(4,1,0,0,0,NULL,NULL,0);
-INSERT INTO ZDETECTEDFACE VALUES(1,1,3),(1,2,1),(1,2,1),(2,2,1);
+INSERT INTO ZPERSON VALUES(1,'id-secret','never-serialize',NULL),(2,'anonymous',NULL,NULL),(3,'id-person',NULL,'Display Name');
+INSERT INTO ZASSET VALUES
+  (1,0,0,0,2,'burst',NULL,3),(2,0,0,0,10,NULL,1,0),(3,0,0,1,0,NULL,0,0),
+  (4,1,0,0,0,NULL,NULL,0),(5,1,0,0,0,NULL,NULL,0),(6,1,0,0,0,NULL,NULL,0),
+  (7,1,0,0,0,NULL,NULL,0),(8,1,0,1,0,NULL,NULL,0),(9,1,1,0,0,NULL,NULL,0);
+INSERT INTO ZDETECTEDFACE VALUES
+  (1,1,3),(1,2,1),(1,2,1),(2,2,1),
+  (4,3,1),(4,2,1),(5,2,1),(6,1,3),(8,3,1),(9,3,1);
 """
 precondition(sqlite3_exec(checkDB,tables,nil,nil,nil) == SQLITE_OK)
 sqlite3_close(checkDB)
 let check = LibraryCheck.run(package: pkg)
 precondition(check.failedCheck == 0 && check.layout == 2 && check.photos == 3 && check.visibleStills == 2)
-precondition(check.largestUnnamed == [2] && check.petCards == 1 && check.screenshots == 1)
+precondition(check.videos == 5 && check.visibleVideos == 4 && check.videosWithFaces == 2 && check.namedVideos == 1)
+precondition(check.hidden == 2 && check.largestUnnamed == [2] && check.petCards == 1 && check.screenshots == 1)
 precondition(check.livePhotos == 1 && check.bursts == 1 && check.cloudOnlyEstimate == 1 && check.sharedItems == 1)
 let reportJSON = try JSONSerialization.jsonObject(with: check.json) as! Dict
 precondition(reportJSON.values.allSatisfy { $0 is NSNumber || $0 is [NSNumber] })
 precondition(LibraryCheck.run(package: work).failedCheck == 1)
+
+// Legacy layout (layout 1: ZASSET / ZPERSON, no ZDETECTIONTYPE column) also counts video faces and named videos.
+let legacyPkg = work.appendingPathComponent("Legacy.photoslibrary")
+try FileManager.default.createDirectory(at: legacyPkg.appendingPathComponent("database"), withIntermediateDirectories: true)
+var legacyDB: OpaquePointer?
+precondition(sqlite3_open(legacyPkg.appendingPathComponent("database/Photos.sqlite").path, &legacyDB) == SQLITE_OK)
+let legacyTables = """
+CREATE TABLE ZASSET(Z_PK,ZKIND,ZTRASHEDSTATE,ZHIDDEN,ZKINDSUBTYPE,ZAVALANCHEUUID);
+CREATE TABLE ZDETECTEDFACE(ZASSET,ZPERSON);
+CREATE TABLE ZPERSON(Z_PK,ZPERSONUUID,ZFULLNAME,ZDISPLAYNAME);
+INSERT INTO ZPERSON VALUES(1,'p-one','Alex',NULL),(2,'p-two',NULL,NULL);
+INSERT INTO ZASSET VALUES(1,1,0,0,0,NULL),(2,1,0,0,0,NULL),(3,1,0,0,0,NULL);
+INSERT INTO ZDETECTEDFACE VALUES(1,1),(2,2),(2,NULL);
+"""
+precondition(sqlite3_exec(legacyDB, legacyTables, nil, nil, nil) == SQLITE_OK)
+sqlite3_close(legacyDB)
+let legacyCheck = LibraryCheck.run(package: legacyPkg)
+precondition(legacyCheck.failedCheck == 0 && legacyCheck.layout == 1 && legacyCheck.videos == 3 && legacyCheck.visibleVideos == 3)
+precondition(legacyCheck.videosWithFaces == 2 && legacyCheck.namedVideos == 1 && legacyCheck.petCards == -1)
 print("Numbers-only library report passed")
 
 let storage = try HistoryFile(package: pkg, root: work)

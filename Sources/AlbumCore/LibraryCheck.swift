@@ -9,6 +9,8 @@ public struct LibraryCheck: Codable, Sendable {
     public var libraryItems = -1
     public var photos = -1
     public var visibleStills = -1
+    public var videos = -1
+    public var visibleVideos = -1
     public var hidden = -1
     public var screenshots = -1
     public var livePhotos = -1
@@ -16,6 +18,8 @@ public struct LibraryCheck: Codable, Sendable {
     public var sharedItems = -1
     public var namedCards = -1
     public var namedPhotos = -1
+    public var videosWithFaces = -1
+    public var namedVideos = -1
     public var unnamedGroups = -1
     public var largestUnnamed: [Int] = []
     public var petCards = -1
@@ -92,14 +96,14 @@ public struct LibraryCheck: Codable, Sendable {
             let suffix = modern ? "FORFACE" : ""
             result.failedCheck = 3
             let totals = try query("""
-             SELECT COUNT(*), SUM(ZKIND=0), SUM(ZKIND=0 AND ZHIDDEN=0), SUM(ZHIDDEN=1),
-                    SUM(ZKIND=0 AND ZKINDSUBTYPE=10), SUM(ZKIND=0 AND ZKINDSUBTYPE=2),
+             SELECT COUNT(*), SUM(ZKIND=0), SUM(ZKIND=0 AND ZHIDDEN=0), SUM(ZKIND=1), SUM(ZKIND=1 AND ZHIDDEN=0),
+                    SUM(ZHIDDEN=1), SUM(ZKIND=0 AND ZKINDSUBTYPE=10), SUM(ZKIND=0 AND ZKINDSUBTYPE=2),
                     COUNT(DISTINCT NULLIF(ZAVALANCHEUUID,''))
              FROM ZASSET WHERE ZTRASHEDSTATE=0
              """)[0]
             result.libraryItems = totals[0]; result.photos = totals[1]; result.visibleStills = totals[2]
-            result.hidden = totals[3]; result.screenshots = totals[4]
-            result.livePhotos = totals[5]; result.bursts = totals[6]
+            result.videos = totals[3]; result.visibleVideos = totals[4]; result.hidden = totals[5]
+            result.screenshots = totals[6]; result.livePhotos = totals[7]; result.bursts = totals[8]
             if try has("ZASSET","ZLIBRARYSCOPE") {
                 result.sharedItems = try query("SELECT COUNT(*) FROM ZASSET WHERE ZTRASHEDSTATE=0 AND ZLIBRARYSCOPE>0")[0][0]
             }
@@ -115,9 +119,22 @@ public struct LibraryCheck: Codable, Sendable {
             let named = "COALESCE(NULLIF(TRIM(p.ZFULLNAME),''), NULLIF(TRIM(p.ZDISPLAYNAME),'')) IS NOT NULL"
             let pair = try query("SELECT COUNT(DISTINCT p.ZPERSONUUID),COUNT(DISTINCT a.Z_PK) \(join) AND \(named)")[0]
             result.namedCards = pair[0]; result.namedPhotos = pair[1]
-            if try has("ZDETECTEDFACE","ZDETECTIONTYPE") {
+            let hasDetectionType = try has("ZDETECTEDFACE","ZDETECTIONTYPE")
+            if hasDetectionType {
                 result.petCards = try query("SELECT COUNT(DISTINCT p.ZPERSONUUID) \(join) AND \(named) AND f.ZDETECTIONTYPE IN (3,4)")[0][0]
             }
+            let videoJoin = """
+             FROM ZDETECTEDFACE f JOIN ZASSET a ON a.Z_PK=f.ZASSET\(suffix)
+             LEFT JOIN ZPERSON p ON p.Z_PK=f.ZPERSON\(suffix)
+             WHERE a.ZTRASHEDSTATE=0 AND a.ZHIDDEN=0 AND a.ZKIND=1
+             """
+            let humanFace = hasDetectionType ? " AND COALESCE(f.ZDETECTIONTYPE, 1) NOT IN (3, 4)" : ""
+            let videoPair = try query("""
+             SELECT COUNT(DISTINCT a.Z_PK),
+                    COUNT(DISTINCT CASE WHEN \(named) THEN a.Z_PK END)
+             \(videoJoin)\(humanFace)
+             """)[0]
+            result.videosWithFaces = videoPair[0]; result.namedVideos = videoPair[1]
             result.failedCheck = 5
             let sizes = try query("""
                 SELECT COUNT(DISTINCT a.Z_PK) \(join) AND NOT (\(named))
