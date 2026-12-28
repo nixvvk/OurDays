@@ -72,6 +72,12 @@ extension Wizard {
         wizard.sendVideos(from: "WhatsApp", false)
         precondition(wizard.videos?.ready.count == 3, "Only the preview has these ticks")
         wizard.stage = .preview
+        try wizard.loadReview()
+        for clip in clips { wizard.toggleReview(.video(clip)) }
+        try wizard.loadReview()
+        precondition(!wizard.hasTransfer && wizard.reviewedClips.isEmpty)
+        for clip in clips { wizard.toggleReview(.video(clip)) }
+        precondition(wizard.reviewedClips.count == 3)
         wizard.sendVideos(from: "WhatsApp", false)
         precondition(wizard.videos?.ready.count == 1 && wizard.hasTransfer && wizard.policy == wizard.history.policy)
         let kept = try store.load().policy.leftOutApps

@@ -104,7 +104,7 @@ extension Wizard {
         let missed: [Shot], looks = store.looks
         do { missed = try takeFound() } catch { message = error.localizedDescription; return }
         let approved = plan.ready, transferSelection = videoOnly ? [] : toSend
-        let clips = videoEnabled ? (videos?.ready ?? []) : []
+        let clips = videoEnabled ? reviewedClips : []
         let people = library.people, settings = policy, network = download
         let videoFiles = fileVideos, input = fileSource
         do {
@@ -142,7 +142,9 @@ extension Wizard {
                 }, update: update)
                 session.allowBackground = clips.isEmpty
                 session.gone = now?.gone ?? 0
-                result = try await session.run(now?.shots ?? transferSelection, expected: album)
+                let selected = Set(transferSelection.map(\.id))
+                let verified = now?.shots.filter { selected.contains($0.id) } ?? transferSelection
+                result = try await session.run(verified, expected: album)
             }
             guard !clips.isEmpty else { return result }
             try store.photosDone(result)
@@ -307,7 +309,7 @@ struct AlbumResult: View {
                 }
             }
             if model.sendStopped && !model.exporting && !model.history.processingOnAlbum && progress.received + progress.resolved == 0 {
-                Text(previewText("Nothing was sent.", "Нічого не надіслано.")).font(.headline)
+                Text(previewText("No files confirmed by the album yet.", "Альбом ще не підтвердив жодного файлу.")).font(.headline)
             } else { counts }
             if progress.gone > 0 {
                 row(previewText("No longer in Photos, or kept out by your rules now", "Уже немає у Фото або тепер виключено правилами"), progress.gone)

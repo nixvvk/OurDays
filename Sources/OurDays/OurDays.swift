@@ -74,6 +74,7 @@ extension Rule {
 struct ClassicWizardView: View {
     @ObservedObject var model: Wizard
     let guided: Bool
+    var large = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -114,8 +115,10 @@ struct ClassicWizardView: View {
                     Spacer()
                 } else if let problem = model.refused {
                     ScrollView { VStack(alignment: .leading, spacing: 18) { NotSentPage(model: model, problem: problem) }.frame(maxWidth: .infinity, alignment: .leading) }
-                    Divider()
-                    Button(previewText("Start over", "Почати спочатку")) { model.reset() }.buttonStyle(.plain).controlSize(.large).disabled(model.connecting)
+                    if !model.recoveringImport {
+                        Divider()
+                        Button(previewText("Start over", "Почати спочатку")) { model.reset() }.buttonStyle(.plain).controlSize(.large).disabled(model.connecting)
+                    }
                 } else {
                     if (model.stage == .people || model.stage == .preview), model.library.pendingIndexCount > 0 {
                         let count = model.library.pendingIndexCount
@@ -152,7 +155,12 @@ struct ClassicWizardView: View {
                     }
                     case .preview: ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
-                            if model.returning { NewPreview(model: model) { allPreview } } else { allPreview }
+                            if model.showsReview {
+                                ReviewGrid(model: model).disabled(model.comparing || model.exporting)
+                            }
+                            if model.returning || model.showsReview {
+                                NewPreview(model: model) { allPreview }
+                            } else { allPreview }
                         }
                     }
                     case .result:
@@ -168,7 +176,7 @@ struct ClassicWizardView: View {
             .foregroundStyle(ink)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .font(.system(size: 14))
+        .font(.system(size: large && model.stage == .preview ? 19 : 14))
         .frame(minWidth: 928, minHeight: 678)
         .background(paper).tint(pine)
         .sheet(isPresented: Binding(get: { model.check != nil }, set: { if !$0 { model.check = nil } })) {
@@ -250,7 +258,7 @@ struct ClassicWizardView: View {
     }
 
     @ViewBuilder private var allPreview: some View {
-        if !model.returning { VideoCheckNote(model: model) }
+        if !model.returning && !model.showsReview { VideoCheckNote(model: model) }
         if let videos = model.videos { VideoSummary(preview: videos, files: model.fileVideos, model: model) }
         if !model.videoOnly { preview }
     }
@@ -615,11 +623,11 @@ struct ClassicWizardView: View {
 
     private var preview: some View {
         Group {
-            title(previewText("\(model.plan.ready.count.formatted()) photos selected.", "Вибрано фото · \(model.plan.ready.count.formatted())"),
+            title(previewText("\(model.reviewedPhotos.count.formatted()) photos selected.", "Вибрано фото · \(model.reviewedPhotos.count.formatted())"),
                   model.acceptsUnlabelled || model.sendsNameless ? previewText("Photos without names go to the album for private review.", "Фото без імен надійдуть до альбому на приватну перевірку.") :
                   previewText("\(model.plan.unnamed.formatted()) contain unnamed faces detected in the index.", "Фото з обличчями без імен · \(model.plan.unnamed.formatted())"))
             if !model.demo && model.source?.takeout == nil && !model.videoOnly {
-                if !model.returning { FamilySearchBox(model: model) }
+                if !model.returning && !model.showsReview { FamilySearchBox(model: model) }
                 DatedLeftOutNote(model: model)
             }
             VStack(spacing: 9) {
@@ -681,7 +689,7 @@ struct ClassicWizardView: View {
                 note(previewText("Run a simulation with synthetic records. No Photos access, files or uploads.", "Змоделюйте імпорт на вигаданих даних. Без доступу до «Фотографій», запису файлів і надсилання."))
             } else {
                 if model.album != nil && !model.plan.ready.isEmpty { comparisonPanel }
-                if !model.plan.ready.isEmpty {
+                if model.reviewChoices == nil && !model.plan.ready.isEmpty {
                     Text(previewText("A sample of recent matches", "Приклади останніх збігів")).font(.headline)
                     ScrollView(.horizontal) {
                         HStack(spacing: 6) {
@@ -711,7 +719,7 @@ struct ClassicWizardView: View {
             title(model.exporting ? previewText("Preparing your selection…", "Підготовка вибраного…") : r.stopped ? previewText("Preparation stopped.", "Підготовку зупинено.") :
                     model.demo ? previewText("Simulation complete.", "Моделювання завершено.") : previewText("Local preparation finished.", "Локальну підготовку завершено."),
                   model.demo ? previewText("No files were created.", "Файлів не створено.") : previewText("No photos were uploaded. Your originals are untouched.", "Фото не надіслано. Оригінали залишилися без змін."))
-            ProgressView(value: Double(r.completed), total: Double(max(1, r.completed, model.plan.ready.count)))
+            ProgressView(value: Double(r.completed), total: Double(max(1, r.completed, model.reviewedPhotos.count)))
             total(model.demo ? previewText("Simulated copies", "Копій у прикладі") : previewText("Files prepared", "Підготовлено файлів"), r.written)
             total(previewText("Unavailable or failed files", "Недоступні файли й помилки"), r.failed)
             if let folder = r.folder {
@@ -723,10 +731,14 @@ struct ClassicWizardView: View {
 
     private var footer: some View {
         HStack {
-            if model.stage != .start && !model.exporting {
+            if model.stage != .start && !model.exporting && !model.recoveringImport {
                 Button(previewText("Start over", "Почати спочатку")) { model.reset() }.buttonStyle(.plain)
             }
             Spacer()
+            if model.stage == .preview && model.showsReview {
+                Text(previewText("Originals can include dates and locations.", "Оригінали можуть містити дати й місця зйомки."))
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             VideoHint(model: model)
             if model.stage != .start && model.stage != .result && model.stage != .people && !(model.returning && model.stage == .preview) && !(model.videoOnly && model.stage == .rules) {
                 Button(previewText("Back", "Назад")) { model.stage = Stage.allCases[model.stage.number - 2] }
@@ -751,13 +763,13 @@ struct ClassicWizardView: View {
             case .preview where model.nothingNew: EmptyView()
             case .preview:
                 if model.album != nil {
-                    Button(!model.history.unfinished ? (model.videos == nil ? previewText("Send to album", "Надіслати до альбому") : previewText("Start", "Почати")) : previewText("Resume import", "Продовжити імпорт")) { model.confirmSend() }
+                    Button(!model.history.unfinished ? (model.showsReview || model.videos == nil ? previewText("Send to album", "Надіслати до альбому") : previewText("Start", "Почати")) : previewText("Resume import", "Продовжити імпорт")) { model.confirmSend() }
                         .buttonStyle(.borderedProminent)
                         .disabled(model.history.processingOnAlbum || model.comparing || !model.allowed || model.memberProblem != nil || !model.hasTransfer || model.checksVideos)
                 }
                 if !model.videoOnly && !model.returning {
                     Button(model.demo ? previewText("Run simulation", "Змоделювати") : previewText("Local copies…", "Локальні копії…")) { model.startExport() }
-                        .disabled(model.plan.ready.isEmpty || !model.allowed)
+                        .disabled(model.reviewedPhotos.isEmpty || !model.allowed)
                 }
             default:
                 Button(model.stage == .rules ? previewText("Preview", "Попередній перегляд") : previewText("Continue", "Далі")) {
@@ -808,55 +820,5 @@ private struct PersonRow: View {
                 }
             }.padding(3).background(.black.opacity(0.05), in: RoundedRectangle(cornerRadius: 9))
         }.padding(.vertical, 8)
-    }
-}
-
-private final class Thumbnail: ObservableObject {
-    @Published var image: NSImage?
-}
-
-struct LocalThumbnail: View {
-    let id: String
-    var region: PeopleIndex.Region?
-    let since: Date?
-    var takeout: TakeoutLibrary?
-    var includingArchived = false
-    var side: CGFloat = 72, cloud = false
-    var initials: String?
-    @StateObject private var thumbnail = Thumbnail()
-    /// For pictures of the window with invented photos.
-    @MainActor static var drawn: ((String) -> NSImage?)?
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 8).fill(pine.opacity(0.1))
-            if let image = thumbnail.image ?? Self.drawn?(id) { Image(nsImage: image).resizable().scaledToFill() }
-            else if let initials { Text(initials).fontWeight(.medium) }
-            else { Image(systemName: "photo").foregroundStyle(.secondary) }
-        }
-        .frame(width: side, height: side).clipShape(RoundedRectangle(cornerRadius: 8))
-        .onAppear {
-            if let takeout {
-                Task {
-                    let picture = await Task.detached { try? takeout.thumbnail(id, size: Int(side * 2) + 16, includingArchived: includingArchived) }.value
-                    if let picture { thumbnail.image = NSImage(cgImage: picture, size: .zero) }
-                }
-                return
-            }
-            guard let asset = SourceLibrary.visibleAsset(id) else { return }
-            if let since, asset.creationDate.map({ $0 >= since }) != true { return }
-            let options = PHImageRequestOptions()
-            options.isNetworkAccessAllowed = cloud
-            let size: CGFloat = region == nil ? side * 2 + 16 : 960
-            PHImageManager.default().requestImage(for: asset, targetSize: CGSize(width: size, height: size),
-                                                  contentMode: region == nil ? .aspectFill : .aspectFit, options: options) { item, _ in
-                guard let item else { return }
-                DispatchQueue.main.async {
-                    guard let region else { thumbnail.image = item; return }
-                    guard let cg = item.cgImage(forProposedRect: nil, context: nil, hints: nil),
-                          let face = cg.cropping(to: region.crop(width: cg.width, height: cg.height)) else { return }
-                    thumbnail.image = NSImage(cgImage: face, size: .zero)
-                }
-            }
-        }
     }
 }

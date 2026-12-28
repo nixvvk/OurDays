@@ -10,7 +10,7 @@ extension Wizard {
             (policy.minimum == 1 || album?.minimumMembers == true)
     }
     var hasTransfer: Bool {
-        (!videoOnly && (!toSend.isEmpty || (search?.sends ?? 0) > 0)) || (videoEnabled && videos?.ready.isEmpty == false)
+        (!videoOnly && (!toSend.isEmpty || (search?.sends ?? 0) > 0)) || (videoEnabled && !reviewedClips.isEmpty)
     }
 
     func chooseMedia() async {
@@ -147,7 +147,7 @@ struct VideoSummary: View {
     }
 
     var body: some View {
-        let items = preview.ready
+        let items = model?.reviewedClips ?? preview.ready
         let cloud = preview.cloud
         let minutes = Int(ceil(items.reduce(0) { $0 + ($1.seconds ?? 0) } / 60))
         let noLength = preview.noLength, more = items.contains { $0.seconds == nil } ? "+" : ""

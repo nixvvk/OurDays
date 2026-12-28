@@ -146,7 +146,7 @@ struct WizardView: View {
             MediaPage(model: model, entry: entry)
         } else if entry.page == .classic || model.check != nil || model.looking ||
             (entry.page == .library && (model.stage != .start || model.showsGreeting || model.busy)) {
-            ClassicWizardView(model: model, guided: entry.guided && model.stage != .start)
+            ClassicWizardView(model: model, guided: entry.guided && model.stage != .start, large: entry.large)
                 .onAppear { if model.stage == .preview { model.guidedCheck = false } }
                 .onChange(of: model.stage) { _, stage in
                     if stage == .start && !entry.prefersClassic {

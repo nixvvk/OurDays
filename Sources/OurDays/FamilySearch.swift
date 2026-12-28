@@ -93,14 +93,14 @@ struct FamilySearch: Equatable {
     }
 }
 
-private let familyTile: CGFloat = 150
 
 /// The box "Also find my family in photos without names" and everything that belongs to it.
 struct FamilySearchNote<Picture: View>: View {
+    @StateObject private var display = ReviewDisplay()
     @Binding var search: FamilySearch
     let turn: (Bool) -> Void, look: (_ inWholeLibrary: Bool) -> Void, load: (_ fromCloud: Bool) -> Void
     /// A picture of a photo on this Mac: a tile, or as large as there is room.
-    @ViewBuilder let picture: (_ id: String, _ large: Bool) -> Picture
+    @ViewBuilder let picture: (_ id: String, _ large: Bool, _ side: CGFloat) -> Picture
 
     private func quiet(_ text: String) -> some View {
         Text(text).foregroundStyle(wizardMuted).fixedSize(horizontal: false, vertical: true)
@@ -160,11 +160,14 @@ struct FamilySearchNote<Picture: View>: View {
         if search.open {
             quiet(previewText("The album saw a face like one in your family, but it is not sure. Click a photo to see it large, and tick those that belong in the album. They wait there in Sort imports. All others stay on this Mac.",
                               "Альбом побачив обличчя, схоже на когось із вашої родини, але не впевнений. Натисніть фото, щоб побачити його великим, і позначте ті, які мають бути в альбомі. Там вони чекатимуть у розділі «Розібрати імпорт». Решта залишиться на цьому Mac."))
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: familyTile), alignment: .leading)], alignment: .leading, spacing: 10) {
+            Slider(value: $display.width, in: 155...335) {
+                Text(previewText("Photo size", "Розмір фото"))
+            }.frame(maxWidth: 310)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: display.width), alignment: .leading)], alignment: .leading, spacing: 10) {
                 ForEach(search.unsure, id: \.self) { id in choice(id) }
             }
             .sheet(isPresented: Binding(get: { search.large != nil }, set: { if !$0 { search.large = nil } })) {
-                if let id = search.large { FamilyPhoto(search: $search, id: id) { picture($0, true) } }
+                if let id = search.large { FamilyPhoto(search: $search, id: id) { picture($0, true, display.width) } }
             }
         }
     }
@@ -172,7 +175,7 @@ struct FamilySearchNote<Picture: View>: View {
     private func choice(_ id: String) -> some View {
         let chosen = search.chosen.contains(id)
         return Button { search.large = id } label: {
-            picture(id, false).overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(wizardAccent, lineWidth: chosen ? 4 : 0) }
+            picture(id, false, display.width).overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(wizardAccent, lineWidth: chosen ? 4 : 0) }
         }
         .buttonStyle(.plain)
         .accessibilityLabel(previewText("Photo that perhaps shows your family. See it large", "Фото, на якому, можливо, ваша родина. Показати великим"))
@@ -226,7 +229,7 @@ struct FamilyPhoto<Picture: View>: View {
 }
 
 @MainActor
-private final class LargePicture: ObservableObject {
+final class LargePicture: ObservableObject {
     @Published var image: NSImage?
     @Published var missing = false
 }
@@ -235,6 +238,8 @@ private final class LargePicture: ObservableObject {
 struct LocalPhoto: View {
     let id: String
     var cloud = false
+    var takeout: TakeoutLibrary?
+    var includingArchived = false
     @StateObject private var shown = LargePicture()
 
     var body: some View {
@@ -245,6 +250,14 @@ struct LocalPhoto: View {
         }
         .onAppear {
             guard LocalThumbnail.drawn == nil else { return }
+            if let takeout {
+                Task {
+                    let picture = await Task.detached { try? takeout.thumbnail(id, size: 1800, includingArchived: includingArchived) }.value
+                    if let picture { shown.image = NSImage(cgImage: picture, size: .zero) }
+                    else { shown.missing = true }
+                }
+                return
+            }
             guard let asset = SourceLibrary.visibleAsset(id) else { shown.missing = true; return }
             let options = PHImageRequestOptions()
             options.isNetworkAccessAllowed = cloud
@@ -290,10 +303,10 @@ struct FamilySearchBox: View {
 
     private var note: some View {
         FamilySearchNote(search: Binding(get: { model.search ?? FamilySearch() }, set: { if model.search != nil { model.search = $0 } }),
-                         turn: model.searchFamily, look: model.searchWhole, load: model.searchCloud) { id, large in
+                         turn: model.searchFamily, look: model.searchWhole, load: model.searchCloud) { id, large, side in
             let cloud = model.search?.fromCloud == true
             if large { LocalPhoto(id: id, cloud: cloud) }
-            else { LocalThumbnail(id: id, since: nil, takeout: model.source?.takeout, includingArchived: model.policy.includesArchived, side: familyTile, cloud: cloud) }
+            else { LocalThumbnail(id: id, since: nil, takeout: model.source?.takeout, includingArchived: model.policy.includesArchived, side: side, cloud: cloud) }
         }
     }
 }

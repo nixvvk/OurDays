@@ -88,11 +88,11 @@ extension Wizard {
         if stage != .preview { stage = .rules }
     }
 
-    var newPhotos: [Shot] { videoOnly ? [] : history.unsent(plan.ready) }
-    var newVideos: Int { videos?.ready.count ?? 0 }
+    var newPhotos: [Shot] { videoOnly ? [] : history.unsent(reviewedPhotos) }
+    var newVideos: Int { reviewedClips.count }
     /// Only when this is known for all files that were asked for.
     var nothingNew: Bool {
-        returning && stage == .preview && !history.unfinished && !scanningPets && newPhotos.isEmpty && newVideos == 0 && (search?.sends ?? 0) == 0
+        returning && stage == .preview && !history.unfinished && !scanningPets && reviewCandidates.isEmpty && (videos?.ready.isEmpty ?? true) && (search?.sends ?? 0) == 0
             && search?.isRunning != true && search?.state != .checking && videoCheck == nil
     }
 
@@ -155,23 +155,19 @@ struct NewPreview<Details: View>: View {
     @ViewBuilder let details: () -> Details
 
     var body: some View {
-        PageTitle(model.newTitle, model.newDetail)
-        HStack(spacing: 18) {
-            if !model.videoOnly { QuietLink(Stage.people.label) { model.stage = .people } }
-            QuietLink(Stage.rules.label) { model.stage = .rules }
-        }.disabled(model.scanningPets || model.comparing)
-        if !model.videoOnly {
-            let photos = model.newPhotos
-            if !photos.isEmpty {
-                ScrollView(.horizontal) {
-                    HStack(spacing: 6) {
-                        ForEach(photos.prefix(7), id: \.id) {
-                            LocalThumbnail(id: $0.id, since: model.policy.startDate, takeout: model.source?.takeout, includingArchived: model.policy.includesArchived)
-                        }
-                    }
-                }
-            }
+        if model.returning && (model.nothingNew || !model.showsReview) {
+            PageTitle(model.newTitle, model.newDetail)
+        } else if model.returning {
+            Text(model.newDetail).foregroundStyle(.secondary)
         }
+        HStack(spacing: 18) {
+            if model.returning && !model.videoOnly { QuietLink(Stage.people.label) { model.stage = .people } }
+            QuietLink(previewText("Import settings", "Параметри імпорту")) { model.stage = .rules }
+            if model.scanningPets {
+                Text(model.petStatus)
+                Button(previewText("Skip search", "Пропустити пошук")) { model.skipPetSearch() }
+            }
+        }.disabled(model.comparing)
         VideoCheckNote(model: model)
         if model.newVideos > 0 {
             Text(videosGoTo(model.newVideos, albumAdds: model.album?.video?.keepOut == true))
@@ -181,19 +177,24 @@ struct NewPreview<Details: View>: View {
                 Text(previewText("Videos that are only in iCloud and stay out: \(videos.unavailable). You can allow the download in Rules.",
                                  "Відео, які є лише в iCloud і не будуть надіслані: \(videos.unavailable). Завантаження можна дозволити в «Правилах»."))
             }
-            if videos.estimatedBytes > videos.limits.freeBytes {
+            if model.reviewedClips.reduce(0, { $0 + ($1.bytes ?? 0) }) > videos.limits.freeBytes {
                 Text(previewText("Space on the album may run out. Choose a shorter date range in Rules.", "В альбомі може забракнути місця. Скоротіть період у «Правилах».")).foregroundStyle(.orange)
             }
         }
         if let problem = model.memberProblem { Text(problem).foregroundStyle(.orange) }
         if !model.videoOnly {
-            LatePhotosLine(model: model) {
-                model.includeLatePhotos()
-                model.stage = .rules
-                Task { await model.preview() }
+            if model.returning {
+                LatePhotosLine(model: model) {
+                    model.includeLatePhotos()
+                    model.stage = .rules
+                    Task { await model.preview() }
+                }
             }
-            FamilySearchBox(model: model)
+            if model.source?.takeout == nil { FamilySearchBox(model: model) }
             if model.search == nil && model.source?.takeout == nil { DatedLeftOutNote(model: model) }
+        }
+        if let issue = model.source?.takeout?.transferIssue(for: model.policy) {
+            Text(issue.localizedDescription).foregroundStyle(wizardWarning)
         }
         DisclosureGroup(previewText("Details", "Докладніше")) {
             VStack(alignment: .leading, spacing: 16) { details() }.padding(.top, 8)
