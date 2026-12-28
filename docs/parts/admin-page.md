@@ -3,7 +3,7 @@ title: Admin page
 summary: Every section and button of the admin page (admin.html), what each one changes, whether it can be undone, and what needs sign-in.
 type: part
 audience: [family, developer, agent]
-sources: [album/dist/admin.html, album/dist/admin.js, album/dist/admin-setup.js, album/dist/admin-welcome.js, album/dist/admin-overview.js, album/dist/admin-overview.css, album/hosting/unreadable_files.py, album/dist/admin-tell-us.js, album/hosting/tell_us.py, album/dist/admin-family.js, album/dist/admin-family.css, album/dist/admin-videos.js, album/dist/admin-video-people.js, album/dist/admin-held-names.js, album/dist/admin-own-adds.js, album/dist/admin-short-home.js, album/dist/admin-held-dates.js, album/dist/admin-import-people.js, album/hosting/held_names.py, album/hosting/own_adds.py, album/hosting/video_people.py, album/dist/admin-space.js, album/dist/admin-counts.js, album/dist/admin.css, album/dist/admin-videos.css, album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/video_review.py, album/hosting/video_album.py, album/hosting/trip_questions.py, album/locales/uk-admin.tsv, album/test_admin.py, album/test_admin_review.py, album/test_admin_training.py, album/test_admin_people.py, album/test_admin_naming.py, album/test_admin_series.py, album/test_admin_stacks.py, album/test_admin_covers.py, album/test_admin_inbox.py, album/test_admin_pages.py, album/test_admin_highlights.py, album/test_admin_db.py, album/test_uploads.py, album/test_admin_tokens.cjs, album/config/README.md, album/hosting/date_edits.py, album/hosting/highlights.py, album/hosting/old_prints.py, album/hosting/pet_review.py, album/hosting/home_rules.py, album/hosting/home_refs.py, album/hosting/trip_places.py]
+sources: [album/dist/admin.html, album/dist/admin.js, album/dist/admin-setup.js, album/dist/admin-welcome.js, album/dist/admin-overview.js, album/dist/admin-overview.css, album/hosting/unreadable_files.py, album/dist/admin-tell-us.js, album/hosting/tell_us.py, album/dist/admin-family.js, album/dist/admin-family.css, album/dist/admin-videos.js, album/dist/admin-video-people.js, album/dist/admin-held-names.js, album/dist/admin-own-adds.js, album/dist/admin-short-home.js, album/dist/admin-held-dates.js, album/dist/admin-aside.js, album/hosting/aside.py, album/dist/admin-import-people.js, album/hosting/held_names.py, album/hosting/own_adds.py, album/hosting/video_people.py, album/dist/admin-space.js, album/dist/admin-counts.js, album/dist/admin.css, album/dist/admin-videos.css, album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/video_review.py, album/hosting/video_album.py, album/hosting/trip_questions.py, album/locales/uk-admin.tsv, album/test_admin.py, album/test_admin_review.py, album/test_admin_training.py, album/test_admin_people.py, album/test_admin_naming.py, album/test_admin_series.py, album/test_admin_stacks.py, album/test_admin_covers.py, album/test_admin_inbox.py, album/test_admin_pages.py, album/test_admin_highlights.py, album/test_admin_db.py, album/test_uploads.py, album/test_admin_tokens.cjs, album/config/README.md, album/hosting/date_edits.py, album/hosting/highlights.py, album/hosting/old_prints.py, album/hosting/pet_review.py, album/hosting/home_rules.py, album/hosting/home_refs.py, album/hosting/trip_places.py]
 verified: 8aacec4d
 ---
 
@@ -187,7 +187,7 @@ Two more lists hold videos that are in the album already and that the family can
 
 "Nobody is named in this video yet" means that the checks found nothing and only the names are missing. **Add videos without names** adds these videos without names, up to 12 at a time, and **Undo all** takes them back while the page stays open. After a reload each step is undone on its own. A held video, or a copy of a hidden one, is never part of it. Videos from an import that asked for two family members are not listed at first: the page says how many wait for names. **Show them** lists them after all others. An administrator can add one, or all of them on the page with a button of their own. The page says that the rule of two is not checked for these. The other way is to name two people in the video, in Recognition under **Faces in videos**: it then goes into its event by itself. **Add videos without names** never includes them.
 
-The files of a video that was set aside are deleted after 30 days, because one can have 4 GB.
+The files of a video that was set aside are deleted after 30 days, because one can have 4 GB. To free the space sooner, delete them under [Hidden photos and videos](#set-aside-in-sort-imports).
 
 Open **Private review** to see private thumbnails and compare saved exposure results. Every tab, **All waiting** included, shows private thumbnails directly. Viewing photos never approves them. If a confirmation arrives while the same session is still receiving that photo, the server waits up to one second for a successful send. If the preview fails or takes longer, open the photo again and confirm it. Choose **Resume cleared imports** to return eligible pictures across all pages in one confirmation. See [Privacy check](privacy-check.md#recheck-earlier-imports).
 
@@ -211,7 +211,7 @@ Uploads held back when they were checked and not yet decided. Photos here are pr
 | "Undo this step" | Takes back the last step only (copies set aside, frames added, photos added or set aside). Frames hidden since then stay hidden. | The undo itself has none |
 | Links "Match library names", "Check privacy in the album", "Fix missing dates" | Go to Family, Privacy check and the upload page. | n/a |
 
-Set aside never erases a photo. It stays on the server. (A video goes after 30 days, see above.) A photo that looks like a document or a screenshot is never part of the two group buttons; it waits for a decision one by one or in a selection.
+Set aside by itself never erases a photo. It stays on the server until an administrator [deletes it for good](#set-aside-in-sort-imports). (A video goes after 30 days, see above.) A photo that looks like a document or a screenshot is never part of the two group buttons; it waits for a decision one by one or in a selection.
 
 #### Documents (`#admin-documents`)
 
@@ -355,7 +355,7 @@ Set an exact date (`YYYY-MM-DD`), a year alone (`YYYY`, never shown as 1 January
 
 #### Hidden photos and videos (`#admin-hidden`)
 
-Photos hidden from the album, listed by year and event. Also the only place where a photo is deleted for good. A photo marked "Uploaded photo" is an upload; "Archive photo" came from the archive. A hidden video says "Video" with its length and can be played there. See [Hide, restore and delete](../flows/hide-restore-delete.md).
+Photos hidden from the album, listed by year and event, and above them what was set aside in Sort imports. This is the only page where a photo is deleted for good. A photo marked "Uploaded photo" is an upload; "Archive photo" came from the archive. A hidden video says "Video" with its length and can be played there. See [Hide, restore and delete](../flows/hide-restore-delete.md).
 
 | Control | What it does | Undo |
 |---|---|---|
@@ -366,6 +366,21 @@ Photos hidden from the album, listed by year and event. Also the only place wher
 | "Delete for good" (uploaded photos) | Deletes the photo files and records from the home server. The upload cannot be added again. Asks first, with a picture. | None |
 | "Hide for good" (archive photos) | Keeps the photo hidden permanently. The files stay on the server. It cannot be restored from the page or uploaded again. Asks first. | None on the page |
 | "List of these photo IDs" | Downloads `album-deletions.json`, the ids hidden for good from the archive (shown when there are any). | n/a |
+
+##### Set aside in Sort imports
+
+This part says how many videos and photos were set aside and how much space their files take. It is not shown when there are none. **Look through them** opens small pictures, 48 on a page: the largest videos first, or the photos that were set aside last. The photos include copies that the album set aside by itself at an import.
+
+| Control | What it does | Undo |
+|---|---|---|
+| "Videos", "Photos" | Choose the kind. | n/a |
+| "Play", "Open full size" | Look at one before you decide. | n/a |
+| "Tick all on this page", the checkboxes | Select. | n/a |
+| "Return to Sort imports (N)" | The ticked ones wait there again, as before. | Set them aside again |
+| "Delete for good (N)" | Deletes the files of the ticked ones from the home server. Asks first, with their number and the space. | None |
+| "Delete all set-aside videos", "Delete all set-aside photos" | The same for all pages of the kind. If the list changed after it was shown, nothing is deleted and the page asks you to refresh. | None |
+
+The next backup removes its copies too, without a question about many removals. The same file is not accepted again. A copy of a photo that the album shows can be deleted: the photo in the album stays, and so does its own file. A picture saved again as another file can still arrive and wait in Sort imports.
 
 #### Removed events (`#admin-removed`)
 
@@ -536,7 +551,7 @@ Below that sits a table of the last 200 recorded actions: time, administrator, w
 
 | Item | Path and names |
 |---|---|
-| Page | `album/dist/admin.html`, `album/dist/admin-setup.js` (the setup-code form), `album/dist/admin-welcome.js` (the welcome page), `album/dist/admin-overview.js` and `album/dist/admin-overview.css` (progressive Overview, unreadable files list with Done, conditional backup and HTTPS notices), `album/hosting/unreadable_files.py` (unreadable files API and same-disk backup acknowledgment), `album/dist/admin-family.js` and `album/dist/admin-family.css` (people-first Family cards, inline Edit, conditional Save changes), `album/dist/admin-videos.js` (held videos), `album/dist/admin-space.js` (the disk space line), `album/dist/admin-counts.js` (the totals of photos and videos), `album/dist/admin-held-names.js` (suggested names in Sort imports), `album/dist/admin-own-adds.js` (photos the album added by itself, and names of the library that look like a mistake), `album/dist/admin-tell-us.js` and `album/hosting/tell_us.py` (the question after the first import and the report to copy), `album/dist/admin-short-home.js` (Overview short-home offer and Homes preview details), `album/dist/admin-held-dates.js` (typed dates and the controls for the selection in Sort imports), `album/dist/admin-import-people.js` (codes and computers under Family), `album/dist/admin.js` (`openTool`, `renderHeld`, `renderReview`, `renderSeries`, `confirmAction`, `confirmMany`, `askAdmin`, `carePlan`) |
+| Page | `album/dist/admin.html`, `album/dist/admin-setup.js` (the setup-code form), `album/dist/admin-welcome.js` (the welcome page), `album/dist/admin-overview.js` and `album/dist/admin-overview.css` (progressive Overview, unreadable files list with Done, conditional backup and HTTPS notices), `album/hosting/unreadable_files.py` (unreadable files API and same-disk backup acknowledgment), `album/dist/admin-family.js` and `album/dist/admin-family.css` (people-first Family cards, inline Edit, conditional Save changes), `album/dist/admin-videos.js` (held videos), `album/dist/admin-space.js` (the disk space line), `album/dist/admin-counts.js` (the totals of photos and videos), `album/dist/admin-held-names.js` (suggested names in Sort imports), `album/dist/admin-own-adds.js` (photos the album added by itself, and names of the library that look like a mistake), `album/dist/admin-tell-us.js` and `album/hosting/tell_us.py` (the question after the first import and the report to copy), `album/dist/admin-short-home.js` (Overview short-home offer and Homes preview details), `album/dist/admin-held-dates.js` (typed dates and the controls for the selection in Sort imports), `album/dist/admin-aside.js` (what was set aside, under Hidden photos and videos), `album/dist/admin-import-people.js` (codes and computers under Family), `album/dist/admin.js` (`openTool`, `renderHeld`, `renderReview`, `renderSeries`, `confirmAction`, `confirmMany`, `askAdmin`, `carePlan`) |
 | Sign-in and routes | `album/hosting/shared_edits.py`: `Handler.admin_request`, `Admin.verify`, `login`, `guard` |
 | Hide, restore, delete | `Admin.listing`, `restore`, `restore_event`, `restore_many`, `delete`, `delete_many`, `restore_removed_event` |
 | Held uploads | `Admin.held_list`, `held_decide`, `held_add`, `held_add_many`, `held_undo`; `album/hosting/uploads.py`: `held_dismiss`, `held_add_behind`, `held_return` |

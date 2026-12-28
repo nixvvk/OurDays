@@ -4914,6 +4914,10 @@ class Handler(BaseHTTPRequestHandler):
     if not uploads:raise ValueError('Uploaded photos are unavailable')
     try:return self.reply(200,uploads.dispatch.resolve_blocked(admin,uploads,payload),robots)
     except FileExistsError:return self.reply(409,{'error':'The blocked imports changed. Refresh the page and try again.'},robots)
+   if path=='/api/admin/aside' or path.startswith('/api/admin/aside/'):
+    try:from . import aside
+    except ImportError:import aside
+    return aside.route(self,admin,method,path,payload,robots)
    if path.startswith('/api/admin/videos/'):
     try:from . import video_review
     except ImportError:import video_review

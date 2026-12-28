@@ -711,7 +711,7 @@ Check the visibility label. Keep for this check returns a photo to the album onl
 Group similar shots into stacks. Everyone can open a stack to see the originals. Only uncertain groups need your attention.	Об’єднайте схожі кадри в серії. Кожен може відкрити серію й переглянути всі фото. Перевірити потрібно лише сумнівні групи.
 Group similar photos	Згрупувати схожі фото
 Confirming collapses extra frames into an expandable stack without hiding anything. Use “Hide extra frames” only when you want to hide unchecked frames.	Підтвердження згортає зайві кадри в стос, який можна розгорнути, і нічого не приховує. Натискайте «Приховати зайві кадри», лише якщо хочете приховати непозначені фото.
-Only administrators can see these photos and videos. Select them to return them to the album or remove them permanently.	Ці фото й відео бачать лише адміністратори. Виберіть їх, щоб повернути до альбому або вилучити назавжди.
+Only administrators see these. Return them to the album or delete them.	Їх бачать лише адміністратори. Поверніть їх до альбому або видаліть.
 Restore an event to show it in the album again. Any hidden photos inside it stay hidden.	Відновіть подію, щоб вона знову з’явилася в альбомі. Приховані в ній фото залишаться прихованими.
 Your changes appear for everyone when you save. Leave a translation blank to use the main language.	Після збереження зміни побачать усі. Залиште поле перекладу порожнім, щоб використати текст основною мовою.
 People and pets in your album, their photo-library names, and the computers that send photos.	Люди й улюбленці в альбомі, їхні імена у фототеках та комп’ютери, що надсилають фото.
@@ -2108,3 +2108,21 @@ Some suggested names changed. Still waiting	Деякі запропонован�
 The album could not compare video faces after several tries. Videos will wait until the next successful comparison. It will try again automatically.	Після кількох спроб альбому не вдалося порівняти обличчя на відео. Відео чекатимуть до наступного успішного порівняння. Альбом спробує ще раз автоматично.
 The list had changed and is refreshed now. Your selection is kept. Check it and try again.	Список змінився, тож ми його оновили. Вибране збережено. Перевірте його й спробуйте ще раз.
 An import is still running. Its photos are not in this list yet.	Імпорт ще триває. Його фото поки немає в цьому списку.
+Delete all set-aside videos	Видалити всі відкладені відео
+Delete all set-aside photos	Видалити всі відкладені фото
+Delete set-aside videos for good (	Видалити відкладені відео назавжди (
+Delete set-aside photos for good (	Видалити відкладені фото назавжди (
+Deleted by itself on	Видалиться саме
+Return to Sort imports (	Повернути до розбору імпорту (
+Set aside in Sort imports	Відкладено під час розбору імпорту
+. The family does not see them, but their files are still on the server.	. Родина їх не бачить, але їхні файли досі на сервері.
+The largest videos come first. A video that was set aside is deleted by itself after 30 days.	Спочатку найбільші відео. Відкладене відео видаляється саме через 30 днів.
+The photos that were set aside last come first. The album never deletes them by itself.	Спочатку фото, відкладені останніми. Сам альбом їх ніколи не видаляє.
+Their files are deleted from the home server, and from the backup when it next runs. This cannot be undone. Space it frees on the album disk:	Їхні файли буде видалено з домашнього сервера, а з резервної копії під час наступного копіювання. Скасувати це не можна. На диску альбому звільниться:
+The originals stay only with the people who sent them. The same files will not be accepted again.	Оригінали лишаться тільки в тих, хто їх надіслав. Ті самі файли альбом більше не прийме.
+Deleted for good: 	Видалено назавжди: 
+. Space freed: 	. Звільнено місця: 
+Waiting in Sort imports again: 	Знову чекають у розборі імпорту: 
+Deleted what was set aside	Видалено відкладене
+Returned what was set aside	Повернуто відкладене
+">Free their space sooner</a>.	">Звільнити місце раніше</a>.

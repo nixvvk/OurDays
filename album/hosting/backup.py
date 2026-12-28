@@ -429,8 +429,10 @@ class Backup:
      uploads_obj=getattr(self.store,'uploads',None)
      img_root=(uploads_obj.root/'images') if uploads_obj else None
      orig_root=(uploads_obj.root/'originals') if uploads_obj else None
-     for ident,state,ext,held in copy.execute("SELECT id,status,json_extract(payload,'$.original'),json_extract(payload,'$.held') FROM upload_files"):
-      if state=='deleted':deleted.add(ident)
+     for ident,state,ext,held,aside in copy.execute("SELECT id,status,json_extract(payload,'$.original'),json_extract(payload,'$.held'),json_extract(payload,'$.aside') FROM upload_files"):
+      if state=='deleted':
+       deleted.add(ident)
+       if aside:self._expired.add(ident)  # an administrator confirmed this number of set-aside photos: no second question
       elif state=='removed':
        imgs=[ident+'-'+size+'.jpg' for size in ('full','preview','thumb')]
        has_imgs=[bool(img_root and (img_root/f).is_file()) for f in imgs]

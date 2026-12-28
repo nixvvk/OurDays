@@ -1130,6 +1130,15 @@ Videos that are in the album and that the family can see, 12 at a time, the newe
 #### POST /api/admin/videos/names
 Request `{"video": "<file id>", "members": ["<member id>"]}`. `members` are all names chosen by hand; an empty list takes them all out. Names from the import, from faces and from a passed check stay, and nothing else about the video changes. Response `{"ok"}`. `400` for an unknown member, `404` when the video is not in the album. The change history has it as `video-names`.
 
+#### GET /api/admin/aside
+What was set aside in Sort imports, 48 at a time. Query `kind` (`video` or `photo`; without it the first one that has any) and `offset`. Videos: the largest first. Photos: the last set aside first. Response `{"totals": {"video": {"count", "bytes"}, "photo": {"count", "bytes"}}, "kind", "offset", "page", "ticket", "items": [{"id", "date", "bytes", "private", "thumb", "full", "seconds"?, "until"?}]}`. `until` is the time in seconds when the album deletes the video by itself. `ticket` stands for exactly this list, all pages of it.
+
+#### POST /api/admin/aside/return
+Request `{"kind", "items": ["<file id>"]}`, up to 48. They wait in Sort imports again, as before. Response `{"ok", "returned"}`. `404` when one of them is no longer set aside.
+
+#### POST /api/admin/aside/delete
+Request `{"kind", "items": ["<file id>"], "confirm": <their number>}`, up to 48, or `{"kind", "all": true, "ticket", "confirm": <the total>}` for all of one kind. Deletes their files for good. The same file is not accepted again. Response `{"ok", "deleted", "bytes"}`. `400` when `confirm` is another number, `404` when one of them is no longer set aside or the list has changed since the ticket. The change history has both as `aside-delete` and `aside-return`.
+
 #### GET /api/admin/videos/<file id>/frame?at=<seconds>
 The JPEG of one picture that holds this video. The album makes it with FFmpeg when it is asked for and does not keep it. `404` when the video is not held or `at` is not one of its times in `found`; `400` when the picture cannot be made now.
 

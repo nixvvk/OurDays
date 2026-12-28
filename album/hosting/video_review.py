@@ -115,6 +115,12 @@ def receipt(step, before, **more):
     return {'batch': step, 'as': before, 'at': int(time.time()), **more}
 
 
+def forget(db, ident):
+    """The row of a video that was set aside, once its files go: it says only that this file stays out."""
+    db.execute("UPDATE video_files SET status='removed',details='{}' WHERE id=?", (ident,))
+    db.execute('UPDATE upload_hints SET taken=NULL,lat=NULL,lon=NULL WHERE file=?', (ident,))
+
+
 def forget_old(uploads):
     """Delete the videos that were set aside long ago: a file can have 4 GB, and the backup holds it too. The row stays
     without place and date, so the same video stays out later. A held or allowed video is never touched."""
@@ -126,8 +132,7 @@ def forget_old(uploads):
         db.execute('BEGIN IMMEDIATE')           # against Undo
         gone = [row['id'] for row in db.execute(f'SELECT id FROM video_files WHERE {old}', (before,)).fetchall()]
         for ident in gone:
-            db.execute("UPDATE video_files SET status='removed',details='{}' WHERE id=?", (ident,))
-            db.execute('UPDATE upload_hints SET taken=NULL,lat=NULL,lon=NULL WHERE file=?', (ident,))
+            forget(db, ident)
     uploads.videos.unlink(gone)
 
 

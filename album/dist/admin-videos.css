@@ -31,3 +31,7 @@
 .held-group-tools .admin-restore,.held-group-tools .admin-delete{width:auto;min-height:44px;padding:10px 16px;border-radius:8px}
 .held-group-tools .admin-restore:disabled,.held-group-tools .admin-delete:disabled{opacity:.5;cursor:default}
 .held-pairs{padding:12px 18px;border:1px solid var(--line-advance);border-radius:12px;background:transparent;color:var(--ink);white-space:normal}
+#admin-aside:not([hidden]){margin:18px 0;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+#admin-aside h3{margin-top:0}
+#admin-aside .held-group-tools{background:var(--surface)}
+#admin-aside .admin-delete{width:auto;min-height:44px;padding:10px 16px;border-radius:8px}

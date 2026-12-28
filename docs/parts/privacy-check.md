@@ -156,7 +156,7 @@ A held photo has a status of `similar` or `document` and `privacy` other than `c
 - Its image files are served only through `GET /api/admin/held-media/{id}/{size}` to a signed-in administrator (`UploadStore.upload_media`).
 - A signed-in administrator can release a single photo using `POST /api/admin/held/add` with `privacyChecked: true`. For a selection, the administrator opens and confirms each private image separately through `POST /api/admin/held/confirm`. The server requires the matching session and photo confirmation for each private item in `POST /api/admin/held/add-many`. Any missing or stale confirmation stops the entire request.
 - An import app's finish call places only `ready` photos. With the gate on, any `ready` photo that is not `clear` is moved to held first (`UploadStore.import_finish`), and plain repeats are not settled automatically.
-- The administrator can also "set aside" a held photo (`dismissed`). The file stays on the server, and the step can be undone.
+- The administrator can also "set aside" a held photo (`dismissed`). The file stays on the server, and the step can be undone, until an administrator deletes it for good on the page Hidden photos and videos.
 
 In "Sort imports" the held list has the categories "sensitive" (privacy flag), "document" and "unmatched".
 

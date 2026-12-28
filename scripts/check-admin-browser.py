@@ -671,6 +671,49 @@ def check_private_selection(br, origin, server):
     br.assert_clean('private selection')
 
 
+def check_set_aside(br, origin, server):
+    """Hidden photos and videos: what was set aside is listed with its size, and only the ticked one loses its files."""
+    from hosting import video_review
+    store = server.uploads
+    with closing(store.connect()) as db, db:        # the check before set two photos aside; one stands in for a video
+        photos = [row[0] for row in db.execute("SELECT id FROM upload_files WHERE status='dismissed' ORDER BY id")]
+        batch = db.execute('SELECT batch FROM upload_files WHERE id=?', (photos[0],)).fetchone()[0]
+        video = 'f' * 32
+        details = {'made': 1, 'seconds': 75, 'date': '2026-08-01T10:00:00', 'privacy': 'clear', 'playBytes': 2_400_000_000,
+                   'held': video_review.receipt(video_review.new_step(), 'similar')}
+        db.execute("INSERT INTO video_files(id,batch,client,name,sha256,size,offset,status,details,created,touched) VALUES(?,?,'v','v.mp4','x',0,0,'dismissed',?,'',0)",
+                   (video, batch, json.dumps(details)))
+    images = store.root / 'images'
+    for size in ('full', 'preview', 'thumb'):
+        shutil.copyfile(images / f'{photos[0]}-{size}.jpg', images / f'{video}-{size}.jpg')
+    shots = os.environ.get('OURDAYS_SHOTS')
+    for page, width, height in (('admin-uk.html', 390, 844), ('admin.html', 1280, 900)):
+        br.goto(f'{origin}/{page}?aside={width}#admin-hidden', width, height)
+        wait_tool_settled(br, 'set aside open')
+        br.wait_until("document.querySelector('[data-aside-open]')", 'the line about what was set aside')
+        assert not br.js("document.querySelector('#admin-aside img')"), 'no picture before somebody asks for it'
+        br.js("document.querySelector('[data-aside-open]').click()")
+        br.wait_until("document.querySelectorAll('#admin-aside [data-aside]').length === 1", 'the video')
+        br.wait_until("document.querySelector('#admin-aside img').naturalWidth > 0", 'its picture')
+        if shots:
+            picture = br.call('Page.captureScreenshot', {'format': 'png'})['data']
+            Path(shots, f'aside-{width}.png').write_bytes(base64.b64decode(picture))
+        assert not br.js('document.documentElement.scrollWidth > innerWidth'), f'the list is wider than the page at {width}px'
+        if page == 'admin-uk.html':
+            en = english_sentences(br.js("document.querySelector('#admin-aside').innerText"))
+            assert not en, f'English sentence(s) in the set-aside list: {en}'
+    br.js("document.querySelector('[data-aside-kind=photo]').click()")
+    br.wait_until(f"document.querySelectorAll('#admin-aside [data-aside]').length === {len(photos)}", 'the photos')
+    br.js(f"document.querySelector('[data-aside=\"{photos[0]}\"] [data-aside-tick]').click()")
+    br.js("document.querySelector('[data-aside-delete]').click()")
+    br.wait_until("document.querySelector('#admin-confirm')?.open === true", 'the question before deleting')
+    assert list(images.glob(photos[0] + '*')), 'nothing goes before the answer'
+    br.js("document.querySelector('#confirm-ok').click()")
+    br.wait_until(f"document.querySelectorAll('#admin-aside [data-aside]').length === {len(photos) - 1}", 'the photo is gone')
+    assert not list(images.glob(photos[0] + '*')) and len(list(images.glob(photos[1] + '*'))) == 3
+    br.assert_clean('set aside')
+
+
 def main():
     t0 = time.monotonic()
     chrome_bin = find_chrome()
@@ -714,11 +757,12 @@ def main():
             check_overview_and_backup_flows(br, origin)
             check_keyboard_focus_flows(br, origin, server)
             check_private_selection(br, origin, server)
+            check_set_aside(br, origin, server)
             elapsed = time.monotonic() - t0
             print(
                 f'Browser check passed in {elapsed:.1f}s: album + open/close event + upload (EN/UK), '
                 f'{areas_n} menu checks, {tools_n} tool checks (1280px & 390px), {q_n} askAdmin dialogs, '
-                f'Family edit/cancel/save/leave, Overview Done/backup-reminder, keyboard focus (4A-4C), and private photos set aside together.'
+                f'Family edit/cancel/save/leave, Overview Done/backup-reminder, keyboard focus (4A-4C), private photos set aside together, and what was set aside deleted for good.'
             )
         finally:
             if br:

@@ -2,6 +2,15 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-28 — What was set aside can be deleted for good, and its space is shown
+
+- **Why.** Set-aside photos stayed on the server for ever, set-aside videos for 30 days, and no page listed either. Only the last step could be undone.
+- **Now** the page Hidden photos and videos says how many videos and photos were set aside in Sort imports and how much space they take. An administrator can look through them, put them back on the waiting list, or delete the ticked ones or all of one kind for good. The page asks first and names the number and the space.
+- **What stays out.** The same file is not accepted again. The album's own photo is safe when its copy is deleted: only the hash of the copy's file is kept, not the fingerprint of the picture.
+- **Backup.** The next run removes these files too, without the question about many removals, because the administrator has confirmed the number.
+- **Checked.** Tests for the list, return, deletion, undo afterwards, the same file sent again and the backup; the page in both languages, on a phone width and a desktop width in Chrome with invented pictures.
+- **Not checked.** A real family's album, a phone, a weak server with thousands of set-aside photos.
+
 ## 2026-12-28 — The checks of a pull request take less time
 
 - **What was slow.** GitHub ran the complete suite three times for every pull request, in jobs of uneven length. The longest took 16 minutes.

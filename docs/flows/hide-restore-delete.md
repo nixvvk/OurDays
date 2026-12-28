@@ -20,7 +20,7 @@ Anyone who can reach the album can hide a photo or remove an event. Only a signe
 
 - To hide or remove: the album page must have reached the service (the "Edit" button is shown).
 - To restore or delete: sign in on the [admin page](../parts/admin-page.md) from the home network.
-- To delete for good: the photo must be hidden first. "Delete for good" is offered only on photos in "Hidden photos and videos".
+- To delete for good: the photo must be hidden first. "Delete for good" is offered only on photos in "Hidden photos and videos". A photo or video that was only set aside in Sort imports is deleted there too, in [its own part of that page](../parts/admin-page.md#set-aside-in-sort-imports).
 
 ## Who may do what
 

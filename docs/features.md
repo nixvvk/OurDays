@@ -55,6 +55,7 @@ Functions that are missing are in [known gaps](overview.md#known-gaps).
 | Keep original video, make an MP4 copy for watching (with deinterlacing for tape/DVD formats) and pick a poster | Album | Service (needs FFmpeg) | [Videos in the album](guides/videos.md) | during upload |
 | Check still pictures from a video before showing it | Album | Worker | [Videos in the album](guides/videos.md) | during upload |
 | Review held, undated, unnamed or "At least two" videos, allow or set aside | Parent | "Overview" → "Sort imports" → "Videos to check" | [Videos in the album](guides/videos.md), [Admin page](parts/admin-page.md#sort-imports-admin-held) | `GET /api/admin/held` |
+| Free the space of set-aside photos and videos, or put them back | Parent | "Photo tools" → "Hidden photos and videos" | [Admin page](parts/admin-page.md#set-aside-in-sort-imports) | `GET /api/admin/aside` |
 | Decide about flagged photos already in the album | Parent | "Recognition" → "Privacy check" | [Review the inbox](flows/review-inbox.md) | `GET /api/admin/review` |
 
 ## Arrange the album
