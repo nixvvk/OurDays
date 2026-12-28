@@ -25,6 +25,8 @@ Native SwiftUI views with fictional data. Open any picture at full size.
 | **Preview** | [![review · light](en-review-light.jpg)](en-review-light.jpg) | [![review · dark](en-review-dark.jpg)](en-review-dark.jpg) | [![review · large](en-review-large.jpg)](en-review-large.jpg) |
 | **Larger view** | [![large · light](en-large-light.jpg)](en-large-light.jpg) | [![large · dark](en-large-dark.jpg)](en-large-dark.jpg) | [![large · large](en-large-large.jpg)](en-large-large.jpg) |
 | **Return visit** | [![returning · light](en-returning-light.jpg)](en-returning-light.jpg) | [![returning · dark](en-returning-dark.jpg)](en-returning-dark.jpg) | [![returning · large](en-returning-large.jpg)](en-returning-large.jpg) |
+| **Search before checking** | [![greeting · light](en-greeting-light.jpg)](en-greeting-light.jpg) | [![greeting · dark](en-greeting-dark.jpg)](en-greeting-dark.jpg) | [![greeting · large](en-greeting-large.jpg)](en-greeting-large.jpg) |
+| **Search off** | [![optout · light](en-optout-light.jpg)](en-optout-light.jpg) | [![optout · dark](en-optout-dark.jpg)](en-optout-dark.jpg) | [![optout · large](en-optout-large.jpg)](en-optout-large.jpg) |
 
 ## Ukrainian
 
@@ -49,3 +51,5 @@ Native SwiftUI views with fictional data. Open any picture at full size.
 | **Preview** | [![review · light](uk-review-light.jpg)](uk-review-light.jpg) | [![review · dark](uk-review-dark.jpg)](uk-review-dark.jpg) | [![review · large](uk-review-large.jpg)](uk-review-large.jpg) |
 | **Larger view** | [![large · light](uk-large-light.jpg)](uk-large-light.jpg) | [![large · dark](uk-large-dark.jpg)](uk-large-dark.jpg) | [![large · large](uk-large-large.jpg)](uk-large-large.jpg) |
 | **Return visit** | [![returning · light](uk-returning-light.jpg)](uk-returning-light.jpg) | [![returning · dark](uk-returning-dark.jpg)](uk-returning-dark.jpg) | [![returning · large](uk-returning-large.jpg)](uk-returning-large.jpg) |
+| **Search before checking** | [![greeting · light](uk-greeting-light.jpg)](uk-greeting-light.jpg) | [![greeting · dark](uk-greeting-dark.jpg)](uk-greeting-dark.jpg) | [![greeting · large](uk-greeting-large.jpg)](uk-greeting-large.jpg) |
+| **Search off** | [![optout · light](uk-optout-light.jpg)](uk-optout-light.jpg) | [![optout · dark](uk-optout-dark.jpg)](uk-optout-dark.jpg) | [![optout · large](uk-optout-large.jpg)](uk-optout-large.jpg) |
