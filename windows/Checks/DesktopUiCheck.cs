@@ -352,6 +352,101 @@ internal static partial class DesktopUiCheck
                 if (tag == "hc")
                     Assert(rEntry.Steps.Contains("entry-hc-200-verified"), $"Expected entry-hc-200-verified in {tag}");
             }
+
+            // 11. Step 9 Fluent Family UI (empty album, Include all -> Group hint, bulk apply, Send/Back persistence,
+            //     Refresh -> folded automatic matches "One new name", Light EN, Dark UK, High Contrast 200% DPI + screenshots).
+            string familyFolder = Path.Combine(parentRoot, "Winter export");
+            Directory.CreateDirectory(familyFolder);
+            int photoIdx = 10;
+            foreach (var (personName, count) in new[] { ("Lia", 5), ("Mira", 4), ("Theo", 3), ("Alex", 2), ("Robin", 1) })
+            {
+                for (int k = 0; k < count; k++)
+                {
+                    string file = $"f_{photoIdx}.jpg";
+                    byte[] jpeg = [.. MinimalJpeg, (byte)(photoIdx & 0xFF)];
+                    File.WriteAllBytes(Path.Combine(familyFolder, file), jpeg);
+                    File.WriteAllText(
+                        Path.Combine(familyFolder, $"{file}.json"),
+                        JsonSerializer.Serialize(new
+                        {
+                            people = new[] { new { name = personName } },
+                            photoTakenTime = new { timestamp = (1758000000 + photoIdx * 3600).ToString() }
+                        }),
+                        Encoding.UTF8);
+                    photoIdx++;
+                }
+            }
+
+            foreach (var (theme, tag, uk) in new[] { ("light", "light", false), ("dark", "dark", true), ("high-contrast", "hc", false) })
+            {
+                await using var familyAlbum = new LoopbackAlbumServer
+                {
+                    AlbumName = "Willow family",
+                    EmptyMembers = true,
+                    SuggestMembers = true
+                };
+                var famArgs = new List<string>
+                {
+                    "--verify-ui", "--url", familyAlbum.Url, "--folder", familyFolder,
+                    "--state-dir", Path.Combine(parentRoot, $"p4-state-family-{tag}"),
+                    "--mode", "family-ui", "--theme-tag", tag
+                };
+                if (!string.IsNullOrWhiteSpace(shotsDir))
+                {
+                    famArgs.Add("--shots-dir");
+                    famArgs.Add(shotsDir);
+                }
+                if (uk) famArgs.Add("--uk");
+                var rFam = RunDesktop(exePath, [.. famArgs], Path.Combine(parentRoot, $"p4-result-family-{tag}.json"),
+                    new Dictionary<string, string> { ["OURDAYS_WINDOWS_THEME"] = theme });
+                Assert(rFam.Ok
+                    && rFam.Steps.Contains("family-include-all-verified")
+                    && rFam.Steps.Contains("family-people-verified")
+                    && rFam.Steps.Contains("family-back-persists-sent-verified")
+                    && rFam.Steps.Contains("family-matches-folded-verified")
+                    && rFam.Steps.Contains("family-choose-media-verified"),
+                    $"P4 run 11 (family-ui {tag}) failed: {rFam.Error}");
+                if (tag == "hc")
+                    Assert(rFam.Steps.Contains("family-hc-200-verified"), $"Expected family-hc-200-verified in {tag}");
+            }
+
+            // 12. Step 10 Fluent Media & Check UI (Light EN, Dark UK, High Contrast 200% DPI + screenshots).
+            foreach (var (theme, tag, uk) in new[] { ("light", "light", false), ("dark", "dark", true), ("high-contrast", "hc", false) })
+            {
+                await using var mediaAlbum = new LoopbackAlbumServer
+                {
+                    AlbumName = "Willow family",
+                    UnlabelledImport = true,
+                    CustomMembers =
+                    [
+                        new { id = "lia", name = "Lia", aliases = Array.Empty<string>(), kind = "person", group = "family" },
+                        new { id = "mira", name = "Mira", aliases = Array.Empty<string>(), kind = "person", group = "family" },
+                        new { id = "theo", name = "Theo", aliases = Array.Empty<string>(), kind = "person", group = "relatives" },
+                        new { id = "alex", name = "Alex", aliases = Array.Empty<string>(), kind = "person", group = "family" }
+                    ]
+                };
+                var mediaArgs = new List<string>
+                {
+                    "--verify-ui", "--url", mediaAlbum.Url, "--folder", familyFolder,
+                    "--state-dir", Path.Combine(parentRoot, $"p4-state-media-{tag}"),
+                    "--mode", "media-ui", "--theme-tag", tag
+                };
+                if (!string.IsNullOrWhiteSpace(shotsDir))
+                {
+                    mediaArgs.Add("--shots-dir");
+                    mediaArgs.Add(shotsDir);
+                }
+                if (uk) mediaArgs.Add("--uk");
+                var rMedia = RunDesktop(exePath, [.. mediaArgs], Path.Combine(parentRoot, $"p4-result-media-{tag}.json"),
+                    new Dictionary<string, string> { ["OURDAYS_WINDOWS_THEME"] = theme });
+                Assert(rMedia.Ok
+                    && rMedia.Steps.Contains("media-selection-verified")
+                    && rMedia.Steps.Contains("media-check-stop-verified")
+                    && rMedia.Steps.Contains("media-review-now-verified"),
+                    $"P4 run 12 (media-ui {tag}) failed: {rMedia.Error}");
+                if (tag == "hc")
+                    Assert(rMedia.Steps.Contains("media-hc-200-verified"), $"Expected media-hc-200-verified in {tag}");
+            }
         }
     }
 
@@ -464,6 +559,9 @@ internal static partial class DesktopUiCheck
         public bool BackgroundImport { get; set; }
         public bool ProcessingProgress { get; set; }
         public bool UnlabelledImport { get; set; }
+        public bool SuggestMembers { get; set; }
+        public string AlbumName { get; set; } = "Paper Coast";
+        public object[]? CustomMembers { get; set; }
         public int? People { get; set; }
         public int? SecurePort { get; set; }
         public int QueuedBatches { get; private set; }
@@ -530,18 +628,22 @@ internal static partial class DesktopUiCheck
         {
             if (method == "GET" && path == "/api/import/info")
             {
-                var members = EmptyMembers
-                    ? Array.Empty<object>()
-                    : new object[]
-                    {
-                        new { id = "ivy", name = "Ivy", aliases = new[] { "Iv" }, kind = "person" },
-                        new { id = "kit", name = "Kit", aliases = new[] { "Kit" }, kind = "person" },
-                        new { id = "pip", name = "Pip", aliases = Array.Empty<string>(), kind = "pet" }
-                    };
+                object[] members;
+                lock (gate)
+                {
+                    members = CustomMembers ?? (EmptyMembers
+                        ? Array.Empty<object>()
+                        : new object[]
+                        {
+                            new { id = "ivy", name = "Ivy", aliases = new[] { "Iv" }, kind = "person" },
+                            new { id = "kit", name = "Kit", aliases = new[] { "Kit" }, kind = "person" },
+                            new { id = "pip", name = "Pip", aliases = Array.Empty<string>(), kind = "pet" }
+                        });
+                }
                 var info = new Dictionary<string, object?>
                 {
                     ["contract"] = 2,
-                    ["album"] = "Paper Coast",
+                    ["album"] = AlbumName,
                     ["albumId"] = AlbumId,
                     ["generation"] = Generation,
                     ["members"] = members
@@ -552,9 +654,28 @@ internal static partial class DesktopUiCheck
                 if (BackgroundImport) info["backgroundImport"] = true;
                 if (ProcessingProgress) info["processingProgress"] = true;
                 if (UnlabelledImport) info["unlabelledImport"] = true;
+                if (SuggestMembers) info["suggestMembers"] = true;
                 if (People != null) info["people"] = People.Value;
                 if (SecurePort != null) info["secure"] = new { port = SecurePort.Value };
                 return (200, "OK", info);
+            }
+            if (method == "POST" && path == "/api/import/suggestions")
+            {
+                return (200, "OK", new { ok = true });
+            }
+            if (method == "POST" && path == "/__test/approve-four")
+            {
+                lock (gate)
+                {
+                    CustomMembers =
+                    [
+                        new { id = "lia", name = "Lia", aliases = Array.Empty<string>(), kind = "person", group = "family" },
+                        new { id = "mira", name = "Mira", aliases = Array.Empty<string>(), kind = "person", group = "family" },
+                        new { id = "theo", name = "Theo", aliases = Array.Empty<string>(), kind = "person", group = "relatives" },
+                        new { id = "alex", name = "Alex", aliases = Array.Empty<string>(), kind = "person", group = "family" }
+                    ];
+                }
+                return (200, "OK", new { ok = true });
             }
             if (method == "GET" && path == "/api/uploads/status")
             {

@@ -45,6 +45,8 @@ public partial class MainWindow
             SyncEntryResumeBanner();
         };
         NewEntryHost.Content = entryView;
+        InitNewFamilyUi();
+        InitNewMediaUi();
         SyncEntryHostVisibility();
         SyncEntryResumeBanner();
     }
@@ -52,6 +54,8 @@ public partial class MainWindow
     internal void SyncNewEntryTheme()
     {
         entryView?.ApplyFluentTheme();
+        familyView?.ApplyFluentTheme();
+        mediaView?.ApplyFluentTheme();
     }
 
     private void SyncEntryHostVisibility()
@@ -61,10 +65,27 @@ public partial class MainWindow
             NewEntryHost.Visibility = Visibility.Collapsed;
             return;
         }
+        if (entryState.Page == EntryPage.Media && mediaView != null && selection != null && library != null && demo == null)
+        {
+            AttachMediaSelection();
+            NewEntryHost.Content = mediaView;
+            NewEntryHost.Visibility = Visibility.Visible;
+            mediaView.Sync();
+            return;
+        }
+        if (entryState.Page == EntryPage.Family && familyView != null && selection != null && library != null && demo == null)
+        {
+            AttachFamilySelection();
+            NewEntryHost.Content = familyView;
+            NewEntryHost.Visibility = Visibility.Visible;
+            familyView.Sync();
+            return;
+        }
         bool showEntry = entryState.Page != EntryPage.Classic && demo == null;
         NewEntryHost.Visibility = showEntry ? Visibility.Visible : Visibility.Collapsed;
         if (showEntry)
         {
+            NewEntryHost.Content = entryView;
             string sameBody = offeredLibrary is { } old ? SameLibraryKnownText(old) : "";
             string sameNote = offeredLibrary is { } old2 ? SameLibraryOverlapNote(old2) : "";
             entryView.SetContextNotes(ComputerNameNote(), sameBody, sameNote);
@@ -87,6 +108,9 @@ public partial class MainWindow
     private void ResetNewEntryOnClassicReset()
     {
         if (!newUiEnabled || entryState == null) return;
+        familyState?.ClearForNewSource();
+        mediaState?.Clear();
+        autoVideoLookupStarted = false;
         entryState.ResetToSource();
         SyncEntryResumeBanner();
         SyncEntryHostVisibility();
@@ -101,7 +125,7 @@ public partial class MainWindow
 
     private void OnEntryBack()
     {
-        if (entryState == null || entryState.Busy) return;
+        if (entryState == null || entryState.Busy || familyState?.Busy == true) return;
         if (entryState.Page == EntryPage.Code)
             ResetConnectState();
         if (entryState.GoBack())
@@ -197,6 +221,9 @@ public partial class MainWindow
                 }
             });
             library?.ReleaseArchives();
+            familyState?.ClearForNewSource();
+            mediaState?.Clear();
+            autoVideoLookupStarted = false;
             ForgetVideos();
             ResetLastImportState();
             libraryReadDay = LocalDay.Today();
@@ -248,9 +275,8 @@ public partial class MainWindow
         if (!entryState.BeginConnect(allowRetryWhenUnreachable)) return;
         if (wasConnected)
         {
-            // Hand off to Step 3 (classic People page until Step 9 replaces it).
+            // Advance to Step 3 (Fluent Family page).
             SyncEntryHostVisibility();
-            if (selection != null) ShowStep(2);
             return;
         }
 

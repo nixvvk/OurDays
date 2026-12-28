@@ -11,6 +11,8 @@ public enum EntryPage
     Denied,
     Reading,
     Code,
+    Family,
+    Media,
     Classic
 }
 
@@ -65,7 +67,13 @@ public sealed class ImportEntryState
     public bool IsHttpAddress =>
         Address.Trim().StartsWith("http:", StringComparison.OrdinalIgnoreCase);
 
-    public int StepNumber => Page == EntryPage.Code ? 2 : 1;
+    public int StepNumber => Page switch
+    {
+        EntryPage.Code => 2,
+        EntryPage.Family => 3,
+        EntryPage.Media => 4,
+        _ => 1
+    };
 
     public static bool IsNewUiEnabled(string[]? args = null, Func<string, string?>? getEnv = null)
     {
@@ -97,14 +105,16 @@ public sealed class ImportEntryState
         }
     }
 
-    public string StepStatusLine(string buildLabel, bool? uk = null)
+    public string StepStatusLine(string buildLabel, bool? uk = null, int? stepOverride = null)
     {
-        int n = StepNumber;
+        int n = stepOverride ?? StepNumber;
         string progress = T(uk, $"Step {n} of 5", $"Крок {n} із 5");
-        string identity = ConnectedPerson is { } person
-            ? T(uk, $"Sending for {person.Name}", $"Від імені: {person.Name}")
-            : T(uk, "Not connected with a code", "Без під’єднання за кодом");
-        return $"{progress} · {identity} · {buildLabel}";
+        if (ConnectedPerson is { } person)
+        {
+            string identity = T(uk, $"Sending for {person.Name}", $"Від імені: {person.Name}");
+            return $"{progress} · {identity} · {buildLabel}";
+        }
+        return $"{progress} · {buildLabel}";
     }
 
     public string SourceSummaryLine(bool? uk = null)
@@ -245,7 +255,7 @@ public sealed class ImportEntryState
         if (IsConnected)
         {
             if (OfferedLibrary != null && ConnectedPerson != null) return false;
-            Page = EntryPage.Classic;
+            Page = EntryPage.Family;
             return true;
         }
         if (allowRetryWhenUnreachable && Unreachable)
@@ -323,10 +333,26 @@ public sealed class ImportEntryState
         Page = EntryPage.Classic;
     }
 
-    public bool GoBack()
+    public void EnterMedia()
+    {
+        if (Busy) return;
+        Page = EntryPage.Media;
+    }
+
+    public bool GoBack(bool videosOnly = false)
     {
         if (Busy) return false;
         if (Page == EntryPage.Source) return false;
+        if (Page == EntryPage.Media)
+        {
+            Page = videosOnly ? EntryPage.Code : EntryPage.Family;
+            return true;
+        }
+        if (Page == EntryPage.Family)
+        {
+            Page = EntryPage.Code;
+            return true;
+        }
         if (Page == EntryPage.Code)
         {
             IsConnected = false;
