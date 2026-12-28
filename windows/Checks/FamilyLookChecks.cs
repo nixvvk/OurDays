@@ -546,7 +546,7 @@ static class FamilyLookChecks
         sel.Rules["Anna"].Include = DefaultMembers[0];
         sel.SetIncludeUnlabelled(true);
         sel.ApplyRules();
-        Check(sel.Reviewed().Length == 2, "Both named and unnamed start chosen");
+        Check(sel.Count == 2 && sel.Get(named) != null && sel.Get(unnamed) != null, "Both named and unnamed start chosen");
 
         // Pre-seed another folder's unticked photo to verify it is not wiped.
         var prior = sel.ExportState(null) with
@@ -565,7 +565,8 @@ static class FamilyLookChecks
         // 2) Restore into a new Selection, then tick both photos again -> export -> restore!
         var reopened = new Selection(lib, dest);
         reopened.RestoreFrom(afterUntick);
-        Check(reopened.Reviewed().Length == 0, "Unticked photos stay out after restore");
+        Check(reopened.Count == 0 && reopened.Get(named) == null && reopened.Get(unnamed) == null,
+            "Unticked photos stay out after restore");
 
         reopened.Assign(named, [DefaultMembers[0]], null);
         reopened.AssignUnlabelled(unnamed, null);
@@ -579,9 +580,8 @@ static class FamilyLookChecks
         // 3) Next start restores both re-ticked photos as chosen!
         var nextStart = new Selection(lib, dest);
         nextStart.RestoreFrom(afterRetick);
-        var chosenRels = nextStart.Reviewed().Select(c => c.Photo.Relative).ToHashSet(StringComparer.Ordinal);
-        Check(chosenRels.Contains("named.jpg") && chosenRels.Contains("unnamed.jpg"),
-            $"Re-ticked photos must remain chosen after restore; got [{string.Join(", ", chosenRels)}]");
+        Check(nextStart.Count == 2 && nextStart.Get(named) != null && nextStart.Get(unnamed) != null,
+            $"Re-ticked photos must remain chosen after restore; count={nextStart.Count}");
     }
 
     private static async Task CheckLaterUnreadableAndHeicHintAsync(string dir)
