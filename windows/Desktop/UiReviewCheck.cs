@@ -269,11 +269,14 @@ internal static partial class UiSelfCheck
             steps.Add("review-send-stops-search-verified");
         }
 
-        // Part D: Real WPF 20,000-item virtualization benchmark (measured alive tiles, open time, single tick time).
+        // Part D: Real WPF 20,000-item virtualization benchmark + ordered save across Send check.
         if (themeTag == "light")
         {
             benchNote = await Verify20kScaleBenchmarkAsync(steps);
             steps.Add("review-20k-scale-verified");
+
+            await VerifyOrderedSaveAcrossSendAsync(url, reviewFolder, stateDir, secureInfo, limits, secret, json);
+            steps.Add("review-ordered-save-verified");
         }
 
         return benchNote;
@@ -582,6 +585,133 @@ internal static partial class UiSelfCheck
         }
         finally
         {
+            window.Close();
+        }
+    }
+
+    private static async Task VerifyOrderedSaveAcrossSendAsync(
+        string url,
+        string reviewFolder,
+        string stateDir,
+        AlbumInfo secureInfo,
+        Limits limits,
+        byte[] secret,
+        JsonSerializerOptions json)
+    {
+        string orderedDir = Path.Combine(stateDir, "step11-ordered-save");
+        Directory.CreateDirectory(orderedDir);
+        WireReply JsonWire(object payload, HttpStatusCode status = HttpStatusCode.OK) =>
+            new(JsonSerializer.SerializeToUtf8Bytes(payload, json), status, ConnectCheckCertMark);
+
+        var window = new MainWindow(orderedDir, () => reviewFolder, enableNewUi: true)
+        {
+            ComputerNameOverride = "FamilyPC",
+            LookDelayOverride = (_, _) => Task.CompletedTask,
+            ConnectTestWire = _ => async (req, ct) =>
+            {
+                string path = req.RequestUri!.AbsolutePath;
+                if (path == "/api/import/info") return JsonWire(secureInfo);
+                if (path == "/api/uploads/status") return JsonWire(limits);
+                if (path == "/api/import/history")
+                    return req.Method == HttpMethod.Get ? JsonWire(new { member = "lia", libraries = Array.Empty<object>() }) : JsonWire(new { });
+                if (path == "/api/import/connect")
+                {
+                    using var doc = JsonDocument.Parse(await req.Content!.ReadAsStringAsync(ct));
+                    string hash = doc.RootElement.GetProperty("keyHash").GetString()!;
+                    string albumProof = ConnectCode.Hex(HMACSHA256.HashData(
+                        secret, Encoding.UTF8.GetBytes($"album\n{hash}\n{ConnectCheckConnId}\nlia")));
+                    return JsonWire(new { connection = ConnectCheckConnId, member = "lia", proof = albumProof }, HttpStatusCode.Created);
+                }
+                return JsonWire(new { error = "Not found" }, HttpStatusCode.NotFound);
+            }
+        };
+        using var bgEntered = new ManualResetEventSlim(false);
+        using var releaseBg = new ManualResetEventSlim(false);
+        window.Show();
+        try
+        {
+            await WaitUntil(() => window.NewEntryHost.Visibility == Visibility.Visible && window.ReviewView != null && window.ReviewSaver != null,
+                "Ordered-save window loaded");
+            var entryView = window.EntryView!;
+            var entry = window.EntryState!;
+            var famView = window.FamilyView!;
+            var fam = window.FamilyState!;
+            var reviewView = window.ReviewView!;
+            var review = window.ReviewState!;
+            var saver = window.ReviewSaver!;
+
+            await window.ScanInEntryAsync(EntrySourceKind.Takeout, reviewFolder);
+            await WaitUntil(() => entry.Page == EntryPage.Code, "Ordered-save: scanned");
+            entryView.EntryAddressInput.Text = url;
+            entry.EditCode();
+            entryView.Sync();
+            entryView.EntryCodeInput.Password = ConnectCheckCode;
+            await window.ConnectInEntryAsync(allowRetryWhenUnreachable: true);
+            await WaitUntil(() => entry.IsConnected && entry.ConnectedPerson?.Id == "lia", "Ordered-save: connected");
+            Click(entryView.PrimaryButton);
+            await WaitUntil(() => entry.Page == EntryPage.Family, "Ordered-save: family");
+            fam.Apply(FamilyChoice.Family, ["Lia", "Mira"]);
+            famView.Sync();
+            Click(famView.ChooseMediaButton);
+            await WaitUntil(() => entry.Page == EntryPage.Media && !window.IsBusy, "Ordered-save: media ready");
+            await window.CheckSelectionInMediaAsync();
+            await WaitUntil(() => entry.Page == EntryPage.Review && review.Items.Count == 12 && reviewView.AliveTileCount > 0,
+                "Ordered-save: Review opened with 12 named photos");
+            await FlushRenderAsync(window);
+
+            // Hold the first background save, tick again, click Send, record Delivery, then release the old save.
+            saver.BeforeBackgroundWrite = _ =>
+            {
+                bgEntered.Set();
+                releaseBg.Wait(TimeSpan.FromSeconds(15));
+            };
+
+            string firstId = review.Items[0].Id;
+            string secondId = review.Items[1].Id;
+            reviewView.TryGetAliveCheckBox(firstId)!.IsChecked = false;
+            await WaitUntil(() => !review.IsTicked(firstId), "Ordered-save: first photo unticked");
+
+            var heldSaveTask = window.FlushReviewSaveBackground()
+                ?? throw new InvalidOperationException("Expected background save task after first untick");
+            Check(bgEntered.Wait(TimeSpan.FromSeconds(15)), "Held background save must start before second tick");
+
+            // Tick again while the old background save is held, then click Send!
+            reviewView.TryGetAliveCheckBox(secondId)!.IsChecked = false;
+            await WaitUntil(() => !review.IsTicked(secondId), "Ordered-save: second photo unticked");
+            Click(reviewView.SendButton);
+            await WaitUntil(() => window.CurrentStep == 4 && window.NewEntryHost.Visibility == Visibility.Collapsed,
+                "Ordered-save: Send flushed and entered Step 4");
+
+            // Simulate the running delivery being written right after Send starts.
+            var stateStore = new StateStore(orderedDir);
+            var albumUri = new Uri(url);
+            var savedBeforeDelivery = stateStore.Load(albumUri, secureInfo.AlbumId, secureInfo.Generation)
+                ?? throw new InvalidOperationException("Expected saved state on disk immediately after Send");
+            stateStore.Save(savedBeforeDelivery with
+            {
+                Delivery = new SavedDelivery("run-ui-ordered-1", "google-takeout", "lib-ui", reviewFolder,
+                    ["batch-1"], [new SavedSentItem("item-1", "rev-1")])
+            });
+
+            // Release the held old background save — it must drop itself and NOT overwrite disk!
+            releaseBg.Set();
+            bool oldWrote = await heldSaveTask.WaitAsync(TimeSpan.FromSeconds(15));
+            Check(!oldWrote, "Held old background save must drop itself after Send");
+
+            var onDisk = stateStore.Load(albumUri, secureInfo.AlbumId, secureInfo.Generation)
+                ?? throw new InvalidOperationException("Expected saved state on disk after releasing old save");
+            var unticked = SavedSearchMemory.UntickedSet(onDisk);
+            Check(onDisk.Delivery?.Run == "run-ui-ordered-1",
+                $"Old background save must not overwrite running delivery (got '{onDisk.Delivery?.Run}')");
+            Check(unticked.Contains(firstId) && unticked.Contains(secondId),
+                "State on disk must keep both unticks from the newest snapshot");
+            Check(!onDisk.Choices.Any(c => string.Equals(c.Relative, firstId, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(c.Relative, secondId, StringComparison.OrdinalIgnoreCase)),
+                "Saved choices on disk must exclude both unticked photos");
+        }
+        finally
+        {
+            releaseBg.Set();
             window.Close();
         }
     }

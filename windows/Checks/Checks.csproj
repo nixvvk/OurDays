@@ -8,5 +8,6 @@
     <Compile Include="../Desktop/ImportFamilyState.cs" Link="ImportFamilyState.cs" />
     <Compile Include="../Desktop/ImportMediaState.cs" Link="ImportMediaState.cs" />
     <Compile Include="../Desktop/ImportReviewState.cs" Link="ImportReviewState.cs" />
+    <Compile Include="../Desktop/OrderedStateSaver.cs" Link="OrderedStateSaver.cs" />
   </ItemGroup>
 </Project>

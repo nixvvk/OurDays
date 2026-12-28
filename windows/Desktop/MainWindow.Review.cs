@@ -13,15 +13,19 @@ public partial class MainWindow
     private ImportReviewView? reviewView;
     private DispatcherTimer? reviewSaveTimer;
     private bool reviewSaveDirty;
-    private readonly object reviewSaveLock = new();
+    private OrderedStateSaver? reviewSaver;
+    private Task<bool>? lastReviewBackgroundSave;
     private long searchSessionGeneration;
 
     internal ImportReviewState? ReviewState => reviewState;
     internal ImportReviewView? ReviewView => reviewView;
+    internal OrderedStateSaver? ReviewSaver => reviewSaver;
+    internal Task<bool>? LastReviewBackgroundSave => lastReviewBackgroundSave;
 
     private void InitNewReviewUi()
     {
         if (entryState == null || entryView == null) return;
+        reviewSaver = new OrderedStateSaver(store.Save);
         reviewState = new ImportReviewState();
         reviewView = new ImportReviewView(entryState, reviewState)
         {
@@ -146,6 +150,7 @@ public partial class MainWindow
     {
         if (demo != null) return;
         reviewSaveDirty = true;
+        reviewSaver?.Supersede();
         reviewSaveTimer?.Stop();
         reviewSaveTimer?.Start();
     }
@@ -181,34 +186,23 @@ public partial class MainWindow
         }
     }
 
-    private void FlushReviewSaveBackground()
+    internal Task<bool>? FlushReviewSaveBackground()
     {
-        if (!reviewSaveDirty) return;
+        reviewSaveTimer?.Stop();
+        if (!reviewSaveDirty || reviewSaver == null) return null;
         reviewSaveDirty = false;
         var snapshot = BuildReviewSaveSnapshot();
-        if (snapshot == null) return;
-        _ = Task.Run(() =>
-        {
-            lock (reviewSaveLock)
-            {
-                try { store.Save(snapshot); }
-                catch (Exception ex) when (ex is ImportProblem or IOException or UnauthorizedAccessException) { }
-            }
-        });
+        if (snapshot == null) return null;
+        lastReviewBackgroundSave = reviewSaver.EnqueueBackground(snapshot);
+        return lastReviewBackgroundSave;
     }
 
     internal void FlushReviewSaveSync()
     {
         reviewSaveTimer?.Stop();
-        if (!reviewSaveDirty) return;
+        bool dirty = reviewSaveDirty;
         reviewSaveDirty = false;
-        var snapshot = BuildReviewSaveSnapshot();
-        if (snapshot == null) return;
-        lock (reviewSaveLock)
-        {
-            try { store.Save(snapshot); }
-            catch (Exception ex) when (ex is ImportProblem or IOException or UnauthorizedAccessException) { }
-        }
+        reviewSaver?.FlushSync(dirty, BuildReviewSaveSnapshot);
     }
 
     internal void AppendLiveLookAnswersToReview(Dictionary<string, LookAnswer> noted, long generation)

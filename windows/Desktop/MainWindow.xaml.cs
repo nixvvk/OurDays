@@ -99,6 +99,7 @@ public partial class MainWindow : Window
     private void SaveChoices()
     {
         if (selection == null || demo != null) return;
+        reviewSaver?.SupersedeAndWait();
         try
         {
             var existing = store.Load(selection.Album.Address, selection.Album.Info.AlbumId, selection.Album.Info.Generation);

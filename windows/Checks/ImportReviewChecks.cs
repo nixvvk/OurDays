@@ -181,6 +181,116 @@ static class ImportReviewChecks
         Check(entry.Page == EntryPage.Review && entry.StepNumber == 5, "EnterReview sets EntryPage.Review (Step 5)");
         Check(entry.GoBack(videosOnly: false) && entry.Page == EntryPage.Media, "Back from Review returns to Media");
 
+        // 10. OrderedStateSaver: held old background save cannot overwrite newer tick or running delivery;
+        //     FlushSync waits for an in-progress write inside writeLock before Send proceeds.
+        CheckOrderedStateSaver(album, lib, named1, named2, blocked);
+
         Console.WriteLine($"Windows Fluent Step 11 review state checks passed (20k LoadItems={sw.ElapsedMilliseconds}ms, 1 tick={swTick.Elapsed.TotalMilliseconds:F3}ms).");
+    }
+
+    private static void CheckOrderedStateSaver(Destination album, Library lib, Photo named1, Photo named2, Photo blocked)
+    {
+        // Shared rule evaluator check: MatchesCurrentRules matches ApplyRules including KeepOut changes.
+        var ruleSel = new Selection(lib, album);
+        ruleSel.Rules["Lia"].Include = album.Info.Members[0];
+        ruleSel.Rules["Mira"].Include = album.Info.Members[1];
+        ruleSel.Rules["Alex"].KeepOut = true;
+        ruleSel.ApplyRules();
+        Check(ruleSel.MatchesCurrentRules(named1) && ruleSel.MatchesCurrentRules(named2) && !ruleSel.MatchesCurrentRules(blocked),
+            "MatchesCurrentRules must agree with ApplyRules for named and blocked photos");
+        ruleSel.Remove(named1);
+        Check(ruleSel.Get(named1) == null && ruleSel.MatchesCurrentRules(named1),
+            "Unticking a named photo must not make MatchesCurrentRules false");
+        ruleSel.Rules["Lia"].KeepOut = true;
+        ruleSel.ApplyRules();
+        Check(!ruleSel.MatchesCurrentRules(named1),
+            "Changing a rule to KeepOut must make MatchesCurrentRules return false");
+
+        string dir = Path.Combine(Path.GetTempPath(), "ourdays-ordered-save-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var store = new StateStore(dir);
+            var sel = new Selection(lib, album);
+            sel.Rules["Lia"].Include = album.Info.Members[0];
+            sel.Rules["Mira"].Include = album.Info.Members[1];
+            sel.ApplyRules();
+
+            // Case A: Hold background save before writeLock, tick again, Send (FlushSync + Delivery), release old save.
+            var saver = new OrderedStateSaver(store.Save);
+            using var bgEntered = new ManualResetEventSlim(false);
+            using var releaseBg = new ManualResetEventSlim(false);
+            saver.BeforeBackgroundWrite = _ =>
+            {
+                bgEntered.Set();
+                releaseBg.Wait(TimeSpan.FromSeconds(10));
+            };
+
+            sel.Remove(named1);
+            var snap1 = sel.ExportState(null);
+            var bg1 = saver.EnqueueBackground(snap1);
+            Check(bgEntered.Wait(TimeSpan.FromSeconds(10)), "Background save #1 must enter BeforeBackgroundWrite");
+
+            // Tick again (untick named2) and flush synchronously before Send writes Delivery.
+            sel.Remove(named2);
+            saver.Supersede();
+            bool syncWrote = saver.FlushSync(dirty: true, () => sel.ExportState(store.Load(album.Address, album.Info.AlbumId, album.Info.Generation)));
+            Check(syncWrote, "FlushSync must synchronously write the newest snapshot");
+
+            var afterSync = store.Load(album.Address, album.Info.AlbumId, album.Info.Generation)!;
+            var delivery = new SavedDelivery("run-ordered-1", lib.Source, "lib-1", lib.Root, ["b1"], [new SavedSentItem("id-1", "rev-1")]);
+            store.Save(afterSync with { Delivery = delivery });
+
+            // Release the held old background save — it must drop itself instead of overwriting disk!
+            releaseBg.Set();
+            Check(bg1.Wait(TimeSpan.FromSeconds(10)) && !bg1.Result,
+                "Superseded background save must drop itself and return false");
+
+            var onDisk = store.Load(album.Address, album.Info.AlbumId, album.Info.Generation)!;
+            var untickedOnDisk = SavedSearchMemory.UntickedSet(onDisk);
+            Check(onDisk.Delivery?.Run == "run-ordered-1",
+                $"Old background save must never overwrite running Delivery (got '{onDisk.Delivery?.Run}')");
+            Check(untickedOnDisk.Contains("named1.jpg") && untickedOnDisk.Contains("named2.jpg"),
+                "State on disk must keep newest ticks (both named1 and named2 unticked)");
+            Check(!onDisk.Choices.Any(c => c.Relative is "named1.jpg" or "named2.jpg"),
+                "Choices on disk must reflect both unticks");
+
+            // Case B: Background save already inside writeLock — FlushSync must wait for it before returning and writing newest.
+            var saver2 = new OrderedStateSaver(store.Save);
+            using var inLockEntered = new ManualResetEventSlim(false);
+            using var releaseInLock = new ManualResetEventSlim(false);
+            bool heldFirst = false;
+            saver2.InsideWriteLock = seq =>
+            {
+                if (!heldFirst && seq == 1)
+                {
+                    heldFirst = true;
+                    inLockEntered.Set();
+                    releaseInLock.Wait(TimeSpan.FromSeconds(10));
+                }
+            };
+
+            sel.Assign(named1, [album.Info.Members[0]], null);
+            var oldInFlight = saver2.EnqueueBackground(sel.ExportState(onDisk));
+            Check(inLockEntered.Wait(TimeSpan.FromSeconds(10)), "In-flight save must enter writeLock");
+
+            sel.Assign(named2, [album.Info.Members[1]], null);
+            var flushTask = Task.Run(() => saver2.FlushSync(dirty: true, () => sel.ExportState(store.Load(album.Address, album.Info.AlbumId, album.Info.Generation))));
+            Check(!flushTask.Wait(80), "FlushSync must wait while an earlier save is still writing inside writeLock");
+
+            releaseInLock.Set();
+            Check(oldInFlight.Wait(TimeSpan.FromSeconds(10)) && flushTask.Wait(TimeSpan.FromSeconds(10)) && flushTask.Result,
+                "FlushSync must finish after in-flight save releases writeLock");
+
+            var finalDisk = store.Load(album.Address, album.Info.AlbumId, album.Info.Generation)!;
+            Check(finalDisk.Choices.Any(c => c.Relative == "named1.jpg") && finalDisk.Choices.Any(c => c.Relative == "named2.jpg"),
+                "Disk state after FlushSync must contain newest re-ticked state");
+            Check(finalDisk.Delivery?.Run == "run-ordered-1",
+                "Delivery record must remain preserved across ordered FlushSync");
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { }
+        }
     }
 }

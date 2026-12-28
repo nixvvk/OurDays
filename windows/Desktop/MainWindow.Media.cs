@@ -222,6 +222,7 @@ public partial class MainWindow
     private void SaveFamilySearchToggle(bool on)
     {
         if (selection == null || demo != null) return;
+        reviewSaver?.SupersedeAndWait();
         try
         {
             var existing = store.Load(selection.Album.Address, selection.Album.Info.AlbumId, selection.Album.Info.Generation);
