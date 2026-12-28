@@ -5,7 +5,7 @@ import json
 from types import SimpleNamespace
 import unittest
 
-from hosting import uploads, video_people, video_review
+from hosting import video_people, video_review
 from test_video_people import PATH, vector
 from test_video_places import HOME, Placing
 from test_video_review import PRIVATE
@@ -41,7 +41,7 @@ class Cards(Placing):
         return answer['batch']
 
     def labels(self, *members):
-        return [uploads.MEMBERS[member] for member in members]
+        return [self.store.family_rules.members[member] for member in members]
 
 
 class CardTests(Cards):

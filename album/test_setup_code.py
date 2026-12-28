@@ -2,7 +2,6 @@
 the code stops working for good."""
 import concurrent.futures,http.client,io,json,tempfile,threading,unittest
 from pathlib import Path
-import hosting.uploads as u
 import home_album
 
 FAMILY=home_album.ROOT/'fixtures/lantern-bay-family.json'
@@ -11,7 +10,6 @@ FAMILY=home_album.ROOT/'fixtures/lantern-bay-family.json'
 class SetupCodeTests(unittest.TestCase):
  def setUp(self):
   self.tmp=tempfile.TemporaryDirectory(ignore_cleanup_errors=True);self.folder=Path(self.tmp.name)/'album';self.servers=[]
-  members,aliases=u.MEMBERS,u.ALIASES;self.addCleanup(lambda:(setattr(u,'MEMBERS',members),setattr(u,'ALIASES',aliases)))
  def tearDown(self):
   for server,thread in self.servers:self.stop(server,thread)
   self.tmp.cleanup()

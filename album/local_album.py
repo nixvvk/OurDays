@@ -265,8 +265,7 @@ def local_handler(base, web):
         if isinstance(data.get('events'), list):
             data = {**data, 'events': filter_year_events(admin, data['events'])}
         elif isinstance(data.get('years'), list):
-            try: from hosting import uploads as umod
-            except ImportError: umod = None
+            uploads = getattr(admin.store, 'uploads', None)
             new_years = []
             for y in data['years']:
                 if not isinstance(y, dict) or not isinstance(y.get('url'), str):
@@ -285,7 +284,7 @@ def local_handler(base, web):
                         if ev.get('kind') == 'trip': trip_count += 1
                     for p in photos:
                         place = p.get('country') or 'No location'
-                        key = (','.join(umod.family(p)) if umod else '') or (':pet' if p.get('pet') is True else '')
+                        key = (','.join(uploads.family_rules.family(p)) if uploads else '') or (':pet' if p.get('pet') is True else '')
                         places[place] = places.get(place, 0) + 1
                         grp = facets.setdefault(place, {}); grp[key] = grp.get(key, 0) + 1
                         count += 1
@@ -346,7 +345,7 @@ def build_pages(work, web, family, catalog='/assets/manifest.json'):
     names into the page sources, so it runs on a copy in `work` and leaves this checkout as it is."""
     shutil.rmtree(work, ignore_errors=True); (work / 'config').mkdir(parents=True); (work / 'hosting').mkdir()
     for name in ('dist', 'locales'): shutil.copytree(ROOT / name, work / name)
-    for name in ('refresh_static_frontend.py', 'build_locales.py', 'album_config.py', 'hosting/home_rules.py', 'hosting/agent_upload.py', 'config/family.example.json'): shutil.copy2(ROOT / name, work / name)
+    for name in ('refresh_static_frontend.py', 'build_locales.py', 'album_config.py', 'hosting/home_rules.py', 'hosting/edit_rules.py', 'hosting/agent_upload.py', 'config/family.example.json'): shutil.copy2(ROOT / name, work / name)
     code = 'import sys, pathlib, refresh_static_frontend as pages; pages.OUT = pathlib.Path(sys.argv[1]); pages.frontend(sys.argv[2])'
     done = subprocess.run([sys.executable, '-X', 'utf8', '-B', '-c', code, str(web), catalog], cwd=work, env={**os.environ, 'ALBUM_CONFIG': str(family)}, capture_output=True, text=True, encoding='utf-8', errors='replace')
     if done.returncode: raise RuntimeError('The pages could not be built: ' + done.stderr.strip()[-600:])

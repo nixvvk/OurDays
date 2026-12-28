@@ -6,8 +6,10 @@ from pathlib import Path
 from PIL import Image, ImageFilter, ImageOps, ImageStat, IptcImagePlugin
 from pillow_heif import register_heif_opener
 
-try:from .home_rules import MAX_AWAY_KM,primary_name
-except ImportError:from home_rules import MAX_AWAY_KM,primary_name
+try:from .home_rules import MAX_AWAY_KM
+except ImportError:from home_rules import MAX_AWAY_KM
+try:from .family_rules import FamilyRules,clean_homes
+except ImportError:from family_rules import FamilyRules,clean_homes
 try:from .photo_place import _embedded_location,located
 except ImportError:from photo_place import _embedded_location,located
 if __package__:from . import error_log, guessed_dates, photo_shoots, stills, trip_evidence, trip_places
@@ -26,50 +28,12 @@ PRIVACY_START = 120  # the first picture: the program starts and loads its model
 PRIVACY_SECONDS = 30
 REMOVED_REASON = 'This photo was deleted from the album for good and cannot be added again'
 REMOVED_SIMILARITY = 4  # similarity() score below which a new file is the same picture as a removed one (re-saved or resized copies score about 0-3.5; other frames usually 5+)
-# Who is in the family comes from the family settings file, never from this code: see config/README.md.
-MEMBERS = {}   # member id -> display name in the album's source language
-ALIASES = {}   # normalised photo-library name -> member id
-FAMILY_FILE = 'family-settings.json'
-# Where home is, and how far from it a trip starts. Private to the service: from the family settings of a checkout
-# (tests, previews) or from the service database on the server (`shared_edits.py homes-set`), never from the web
-# root, so no browser can download it. See UploadStore.trip_settings().
-HOMES = []     # [{'id','name','place','lat','lon','from','until'}], dates as YYYY-MM-DD
-AWAY_KM = 60.0
-# Placing new photos by itself (UploadStore.auto_groups): trip days with one empty day between them join when
-# closer than BRIDGE_KM; WEEKLY puts photos taken at home into one event per week. See UploadStore.group_settings().
-BRIDGE_KM = 300.0
-WEEKLY = True
 TRIP_EVIDENCE = 5  # photos taken away from home with people in them, before the trip rule judges photos without coordinates
-
-def load_family(webroot=None):
- """Read the family settings: `<webroot>/family-settings.json`, written by the site build on the server,
- or `config/family.json` beside this code when running from a checkout (tests, previews)."""
- global MEMBERS,ALIASES,COAST_KM,HOMES,AWAY_KM,BRIDGE_KM,WEEKLY
- places=([Path(webroot)/FAMILY_FILE] if webroot else [])+[Path(__file__).resolve().parent.parent/'config'/'family.json',Path(__file__).resolve().parent.parent/'config'/'family.example.json']
- path=next((p for p in places if p.is_file()),None)
- if not path:raise RuntimeError('Family settings not found: expected '+' or '.join(map(str,places))+'. The site build writes this file; deploy the site first.')
- data=json.loads(path.read_text(encoding='utf-8'));source=data['site']['sourceLanguage']
- if not isinstance(data['members'],list):raise RuntimeError(f'{path}: no family members')
- set_members(data['members'],source);COAST_KM=float(data.get('grouping',{}).get('coastKm',25))
- HOMES=clean_homes(data.get('homes',[]));AWAY_KM=float(data.get('grouping',{}).get('awayKm',60))
- BRIDGE_KM=float(data.get('grouping',{}).get('bridgeKm',300));WEEKLY=data.get('grouping',{}).get('weeklyHomeGroups',True) is not False
- return path
 
 # What the service writes when a photo has no location or an event has no place yet.
 NO_LOCATION='No location';PLACE_UNSET='Location not yet set'
 
 def person_key(name):return unicodedata.normalize('NFC',str(name)).strip().lower()
-def set_members(members,source):
- """Use this list of family members from now on: at start from the family settings file, and again whenever
- the administrator changes the members on the admin page."""
- global MEMBERS,ALIASES
- MEMBERS={m['id']:primary_name(m['name'],source) for m in members}
- ALIASES={person_key(a):m['id'] for m in members for a in m['aliases']}
-
-def family(photo):
- return sorted({ALIASES.get(unicodedata.normalize('NFC',str(s)).strip().lower()) for s in
-  photo.get('people',[])+photo.get('selections',[])} - {None})
-
 def screen_rgb(im,profile):
  """Map tagged RGB samples to sRGB before making untagged display JPEGs."""
  if not isinstance(profile,bytes) or not profile:return im
@@ -239,7 +203,7 @@ COPY_SCORE=1.0     # similarity() below this: the same picture saved twice (anot
 FRAME_SECONDS=60   # a held upload taken this close in time to an album photo shows the same moment
 SERIES_SECONDS=60  # frames of one series are taken at most this far from the previous frame
 SERIES_LOOK_BACK=3  # a frame joins a series when it is close to one of this many frames before it
-def find_series(events,fingerprints,skip=frozenset()):
+def find_series(events,fingerprints,family,skip=frozenset()):
  """Runs of near-identical frames inside one event: the same tagged family members, each frame taken within a minute
  of the one before and close to one of the few frames before it. A long burst therefore stays one series even when
  its first and last frames have drifted apart (requiring every frame to be close to every other split bursts into
@@ -258,8 +222,8 @@ def find_series(events,fingerprints,skip=frozenset()):
     ids=[q['id'] for _,q in group];found.setdefault(tuple(sorted(ids)),{'event':e['id'],'photos':ids})
    group=[(moment,p)] if p else []
  return list(found.values())
-def event_series(photos, fingerprints, reviewed, *, wider=False):
- """Event-only candidates. Every member must match a common frame.
+def event_series(photos, fingerprints, reviewed, family, *, wider=False):
+ """Event-only candidates. Every member must match a common frame. `family`: FamilyRules.family of the album.
  reviewed maps photo IDs to IDs already considered together (in either review)."""
  frames = []
  for photo in photos:
@@ -368,7 +332,7 @@ def scene_distance(a,b):
  return distance,rms,edge
 SCENE_EDGE=tuple(i for i in range(768) if min(i//48,15-i//48,i//3%16,15-i//3%16)<3)
 
-def scene_candidates(photos,prints):
+def scene_candidates(photos,prints,family):
  """Bounded bursts with one common reference, not a chain of adjacent matches."""
  rows=[];palette={}
  def colours(key):
@@ -653,21 +617,6 @@ def distance(a,b):
  x,y=map(math.radians,(a['lat'],b['lat']));dl=math.radians(b['lon']-a['lon'])
  return 6371*2*math.asin(min(1,math.sqrt(math.sin((y-x)/2)**2+math.cos(x)*math.cos(y)*math.sin(dl/2)**2)))
 
-def clean_homes(homes):
- """Check the homes of a family settings file and return them in the form the trip rule uses."""
- if not isinstance(homes,list) or len(homes)>50:raise ValueError('Homes: expected a list')
- out=[]
- for h in homes:
-  if not isinstance(h,dict) or any(type(h.get(k)) not in (int,float) for k in ('lat','lon')) or not -90<=h['lat']<=90 or not -180<=h['lon']<=180:raise ValueError('Homes: each home needs lat and lon')
-  days=[]
-  for key,open_end in (('from','0001-01-01'),('until','9999-12-31')):
-   day=h.get(key) or open_end
-   try:dt.date.fromisoformat(day)
-   except (TypeError,ValueError):raise ValueError('Homes: dates look like 2019-09-01, or null for no limit')
-   days.append(day)
-  out.append({'id':str(h.get('id',''))[:32],'name':str(h.get('name',''))[:200],'place':str(h.get('place',''))[:200],'lat':float(h['lat']),'lon':float(h['lon']),'from':days[0],'until':days[1]})
- return out
-
 # --- The trip rule: a trip holds only photos taken on the trip; photos taken at home stay at home. -----------------
 # With coordinates, the place decides: farther than `away_km` from the home of that day is "away". Without
 # coordinates, a name alone never places the photo on a trip.
@@ -678,16 +627,16 @@ def whereabouts(photo,homes,away_km):
  home=home_on(photo.get('date',''),homes)
  if not home or not located(photo):return ''
  return 'away' if distance(photo,home)>away_km else 'home'
-def travellers(photos,homes,away_km):
+def travellers(photos,homes,away_km,family):
  """Only located frames establish travellers. A shared tag cannot extend a journey."""
  away=[set(family(p)) for p in photos if whereabouts(p,homes,away_km)=='away']
  return set().union(*away),sum(bool(w) for w in away)
 
-def trip_doubts(event_photos,incoming,homes,away_km):
+def trip_doubts(event_photos,incoming,homes,away_km,family):
  """Require confirmation for home or unlocated frames in a GPS-backed trip."""
  everything=list(event_photos)+list(incoming)
  if not homes or not any(whereabouts(p,homes,away_km)=='away' for p in everything):return {}
- who,evidence=travellers(everything,homes,away_km);out={}
+ who,evidence=travellers(everything,homes,away_km,family);out={}
  for p in incoming:
   people=set(family(p))
   if whereabouts(p,homes,away_km)=='home':out[p['id']]='home'
@@ -806,9 +755,6 @@ def stacks_follow(con,source,into,moved):
   else:con.execute('UPDATE photo_stacks SET event=?,alternate=?,members=? WHERE id=?',(into if cover in moved else source,others[0],json.dumps([cover,*others]),ident))
  return touched
 
-COAST_KM=25  # km; load_family() replaces it with grouping.coastKm from the family settings
-try:load_family()
-except RuntimeError:pass  # no checkout beside this file (the server): UploadStore loads it from the web root
 def point_inside(x,y,ring):
  result=False;j=len(ring)-1
  for i,(xi,yi,*_) in enumerate(ring):
@@ -817,7 +763,8 @@ def point_inside(x,y,ring):
   j=i
  return result
 
-def metadata(im):
+def metadata(im,known):
+ """Date, place and names inside a photo. `known`: FamilyRules.aliases of the album."""
  exif=im.getexif();nested=exif.get_ifd(34665) if 34665 in exif else {}
  date=capture_date(nested.get(36867) or exif.get(36867) or nested.get(36868))
  data={'date':date,'people':[],'selections':[]}
@@ -826,7 +773,7 @@ def metadata(im):
  if not isinstance(keywords,list):keywords=[keywords]
  for word in keywords:
   name=word.decode('utf-8',errors='replace') if isinstance(word,bytes) else str(word)
-  if unicodedata.normalize('NFC',name).lower() in ALIASES:data['people'].append(name)
+  if unicodedata.normalize('NFC',name).lower() in known:data['people'].append(name)
  data.update(_embedded_location(im,exif))
  return data
 
@@ -983,8 +930,7 @@ class UploadStore:
  def checking_documents(self):
   return self.document_reader and not self.document_failed and not self.reader_failed
  def __init__(self,webroot,db,ocr_function=None,start_worker=True):
-  load_family(webroot)
-  self.set_members=set_members
+  self.family_rules=FamilyRules.read(webroot);self.set_members=self.family_rules.use
   try:from . import import_queue
   except ImportError:import import_queue
   self.dispatch=import_queue
@@ -1123,9 +1069,9 @@ class UploadStore:
   """(homes, away km) for the trip rule. What `shared_edits.py homes-set` stored in the service database wins over
   the family settings file; on the server that file has no homes, so the database is the only source there."""
   with closing(self.connect()) if con is None else nullcontext(con) as db:
-   if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='settings'").fetchone():return HOMES,AWAY_KM
+   if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='settings'").fetchone():return self.family_rules.homes,self.family_rules.away_km
    rows={r[0]:json.loads(r[1]) for r in db.execute("SELECT key,value FROM settings WHERE key IN ('grouping.homes','grouping.awayKm')")}
-  return rows.get('grouping.homes',HOMES),float(rows.get('grouping.awayKm',AWAY_KM))
+  return rows.get('grouping.homes',self.family_rules.homes),float(rows.get('grouping.awayKm',self.family_rules.away_km))
  def rebuild_index(self):
   base=self.load_base();key=self.base_key
   with closing(self.connect()) as con:
@@ -1373,7 +1319,7 @@ class UploadStore:
    for twin in copies.get(photo,()):
     if twin not in available or twin==photo or twin in locked or twin in alternates:continue
     prior=available[twin]
-    if not family(p) or family(p)!=family(prior) or bool(p.get('pet'))!=bool(prior.get('pet')):continue
+    if not self.family_rules.family(p) or self.family_rules.family(p)!=self.family_rules.family(prior) or bool(p.get('pet'))!=bool(prior.get('pet')):continue
     stamp=capture_date(prior.get('date'))
     if not stamp or stamp!=p.get('date') or stamp.endswith('T00:00:00'):continue
     grouped.setdefault(twin,[twin]).append(photo);alternates.add(photo);break
@@ -1555,7 +1501,7 @@ class UploadStore:
       kind=ORIGINAL_FORMATS[original.format]
       screen=capture_marker(original,row['name'])
       profile=original.info.get('icc_profile')
-      data=metadata(original);data.update(trip_evidence.capture(original));im=ImageOps.exif_transpose(original).convert('RGB');im.load()
+      data=metadata(original,self.family_rules.aliases);data.update(trip_evidence.capture(original));im=ImageOps.exif_transpose(original).convert('RGB');im.load()
     # What the sender's library says about the photo fills gaps only: a time or a place inside the file wins.
     with closing(self.connect()) as con:hint=con.execute('SELECT taken,lat,lon FROM upload_hints WHERE file=?',(ident,)).fetchone()
     if hint and hint['taken'] and not data['date']:data.update(date=hint['taken'],dateFrom='sender')
@@ -1775,7 +1721,7 @@ class UploadStore:
    if item.get('onTrip') is True:on_trip.add('upload-'+r['id'])
    people=item.get('members',[])
    # A photo of the family's dog or cat may show no person: the sender says so with pet. A photo shoot also has details without people.
-   if not isinstance(people,list) or (not people and not spec.get('separate') and item.get('pet') is not True and recognized!=r['id'] and old_print!=r['id']) or any(type(p) is not str or p not in MEMBERS for p in people):raise ValueError('Tag the people actually present in each photo')
+   if not isinstance(people,list) or (not people and not spec.get('separate') and item.get('pet') is not True and recognized!=r['id'] and old_print!=r['id']) or any(type(p) is not str or p not in self.family_rules.members for p in people):raise ValueError('Tag the people actually present in each photo')
    # Only the revalidated administrator print path can discard a camera
    # date for album display. Preserve the source metadata for undo.
    supplied=item.get('date') or d.get('date')
@@ -1791,7 +1737,7 @@ class UploadStore:
     if not ((partial=='unknown' and date=='') or (partial=='year' and re.fullmatch('[1-9][0-9]{3}',date))):raise ValueError('Invalid photo list')
    elif not date:raise ValueError('Enter the capture date for undated photos')
    p={k:d[k] for k in ('src','preview','thumb','width','height','lat','lon') if k in d}
-   p.update(id='upload-'+r['id'],date=date,people=[MEMBERS[k] for k in sorted(set(people))],selections=[],country=spec['place'] or NO_LOCATION,place=spec['place'])
+   p.update(id='upload-'+r['id'],date=date,people=[self.family_rules.members[k] for k in sorted(set(people))],selections=[],country=spec['place'] or NO_LOCATION,place=spec['place'])
    if partial:p['datePrecision']=partial
    if d.get('seriesHint'):p['seriesHint']=True
    if d.get('renditions') and r['status']=='ready' and d.get('privacy')=='clear' and date==capture_date(d.get('date')):copies[p['id']]=d['renditions']
@@ -1848,7 +1794,7 @@ class UploadStore:
     if p['id'] in inferred:p['locationInferred']=True
    whole=existing_events.get(event_id,e)
    if whole.get('kind')=='trip':
-    doubts=trip_doubts(whole['photos'],selected,homes,away_km)
+    doubts=trip_doubts(whole['photos'],selected,homes,away_km,self.family_rules.family)
     refused={k.removeprefix('upload-'):v for k,v in doubts.items() if k not in on_trip and k not in inferred}
     if refused:raise TripDoubt(refused)
     for p in selected:
@@ -1881,8 +1827,8 @@ class UploadStore:
   for it in items:
    if not isinstance(it,dict) or not isinstance(it.get('id'),str) or not re.fullmatch('[a-f0-9]{32}',it['id']):raise ValueError('Invalid photo ID')
    m=it.get('members')
-   if not isinstance(m,list) or not m or any(type(x) is not str or x not in MEMBERS for x in m):raise ValueError('Invalid tags')
-   wanted['upload-'+it['id']]=set(MEMBERS[x] for x in m)
+   if not isinstance(m,list) or not m or any(type(x) is not str or x not in self.family_rules.members for x in m):raise ValueError('Invalid tags')
+   wanted['upload-'+it['id']]=set(self.family_rules.members[x] for x in m)
   changed=0;found=0
   with self.lock,closing(self.connect()) as con,con:
    con.execute('BEGIN IMMEDIATE')
@@ -1912,7 +1858,7 @@ class UploadStore:
    src=json.loads(row[0]);dst_row=con.execute('SELECT payload FROM upload_events WHERE id=?',(into,)).fetchone();t=existing[into]
    hidden=set(existing.get(source,{}).get('hiddenPhotos',[]))&{p['id'] for p in src['photos']}
    dst=json.loads(dst_row[0]) if dst_row else {'id':into,'title':t['title'],'place':t.get('place',''),'notes':'','kind':t.get('kind','day'),'photos':[],'hiddenPhotos':[]}
-   doubts=trip_doubts(t['photos'],src['photos'],*self.trip_settings(con)) if t.get('kind')=='trip' else {}
+   doubts=trip_doubts(t['photos'],src['photos'],*self.trip_settings(con),self.family_rules.family) if t.get('kind')=='trip' else {}
    if doubts and on_trip is not True:raise TripDoubt(doubts)
    for p in src['photos']:
     p['place']=dst.get('place') or t.get('place','');p['country']=self.country(p) or self.country_from_place(p['place']) or p.get('country') or NO_LOCATION
@@ -1953,7 +1899,7 @@ class UploadStore:
    # An event of the original archive keeps its own kind, whatever the row that holds its uploads says.
    whole=existing[into] if into in base_ids else {**dst,'photos':existing.get(into,dst)['photos']}
    if whole.get('kind')=='trip':
-    doubts=trip_doubts(whole['photos'],moving,*self.trip_settings(con))
+    doubts=trip_doubts(whole['photos'],moving,*self.trip_settings(con),self.family_rules.family)
     if doubts and on_trip is not True:raise TripDoubt(doubts)
    else:doubts={}
    for p in moving:
@@ -2149,10 +2095,10 @@ class UploadStore:
   with closing(self.connect()) as con:uploaded={r[0] for r in con.execute('SELECT id FROM upload_events')}
   for e in self.events():
    if e.get('deleted') or e.get('kind')!='trip' or not any(whereabouts(p,homes,away_km)=='away' for p in e['photos']):continue
-   who,evidence=travellers(e['photos'],homes,away_km);hidden=set(e.get('hiddenPhotos',[]));found=[]
+   who,evidence=travellers(e['photos'],homes,away_km,self.family_rules.family);hidden=set(e.get('hiddenPhotos',[]));found=[]
    for p in e['photos']:
     if p['id'] in hidden or p.get('onTrip'):continue
-    people=set(family(p));at=whereabouts(p,homes,away_km)
+    people=set(self.family_rules.family(p));at=whereabouts(p,homes,away_km)
     if at=='home':why='home'
     elif not located(p) and not p.get('locationInferred') and evidence>=TRIP_EVIDENCE and people and not people&who:why='nobody'
     else:continue
@@ -2286,8 +2232,8 @@ class UploadStore:
   for name,(x0,y0,x1,y1),outer,holes in self.world_shapes:
    if not (x0<=x<=x1 and y0<=y<=y1):continue
    if point_inside(x,y,outer) and not any(hx0<=x<=hx1 and hy0<=y<=hy1 and point_inside(x,y,h) for (hx0,hy0,hx1,hy1),h in holes):return name
-  # The outlines are coarse and cut off points on the coast (much of a seaside city): take the nearest outline within COAST_KM.
-  best=(COAST_KM,'');kx=111.32*math.cos(math.radians(y));reach=COAST_KM/111.32+.01
+  # The outlines are coarse and cut off points on the coast (much of a seaside city): take the nearest outline within `coast_km`.
+  coast_km=self.family_rules.coast_km;best=(coast_km,'');kx=111.32*math.cos(math.radians(y));reach=coast_km/111.32+.01
   for name,(x0,y0,x1,y1),ring,_ in self.world_shapes:
    if y0-reach>y or y1+reach<y:continue
    if not (x0<=x<=x1) and abs(x0-x)>5 and abs(x1-x)>5:continue
@@ -2425,7 +2371,7 @@ class UploadStore:
      stack[1].append(photo)
     p={k:d[k] for k in ('src','preview','thumb','width','height','lat','lon') if k in d}
     # An import app named the people in the frame; otherwise the frame shows whom the photo it repeats shows.
-    named=[MEMBERS[m] for m in d['members'] if m in MEMBERS] if isinstance(d.get('members'),list) else list(t.get('people',[]))
+    named=[self.family_rules.members[m] for m in d['members'] if m in self.family_rules.members] if isinstance(d.get('members'),list) else list(t.get('people',[]))
     p.update(id=photo,date=date,people=named,selections=[],country=t.get('country') or NO_LOCATION,place=t.get('place',''))
     if d.get('pet') is True:p['pet']=True
     if t.get('onTrip'):p['onTrip']=True
@@ -2670,7 +2616,7 @@ class UploadStore:
   try:
    with closing(self.connect()) as con:rows={r[0]:json.loads(r[1]) for r in con.execute("SELECT key,value FROM settings WHERE key IN ('grouping.bridgeKm','grouping.weeklyHomeGroups')")}
   except sqlite3.OperationalError:rows={}
-  return float(rows.get('grouping.bridgeKm',BRIDGE_KM)),bool(rows.get('grouping.weeklyHomeGroups',WEEKLY))
+  return float(rows.get('grouping.bridgeKm',self.family_rules.bridge_km)),bool(rows.get('grouping.weeklyHomeGroups',self.family_rules.weekly))
  def auto_groups(self,photos,tag,off_trip=frozenset(),*,rules=None,data=None,review=None,choices=None,inferred=None,reserved=()):
   """Where new photos go when nobody is asked. `photos`: [{'id','date','people', and 'lat','lon' when known}].
   Use the dated home for each located photo and separate simultaneous stops.
@@ -2903,7 +2849,7 @@ class UploadStore:
    if not isinstance(item,dict) or not isinstance(item.get('id'),str) or not re.fullmatch(r'[a-zA-Z0-9_-]{1,100}',item['id']) or item['id'] in asked:raise ValueError('Invalid photo list')
    members=item.get('members',[]);pet=item.get('pet',False)
    if type(item.get('petFound',False)) is not bool or type(pet) is not bool or not isinstance(members,list) or any(type(m) is not str for m in members) or len(set(members))!=len(members):raise ValueError('Invalid photo list')
-   if any(m not in MEMBERS for m in members):raise ValueError('The list of family members has changed. Connect to the album again')
+   if any(m not in self.family_rules.members for m in members):raise ValueError('The list of family members has changed. Connect to the album again')
    recognize=item.get('recognize',False)
    if type(recognize) is not bool or recognize and (members or pet or item.get('petFound')):raise ValueError('Invalid photo list')
    if not members and not pet and not recognize:raise ValueError('Each photo needs a family member, or a pet')
@@ -2983,7 +2929,7 @@ class UploadStore:
      if not capture_date(f.get('date')):
       self.folder_group(state['import'],f,item,folders,before,dated)
      else:
-      photos.append({'id':'upload-'+f['id'],'date':capture_date(f['date']),'people':[MEMBERS[m] for m in asked[u]['members']],**{k:f[k] for k in ('lat','lon') if k in f}})
+      photos.append({'id':'upload-'+f['id'],'date':capture_date(f['date']),'people':[self.family_rules.members[m] for m in asked[u]['members']],**{k:f[k] for k in ('lat','lon') if k in f}})
     for attempt in range(6):
      inferred=set()
      groups=(self.auto_groups(photos,ident,off,inferred=inferred) if photos else [])+list(folders.values())
@@ -3161,7 +3107,7 @@ class UploadStore:
   """Year list for the home page, with per-year and total trip counts."""
   try:from . import library_years
   except ImportError:import library_years
-  return library_years.library_catalog(self,hidden,family,stills,NO_LOCATION)
+  return library_years.library_catalog(self,hidden,self.family_rules.family,stills,NO_LOCATION)
  def scoring_original(self,ident):
   # Scanning the whole folder per image makes a complete pass quadratic.
   # Only consider extensions the upload writer creates, including on a miss.

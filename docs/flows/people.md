@@ -3,7 +3,7 @@ title: People flow
 summary: How a name in a photo library becomes a confirmed name in the album, through import tags, suggestions, confirm, reject, "Find a relative" and undo, and which source of a name wins.
 type: flow
 audience: [family, developer, agent]
-sources: [album/hosting/library_names.py, album/hosting/own_adds.py, album/hosting/people_input.py, album/hosting/people_worker.py, album/hosting/shared_edits.py, album/hosting/uploads.py, album/recognition/README.md, album/recognition/indexer.py, album/IMPORT.md, album/dist/admin.html, album/dist/admin.js, album/dist/family-filter.js, album/test_admin_people.py, album/test_admin_naming.py]
+sources: [album/hosting/family_rules.py, album/hosting/library_names.py, album/hosting/own_adds.py, album/hosting/people_input.py, album/hosting/people_worker.py, album/hosting/shared_edits.py, album/hosting/uploads.py, album/recognition/README.md, album/recognition/indexer.py, album/IMPORT.md, album/dist/admin.html, album/dist/admin.js, album/dist/family-filter.js, album/test_admin_people.py, album/test_admin_naming.py]
 verified: f4e97d8
 ---
 
@@ -158,7 +158,7 @@ Consequences:
 
 | Person does | System does |
 |---|---|
-| Adds family members with aliases ("Family"). | `Admin.save_members` checks names and aliases, stores them, and updates the upload checks (`UploadStore.set_members`). Refuses to drop a name that photos carry. |
+| Adds family members with aliases ("Family"). | `Admin.save_members` checks names and aliases, stores them, and updates the upload checks of this album (`FamilyRules.use`). Refuses to drop a name that photos carry. |
 | Runs an import app (see [import flow](import.md)). The app reads `GET /api/import/info` to match its own people to members. | Returns member ids, names, aliases and `kind`. |
 | The app sends photos, then calls finish with `members` for each photo. | `UploadStore.import_finish` checks every id is a member (a photo needs at least one member or `pet: true`) and stores the names as `people`. |
 | On the web upload page, uploads a file with IPTC keywords. | `metadata` keeps keywords that equal an alias. The page pre-ticks those members. The person can change them before publishing. |
@@ -252,6 +252,6 @@ stateDiagram-v2
 
 - `PeopleReview` (`refresh`, `queue`, `guide`, `check_state`, `state`, `change`, `picture`) in `album/hosting/people_review.py`.
 - `Store.confirmed_names`, `before_birth`, `birth_date`, `person_key`, `Admin.add_relative`, `Admin.save_members`, `Admin.inbox`.
-- `UploadStore.import_finish`, `_publish`, `add_people`, `metadata`, `set_members` in `album/hosting/uploads.py`.
+- `UploadStore.import_finish`, `_publish`, `add_people`, `metadata` in `album/hosting/uploads.py`; `FamilyRules` in `album/hosting/family_rules.py`: which names mean which member.
 - Routes: `GET /api/admin/people`, `POST /api/admin/people/decide`, `POST /api/admin/people/relative`, `GET /api/admin/people/{id}/crop`, `GET /api/admin/people/{id}/picture`, `GET /api/import/info`, `POST /api/import/batches/{id}/finish`, `POST /api/uploads/people`.
 - Tests: `album/test_admin_people.py` `PeopleReviewTests`, `album/test_admin_naming.py`; `album/recognition/test_*.py`.

@@ -2,7 +2,7 @@
 from contextlib import closing
 import unittest
 
-from hosting import uploads, video_people as vp
+from hosting import video_people as vp
 from test_video_people import PATH, vector
 from test_video_places import HOME, Placing
 
@@ -136,7 +136,7 @@ class FaceList(Faces):
         answer = self.ask_faces(action='place', video=video, names=[self.member], view='ready')
         self.assertEqual((answer['videos'], answer['counts']['todo']), ([], 1))
         self.settled(video, 'published')
-        self.assertEqual(self.where(video)[0]['photos'][0]['people'], [uploads.MEMBERS[self.member]])
+        self.assertEqual(self.where(video)[0]['photos'][0]['people'], [self.store.family_rules.members[self.member]])
         self.assertEqual(self.where(other), [])
 
     def test_a_saved_name_goes_along_when_the_video_is_allowed_elsewhere(self):
@@ -147,7 +147,7 @@ class FaceList(Faces):
         before = self.state(video)
         step = self.decide('allow', video)[1]['batch']
         self.settled(video, 'published')
-        self.assertEqual(self.where(video)[0]['photos'][0]['people'], [uploads.MEMBERS[self.member]])
+        self.assertEqual(self.where(video)[0]['photos'][0]['people'], [self.store.family_rules.members[self.member]])
         self.assertEqual(self.admin('/api/admin/held/undo', {'batch': step})[0], 200)
         self.assertEqual((self.state(video), self.counts()), (before, (1, 1, 0, 1)))
 
@@ -165,7 +165,7 @@ class FaceList(Faces):
         first = self.waiting()['videos'][0]['id']
         self.assertEqual(self.decide('allow', first, date='2026-07-04')[0], 200)
         self.settled(first, 'published')
-        self.assertEqual(self.where(first)[0]['photos'][0]['people'], [uploads.MEMBERS[self.member]])
+        self.assertEqual(self.where(first)[0]['photos'][0]['people'], [self.store.family_rules.members[self.member]])
 
     def test_a_face_put_aside_is_not_one_of_two(self):
         batch = self.new_batch(library='LIB-2', minimumMembers=2)
@@ -185,7 +185,7 @@ class FaceList(Faces):
         self.tracks(video, 9)
         face, = self.faces()
         self.ask_faces(action='teach', face=face['id'], member=self.member)
-        self.assertEqual(self.where(video)[0]['photos'][0]['people'], [uploads.MEMBERS[self.member]])
+        self.assertEqual(self.where(video)[0]['photos'][0]['people'], [self.store.family_rules.members[self.member]])
         self.ask_faces(action='aside', face=face['id'])
         self.assertEqual((self.where(video)[0]['photos'][0]['people'], self.counts()), ([], (0, 0, 1, 0)))
 

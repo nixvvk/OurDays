@@ -194,14 +194,15 @@ class SeriesReviewTests(AdminBase):
   self.assertFalse(s['photos'][1]['keep']);self.assertEqual(sum(p['keep'] for p in s['photos']),1)
  def test_long_burst_stays_one_series(self):
   from hosting.uploads import find_series
+  family=self.server.uploads.family_rules.family
   # six frames two seconds apart; each differs from the one before by 6 of 64 hash bits, so the first and last are far apart
   fp=lambda bits:{'hash':f'{(1<<bits)-1:016x}','rgb':[100]*768,'ratio':1.5}
   frames=[{'id':f'f{n}','date':f'2021-03-01T09:00:{n*2:02d}','people':[]} for n in range(6)]
   prints={f['id']:fp(n*6) for n,f in enumerate(frames)};prints['far']=fp(60);prints['late']=fp(30)
   event={'id':'e','photos':frames+[{'id':'far','date':'2021-03-01T09:00:12','people':[]},{'id':'late','date':'2021-03-01T09:05:00','people':[]}]}
-  found=find_series([event],prints);self.assertEqual([s['photos'] for s in found],[['f0','f1','f2','f3','f4','f5']])
+  found=find_series([event],prints,family);self.assertEqual([s['photos'] for s in found],[['f0','f1','f2','f3','f4','f5']])
   # a frame deleted for good is left out, and a removed event is not looked at
-  self.assertEqual([s['photos'] for s in find_series([event],prints,skip={'f0'})],[['f1','f2','f3','f4','f5']]);self.assertEqual(find_series([{**event,'deleted':True}],prints),[])
+  self.assertEqual([s['photos'] for s in find_series([event],prints,family,skip={'f0'})],[['f1','f2','f3','f4','f5']]);self.assertEqual(find_series([{**event,'deleted':True}],prints,family),[])
  def test_keep_all_and_skip_leave_the_album_alone(self):
   self.login();self.scan();s=self.request('/api/admin/series')[1]['series'][0];before=self.visible()
   self.assertEqual(self.request('/api/admin/series/decide',{'series':s['id'],'skip':True})[1]['hidden'],0);self.assertEqual(self.visible(),before)
@@ -220,6 +221,7 @@ class SeriesReviewTests(AdminBase):
   self.assertEqual(self.request('/api/admin/delete',{'photo':'photo-s2','confirm':'photo-s2'})[0],404)  # not hidden, so it cannot be deleted
  def test_event_finder_bounds_drift_and_handles_interleaving(self):
   from hosting.uploads import event_series, similarity
+  family=self.server.uploads.family_rules.family
   def fp(bits,colour=100):
    return {'ratio':1.5,'hash':format((1<<bits)-1,'016x'),'rgb':[colour]*768}
   def frame(ident,sec,tags=()):
@@ -229,23 +231,24 @@ class SeriesReviewTests(AdminBase):
   fps={p['id']:fp(0) for p in photos}
   fps.update(other=fp(60), b=fp(12), c=fp(24), d=fp(36),late=fp(36))
   self.assertIsNone(similarity(fps['a'],fps['b']))
-  self.assertEqual(event_series(photos,fps,{}),[['a','b','c']])
+  self.assertEqual(event_series(photos,fps,{},family),[['a','b','c']])
   prior={'a':{'c'},'c':{'a'}}
-  self.assertFalse(any('a' in group and 'c' in group for group in event_series(photos,fps,prior)))
+  self.assertFalse(any('a' in group and 'c' in group for group in event_series(photos,fps,prior,family)))
   pair=[frame('a',0),frame('b',10)]
-  self.assertEqual(event_series(pair,{'a':fp(0),'b':fp(12,131)},{}),[['a','b']])
+  self.assertEqual(event_series(pair,{'a':fp(0),'b':fp(12,131)},{},family),[['a','b']])
   for bad in [fp(13),fp(12,132),dict(fp(12),ratio=2)]:
-   self.assertEqual(event_series(pair,{'a':fp(0),'b':bad},{}),[])
-  self.assertEqual(event_series([frame('a',0),frame('b',11)],fps,{}),[])
+   self.assertEqual(event_series(pair,{'a':fp(0),'b':bad},{},family),[])
+  self.assertEqual(event_series([frame('a',0),frame('b',11)],fps,{},family),[])
 
  def test_wider_event_matches_movement_and_requires_closer_matches_after_ten_seconds(self):
   from hosting.uploads import event_series
+  family=self.server.uploads.family_rules.family
   def matches(seconds, bits, colour, **kwargs):
    photos = [{'id':'a','date':'2026-08-12T10:00:00'},
              {'id':'b','date':f'2026-08-12T10:{seconds//60:02}:{seconds%60:02}'}]
    fps = {'a':{'hash':'0','ratio':1.5,'rgb':[100]*768},
           'b':{'hash':format((1<<bits)-1,'x'),'ratio':1.5,'rgb':[100+colour]*768}}
-   return bool(event_series(photos,fps,{},**kwargs))
+   return bool(event_series(photos,fps,{},family,**kwargs))
   self.assertFalse(matches(5,20,47))
   self.assertTrue(matches(10,20,47,wider=True))
   for seconds,bits,colour in [(10,21,30),(10,20,48),(11,17,30),(11,16,40),(61,0,0)]:

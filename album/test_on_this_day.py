@@ -2,7 +2,6 @@
 import datetime,http.client,json,tempfile,threading,unittest
 from pathlib import Path
 from hosting import on_this_day,shared_edits
-import hosting.uploads as u
 import local_album
 
 
@@ -50,7 +49,6 @@ class ServerTests(unittest.TestCase):
   (web/'index.html').write_text('<html data-album-url="/assets/manifest.json">',encoding='utf-8')
   (web/'assets/manifest.json').write_text(json.dumps({'schema':2,'years':[{'year':y,'url':f'/assets/{y}.json'} for y in ('2020','2021')]}),encoding='utf-8')
   for y,e in zip(('2020','2021'),events):(web/f'assets/{y}.json').write_text(json.dumps({'events':[e]}),encoding='utf-8')
-  members,aliases=u.MEMBERS,u.ALIASES;self.addCleanup(lambda:(setattr(u,'MEMBERS',members),setattr(u,'ALIASES',aliases)))
   self.server=shared_edits.serve(web,Path(tmp.name)/'a.sqlite3',0,hosts={'127.0.0.1'},uploads=True)
   thread=threading.Thread(target=self.server.serve_forever,args=(.02,),daemon=True);thread.start()
   self.addCleanup(lambda:(self.server.shutdown(),self.server.server_close(),self.server.uploads.close(),thread.join()))

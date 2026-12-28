@@ -8,29 +8,28 @@ take it away.
 import json
 
 try:
-    from . import uploads as photos, video_checks as checks, video_matching as matching, video_own
+    from . import video_checks as checks, video_matching as matching, video_own
 except ImportError:
-    import uploads as photos
     import video_checks as checks
     import video_matching as matching
     import video_own
 
 
-def family(members):
-    """Who can be named: people and pets that the album shows."""
-    return [m for m in members if m.get('album', True) and m['id'] in photos.MEMBERS]
+def family(members, known):
+    """Who can be named: people and pets that the album shows. `known` is `FamilyRules.members` of the album."""
+    return [m for m in members if m.get('album', True) and m['id'] in known]
 
 
-def choices(members):
+def choices(members, known):
     """The buttons of a card. `close` are those that a large family shows first."""
-    return [{'id': m['id'], 'pet': m.get('kind') == 'pet', 'close': m.get('group', 'family') in ('family', 'pets')} for m in family(members)]
+    return [{'id': m['id'], 'pet': m.get('kind') == 'pet', 'close': m.get('group', 'family') in ('family', 'pets')} for m in family(members, known)]
 
 
-def wanted(names, members):
+def wanted(names, members, known):
     """The names of a request, checked."""
     if not isinstance(names, list) or any(type(name) is not str for name in names) or len(set(names)) != len(names):
         raise ValueError('Invalid request')
-    if not set(names) <= {m['id'] for m in family(members)}:
+    if not set(names) <= {m['id'] for m in family(members, known)}:
         raise ValueError('The list of family members has changed. Refresh the page.')
     return sorted(names)
 
@@ -91,17 +90,17 @@ def _told(out, said):
     return {**out, **{key: sorted(names) for key, names in said.items()}}
 
 
-def sure(db, details, item):
-    """Who is in a video of the album for another reason than a name by hand: a named face, or the import."""
-    shown = {ident for ident, name in photos.MEMBERS.items() if name in item.get('people', ())}
+def sure(db, details, item, known):
+    """Who is in a video of the album for another reason than a name by hand: a named face, or the import. `known`: as in `family`."""
+    shown = {ident for ident, name in known.items() if name in item.get('people', ())}
     faces = {name for name, in db.execute('SELECT DISTINCT member FROM video_face WHERE video=? AND member IS NOT NULL', (item['id'][7:],))}
     return shown & (faces | set(details.get('asked', {}).get('members', ())) | shown - set(details.get('named', ())))
 
 
-def published(db, row, item, people, reader):
-    """As `known`, for a video that is in the album. `chosen` are the names by hand, which the card can change."""
+def published(db, row, item, people, reader, members):
+    """As `known`, for a video that is in the album. `members`: those of its `FamilyRules`. `chosen` are the names by hand, which the card can change."""
     details, video = json.loads(row['details']), row['id']
-    fixed, by = sure(db, details, item), set(details.get('named', ()))
+    fixed, by = sure(db, details, item, members), set(details.get('named', ()))
     said, out = {'named': set(fixed), 'automatic': set(), 'suggested': set()}, {'state': '', 'faces': 0, 'aside': 0}
     out['state'] = _faces(db, video, people, out, said)
     if not out['state'] and not fixed:      # the album reads no video that its import named

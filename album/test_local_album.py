@@ -24,7 +24,6 @@ def looks_like_paper(path):
 class LocalAlbumTests(unittest.TestCase):
  def setUp(self):
   self.tmp=tempfile.TemporaryDirectory(ignore_cleanup_errors=True);self.folder=Path(self.tmp.name);self.servers=[]
-  members,aliases=u.MEMBERS,u.ALIASES;self.addCleanup(lambda:(setattr(u,'MEMBERS',members),setattr(u,'ALIASES',aliases)))
  def tearDown(self):
   for server,thread in self.servers:self.stop(server,thread)
   self.tmp.cleanup()
@@ -282,8 +281,6 @@ class LSHAndCatalogProjectionTests(unittest.TestCase):
   (self.web/'index.html').write_text('<html data-album-url="/assets/manifest.json">',encoding='utf-8')
   (self.web/'assets/manifest.json').write_text(json.dumps({'schema':2,'years':[{'year':'2025','url':'/assets/year-2025.json'}]}),encoding='utf-8')
   (self.web/'assets/year-2025.json').write_text(json.dumps({'events':[ev1,ev2]}),encoding='utf-8')
-  members,aliases=u.MEMBERS,u.ALIASES
-  self.addCleanup(lambda:(setattr(u,'MEMBERS',members),setattr(u,'ALIASES',aliases)))
  def tearDown(self):
   self.tmp.cleanup()
 

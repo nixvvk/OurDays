@@ -32,7 +32,7 @@ def remember(db, batch, asked):
 def settle(db, batch, copies, uploads):
     """Take out what does not go into an event now. `copies` is what `video_twins.earlier` found.
     Returns the ids whose files are of no use any more."""
-    gone, back = [], video_own.withdrawn(db, batch, photos.MEMBERS, uploads)
+    gone, back = [], video_own.withdrawn(db, batch, uploads.family_rules.members, uploads)
     for row in db.execute("SELECT * FROM video_files WHERE batch=? AND status='ready' ORDER BY rowid", (batch,)).fetchall():
         details = json.loads(row['details'])
         if 'asked' not in details or video_again.stopped(db, uploads, row):
@@ -94,7 +94,7 @@ def place(uploads, batch):
         return
     off, here = set(), {row['id'] for row in rows}
     for attempt in range(6):
-        inferred, items = set(), [item(row, spec, photos.MEMBERS, photos.NO_LOCATION) for row in rows]
+        inferred, items = set(), [item(row, spec, uploads.family_rules.members, photos.NO_LOCATION) for row in rows]
         # A new trip has the tag of its batch in its id, so what is allowed later needs a tag of its own.
         groups = uploads.auto_groups([dict(video) for video in items], rows[0]['id'], off, inferred=inferred)
         behind = {ident: twin for ident, twin in copies.items() if ident in here and not twin[2] and (twin[1] or twin[0] in here)}
@@ -107,7 +107,7 @@ def place(uploads, batch):
                     raise ValueError('The videos of this import have changed. Finish it again.')
                 if any(video_again.stopped(db, uploads, row) for row in rows):
                     return
-                if video_own.withdrawn(db, batch, photos.MEMBERS, uploads):
+                if video_own.withdrawn(db, batch, uploads.family_rules.members, uploads):
                     return                          # changed a moment ago: the next round lets them wait
                 before = {event['id']: event for event in uploads.events(db)}
                 told = uploads._into_events(db, spec, items, groups, before, inferred=inferred,

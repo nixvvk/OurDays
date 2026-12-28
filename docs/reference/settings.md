@@ -3,7 +3,7 @@ title: Settings reference
 summary: Every key of the family settings file, every environment variable, which settings can also be changed on the admin page, and which value wins.
 type: reference
 audience: [family, developer, agent]
-sources: [album/album_config.py, album/config/family.example.json, album/config/README.md, album/readers.py, album/setup_readers.py, album/home_album.py, album/container.py, album/local_album.py, album/refresh_static_frontend.py, album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/people_live.py, album/hosting/ffmpeg_tools.py, album/hosting/training.py, album/hosting/photo_turns.py, album/tv_preview.py, scripts/stage-album.py, scripts/check-weekend-service.py, scripts/check-tv-browser.py]
+sources: [album/album_config.py, album/config/family.example.json, album/config/README.md, album/readers.py, album/setup_readers.py, album/home_album.py, album/container.py, album/local_album.py, album/refresh_static_frontend.py, album/hosting/shared_edits.py, album/hosting/uploads.py, album/hosting/family_rules.py, album/hosting/people_live.py, album/hosting/ffmpeg_tools.py, album/hosting/training.py, album/hosting/photo_turns.py, album/tv_preview.py, scripts/stage-album.py, scripts/check-weekend-service.py, scripts/check-tv-browser.py]
 verified: bdb664e
 ---
 

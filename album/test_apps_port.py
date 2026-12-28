@@ -8,7 +8,6 @@ import home_album
 import test_kept_files  # refuses writes into kept originals from here on
 from hosting import apps_port, import_codes, own_certificate
 from test_home_album import FAMILY, admin_cookie
-import hosting.uploads as u
 
 
 def free_port():
@@ -91,8 +90,6 @@ class PortTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(self.tmp.cleanup)
         self.folder = Path(self.tmp.name) / 'album'
-        members, aliases = u.MEMBERS, u.ALIASES
-        self.addCleanup(lambda: (setattr(u, 'MEMBERS', members), setattr(u, 'ALIASES', aliases)))
         self.running = []
         self.addCleanup(lambda: [self.stop(server) for server, _ in list(self.running)])
 

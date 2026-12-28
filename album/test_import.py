@@ -4,6 +4,7 @@ import io,json,tempfile,threading,time,unittest
 from pathlib import Path
 from PIL import Image,ImageDraw
 import hosting.uploads as u
+from hosting.family_rules import FamilyRules
 from hosting.uploads import UploadStore,clean_hints,span
 from hosting.shared_edits import serve
 import album_config
@@ -30,7 +31,7 @@ class ImportTests(unittest.TestCase):
   from unittest.mock import patch
   from hosting import trip_places
   off=patch.object(trip_places,'gazetteer',lambda path=None:None);off.start();self.addCleanup(off.stop)
-  self.ids=sorted(u.MEMBERS)[:3];self.names=[u.MEMBERS[i] for i in self.ids]   # one who travels, two who stay at home
+  members=FamilyRules.read().members;self.ids=sorted(members)[:3];self.names=[members[i] for i in self.ids]   # one who travels, two who stay at home
   self.tmp=tempfile.TemporaryDirectory(ignore_cleanup_errors=True);self.root=Path(self.tmp.name);self.web=self.root/'web';(self.web/'assets').mkdir(parents=True);(self.web/'media').mkdir()
   (self.web/'media/base.jpg').write_bytes(base.photo(1))
   shot=lambda n:{'id':f'trip-{n}','src':'/media/base.jpg','preview':'/media/base.jpg','thumb':'/media/base.jpg','date':f'2015-09-1{n}T10:00:00','country':'Farland','place':'Far city, Farland','people':[self.names[0]],'lat':self.AWAY[0],'lon':self.AWAY[1]}

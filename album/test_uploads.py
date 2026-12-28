@@ -2,7 +2,7 @@ import io,json,re,shutil,sqlite3,tempfile,unittest,hashlib,threading,urllib.requ
 from pathlib import Path
 import test_kept_files  # refuses writes into kept originals from here on
 from PIL import Image,ImageDraw,ImageFont
-from hosting.uploads import UploadStore,document_signals,MAX_FILE,family
+from hosting.uploads import UploadStore,document_signals,MAX_FILE
 from hosting.shared_edits import serve
 
 
@@ -32,7 +32,7 @@ class LocationSourceTests(unittest.TestCase):
   self.assertFalse(located(dict(lat=0,lon=0)))
   self.assertFalse(located(dict(lat=90.5,lon=134)))
   im=self.photo(body='<e:GPSLatitude>13.5</e:GPSLatitude><e:GPSLongitude>-24.5</e:GPSLongitude>')
-  self.assertEqual(metadata(im)['lon'],-24.5)
+  self.assertEqual(metadata(im,{})['lon'],-24.5)
   # A real encoded file also passes the same reader.
   from PIL.PngImagePlugin import PngInfo
   info=PngInfo()
@@ -40,19 +40,19 @@ class LocationSourceTests(unittest.TestCase):
   stream=io.BytesIO()
   im.save(stream,format='PNG',pnginfo=info)
   with Image.open(stream) as photo:
-   self.assertEqual(metadata(photo)['lat'],13.5)
+   self.assertEqual(metadata(photo,{})['lat'],13.5)
  def test_invalid_missing_and_unrelated_packets_leave_room_for_library_data(self):
   from hosting.uploads import metadata,clean_hints
   for attrs in ('e:GPSLatitude="13N"','e:GPSLongitude="24W"',
                 'e:GPSLatitude="0" e:GPSLongitude="0"','e:GPSLatitude="13,61N" e:GPSLongitude="24W"',
                 'e:GPSLatitude="13N" e:GPSLongitude="nan"', 'e:GPSLatitude="13N" e:GPSLongitude="24N"',
                 'rdf:about="other" e:GPSLatitude="13N" e:GPSLongitude="24W"'):
-   self.assertNotIn('lat',metadata(self.photo(attrs)))
+   self.assertNotIn('lat',metadata(self.photo(attrs),{}))
   self.assertEqual(clean_hints(None,None,None,'0,0'),{})
   for packet in [b'not xml',b'<!DOCTYPE x><x/>',b' '*(1024*1024+1)]:
    im=self.photo()
    im.info['xmp']=packet
-   self.assertNotIn('lon',metadata(im))
+   self.assertNotIn('lon',metadata(im,{}))
 
 class ScoreProtocolTests(unittest.TestCase):
  def test_private_ceilings_survive_missing_evidence_and_never_relax_a_hide(self):
@@ -980,7 +980,7 @@ class UploadTests(unittest.TestCase):
   b=self.batch();i=self.add(b);content=photo(19);self.store.receive(b,'unfinished','x.jpg',io.BytesIO(content),len(content))
   with self.assertRaises(ValueError):self.store.publish(b,{'photos':[self.selection(i)]})
  def test_plan_and_family_aliases(self):
-  b=self.batch();i=self.add(b);plan=self.store.plan(b);self.assertEqual(plan['groups'][0]['photoIds'],[i]);self.assertEqual(plan['groups'][0]['start'],'2025-07-18');self.assertEqual(family({'people':['Ганна','Я','Anna']}),['anna'])
+  b=self.batch();i=self.add(b);plan=self.store.plan(b);self.assertEqual(plan['groups'][0]['photoIds'],[i]);self.assertEqual(plan['groups'][0]['start'],'2025-07-18');self.assertEqual(self.store.family_rules.family({'people':['Ганна','Я','Anna']}),['anna'])
  def test_heic_can_be_reviewed_and_converted_to_jpeg(self):
   import pillow_heif
   raw=Image.open(io.BytesIO(photo(7)));out=io.BytesIO();pillow_heif.from_pillow(raw).save(out,quality=85)
@@ -1293,7 +1293,7 @@ class TripRuleTests(unittest.TestCase):
  SETTINGS={'homes':[{'id':'hometown','name':'Hometown','place':'Hometown, Homeland','lat':10.0,'lon':10.0,'from':None,'until':None}],'grouping':{'awayKm':60}}
  def setUp(self):
   import hosting.uploads as u
-  self.u=u;self.ids=sorted(u.MEMBERS)[:3];self.names=[u.MEMBERS[i] for i in self.ids]  # traveller, and two who stay home
+  self.u=u;self.rules=u.FamilyRules.read();self.ids=sorted(self.rules.members)[:3];self.names=[self.rules.members[i] for i in self.ids]  # traveller, and two who stay home
   self.tmp=tempfile.TemporaryDirectory(ignore_cleanup_errors=True);self.root=Path(self.tmp.name);self.web=self.root/'web';(self.web/'assets').mkdir(parents=True);(self.web/'media').mkdir()
   (self.web/'media/base.jpg').write_bytes(photo(1))
   shot=lambda n:{'id':f'trip-{n}','src':'/media/base.jpg','preview':'/media/base.jpg','thumb':'/media/base.jpg','date':f'2015-09-1{n}T10:00:00','country':'Farland','place':'Far city, Farland','people':[self.names[0]],'lat':self.AWAY[0],'lon':self.AWAY[1]}
@@ -1314,23 +1314,23 @@ class TripRuleTests(unittest.TestCase):
  def event(self,ident):return next(e for e in self.store.events() if e['id']==ident)
 
  def test_rule_who_travelled_and_what_is_doubted(self):
-  u=self.u;homes=u.clean_homes(self.SETTINGS['homes']);a,b,c=self.names
+  u=self.u;family=self.rules.family;homes=u.clean_homes(self.SETTINGS['homes']);a,b,c=self.names
   P=lambda i,people,place=None,date='2015-09-12T10:00:00':{'id':i,'date':date,'people':people,**({'lat':place[0],'lon':place[1]} if place else {})}
   trip=[P(f't{n}',[a],self.AWAY) for n in range(5)]+[P('both',[a,b])]
-  self.assertEqual(u.travellers(trip,homes,60),({self.ids[0]},5))  # no propagation from an unlocated photo
-  self.assertEqual(u.travellers(trip+[P('h',[a,c],self.HOME)],homes,60)[0],{self.ids[0]})  # a photo taken at home adds nobody
+  self.assertEqual(u.travellers(trip,homes,60,family),({self.ids[0]},5))  # no propagation from an unlocated photo
+  self.assertEqual(u.travellers(trip+[P('h',[a,c],self.HOME)],homes,60,family)[0],{self.ids[0]})  # a photo taken at home adds nobody
   incoming=[P('x',[c]),P('y',[b]),P('z',[a],self.HOME),P('w',[b],self.AWAY)]
-  self.assertEqual(u.trip_doubts(trip,incoming,homes,60),{'x':'nobody','y':'unknown','z':'home'})
-  self.assertEqual(u.trip_doubts(trip[:4],[P('x',[c])],homes,60),{'x':'unknown'})
-  self.assertEqual(u.trip_doubts(trip[:4],[P('z',[a],self.HOME)],homes,60),{'z':'home'})   # coordinates always decide
-  self.assertEqual(u.trip_doubts([P('n',[a])],[P('z',[a],self.HOME)],homes,60),{})         # a "trip" with nothing taken away is not judged
-  self.assertEqual(u.trip_doubts(trip,incoming,[],60),{})                                  # no home known: the rule is off
+  self.assertEqual(u.trip_doubts(trip,incoming,homes,60,family),{'x':'nobody','y':'unknown','z':'home'})
+  self.assertEqual(u.trip_doubts(trip[:4],[P('x',[c])],homes,60,family),{'x':'unknown'})
+  self.assertEqual(u.trip_doubts(trip[:4],[P('z',[a],self.HOME)],homes,60,family),{'z':'home'})   # coordinates always decide
+  self.assertEqual(u.trip_doubts([P('n',[a])],[P('z',[a],self.HOME)],homes,60,family),{})         # a "trip" with nothing taken away is not judged
+  self.assertEqual(u.trip_doubts(trip,incoming,[],60,family),{})                                  # no home known: the rule is off
   self.assertEqual(u.whereabouts(P('o',[a],self.AWAY,'2015-09-12T10:00:00'),u.clean_homes([{**self.SETTINGS['homes'][0],'from':'2020-01-01'}]),60),'')  # no home for that day
  def test_planner_names_the_same_travellers_as_the_service(self):
   import plan_regroup as planner
   a,b,c=self.names;P=lambda people,place=None:{'id':'p','date':'2015-09-12T10:00:00','people':people,**({'lat':place[0],'lon':place[1]} if place else {})}
   away=[P([a],self.AWAY) for _ in range(5)];rest=[P([a,b]),P([c]),P([b,c])]
-  who,_=self.u.travellers(away+rest[:2],self.u.clean_homes(self.SETTINGS['homes']),60)
+  who,_=self.u.travellers(away+rest[:2],self.u.clean_homes(self.SETTINGS['homes']),60,self.rules.family)
   self.assertEqual(planner.travellers(away,rest[:2]),who)
   self.assertEqual(planner.travellers(away,rest),{self.ids[0]})
  def test_home_settings_are_checked_and_stay_out_of_public_answers(self):

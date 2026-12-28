@@ -4,7 +4,7 @@ from contextlib import closing
 import json
 import unittest
 
-from hosting import uploads, video_people
+from hosting import video_people
 from test_video_people import PATH, vector
 from test_video_places import HOME, Placing
 
@@ -18,7 +18,7 @@ class NameTests(Placing):
         self.finish(members=[], recognize=True)
         self.decide('allow', self.video)
         self.settled(self.video, 'published')
-        both = [uploads.MEMBERS[self.member], uploads.MEMBERS[self.other]]
+        both = [self.store.family_rules.members[self.member], self.store.family_rules.members[self.other]]
         self.event('plain', [self.photo(n, f'2026-07-1{n}T10:00:00', people=both) for n in range(8)])    # a highlight is mostly photos
         self.id = 'upload-' + self.video
 
@@ -30,7 +30,7 @@ class NameTests(Placing):
                     event = json.loads(payload)
                     for item in event['photos']:
                         if item['id'] == self.id:
-                            item['people'] = [uploads.MEMBERS[member] for member in members]
+                            item['people'] = [self.store.family_rules.members[member] for member in members]
                     db.execute(f'UPDATE {table} SET payload=? WHERE id=?', (json.dumps(event), ident))
 
     def get(self, path):
@@ -47,7 +47,7 @@ class NameTests(Placing):
         """Which ways lead from this person to the video."""
         year, = self.get('/api/library')['years']
         named = lambda facets: sum(n for people in facets.values() for key, n in people.items() if member in key.split(','))
-        listed = lambda path: any(item['id'] == self.id and uploads.MEMBERS[member] in item['people']
+        listed = lambda path: any(item['id'] == self.id and self.store.family_rules.members[member] in item['people']
                                   for event in self.get(path)['events'] for item in event['photos'])
         status, show = self.admin('/api/admin/highlights', {'people': [member]})
         self.assertEqual(status, 200, show)
@@ -78,7 +78,7 @@ class NameTests(Placing):
         turn(True)
         self.assertEqual(ways(), {1}, self.found(self.member))
         with closing(self.store.connect()) as db:           # nothing is written into the event
-            self.assertNotIn(uploads.MEMBERS[self.member], str([item for event in self.store.events(db) for item in event['photos'] if item['id'] == self.id]))
+            self.assertNotIn(self.store.family_rules.members[self.member], str([item for event in self.store.events(db) for item in event['photos'] if item['id'] == self.id]))
         turn(False)
         self.assertEqual(ways(), {0})
         turn(True)

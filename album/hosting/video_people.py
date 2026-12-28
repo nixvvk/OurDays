@@ -9,11 +9,10 @@ import time
 from pathlib import Path
 
 try:
-    from . import own_adds, processing, uploads as photos, video_checks as checks, video_matching as matching, video_names, video_own
+    from . import own_adds, processing, video_checks as checks, video_matching as matching, video_names, video_own
 except ImportError:
     import own_adds
     import processing
-    import uploads as photos
     import video_checks as checks
     import video_matching as matching
     import video_names
@@ -60,7 +59,7 @@ def eligible(store, db, unread=False, *, background=False, deferred=()):
         found = False
         for key in published:
             # Names from the card do not say which face is whose, so the album still looks for the faces.
-            if key in shown and (key in read or {*shown[key].get('people', ())} <= {photos.MEMBERS.get(m) for m in chosen.get(key, ())}):
+            if key in shown and (key in read or {*shown[key].get('people', ())} <= {store.family_rules.members.get(m) for m in chosen.get(key, ())}):
                 found = True
                 yield key, True
         if background and not found:
@@ -171,7 +170,7 @@ def again(db, deferred):
 def family(admin, db):
     """{id: True} for the people that a face in a video can be."""
     return {m['id']: True for m in admin.store.site_settings(db)['members']
-            if m.get('kind') != 'pet' and m.get('album', True) and m['id'] in photos.MEMBERS}
+            if m.get('kind') != 'pet' and m.get('album', True) and m['id'] in admin.store.uploads.family_rules.members}
 
 
 def read_next(store, reader, admin=None):
@@ -301,9 +300,9 @@ def place(db, video, members, approved):
     db.execute("UPDATE video_files SET status='ready',details=? WHERE id=?", (json.dumps(details), video))
 
 
-def teach(db, key, member, members, aside=False):
+def teach(db, key, member, members, known, aside=False):
     """Give a face its name, take the name away, or put the face aside as one outside the family. Returns whether its
-    video goes into the album now, and the people whose video names pause because of the answer."""
+    video goes into the album now, and the people whose video names pause because of the answer. `known`: `FamilyRules.members` of the album."""
     if type(key) is not int:
         raise ValueError('Invalid request')
     row = db.execute("""SELECT video,published,member,coalesce(question,track) FROM video_face JOIN review_video USING(video)
@@ -332,10 +331,10 @@ def teach(db, key, member, members, aside=False):
             if item['id'] != 'upload-' + video:
                 continue
             names = list(item.get('people', []))
-            if previous and previous not in remaining and photos.MEMBERS.get(previous) in names:
-                names.remove(photos.MEMBERS[previous])
-            if member and photos.MEMBERS[member] not in names:
-                names.append(photos.MEMBERS[member])
+            if previous and previous not in remaining and known.get(previous) in names:
+                names.remove(known[previous])
+            if member and known[member] not in names:
+                names.append(known[member])
             item['people'] = names
             db.execute('UPDATE upload_timeline SET payload=? WHERE id=?', (json.dumps(event), ident))
             if previous and previous not in confirmed(db, video):
@@ -474,7 +473,7 @@ def request(admin, payload):
             film = 'upload-' + names[key][0] if key in names else ''
             own = own_adds.candidates(db, {film}, {'upload-' + video for video in visible(store, db)}) if film else (set(), set())
         if action in ('teach', 'aside'):
-            placing, paused = teach(db, key, member if action == 'teach' else '', members, aside=action == 'aside')
+            placing, paused = teach(db, key, member if action == 'teach' else '', members, store.family_rules.members, aside=action == 'aside')
         elif action == 'place':
             place(db, payload.get('video'), members, payload.get('names'))
             db.execute('DELETE FROM review_video WHERE video=?', (payload['video'],))
