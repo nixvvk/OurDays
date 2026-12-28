@@ -7,11 +7,27 @@ namespace OurDays.Desktop;
 
 public partial class MainWindow
 {
+    private readonly Dictionary<string, string> suggestedLabels = new(StringComparer.Ordinal);
+    private (string SourceKey, string? AlbumId, long? Generation)? suggestedTarget;
+
+    private static string SuggestionGroupKey(int selectedIndex) => selectedIndex switch
+    {
+        2 => "pets",
+        1 => "relatives",
+        _ => "family"
+    };
+
     private void SuggestionPanelExpanded(object sender, RoutedEventArgs e)
     {
         if (selection == null) return;
         var current = selection;
         var album = current.Album;
+        var targetKey = (LastImport.SourceKey(current.Library.Source, current.Library.Root), album.Info.AlbumId, album.Info.Generation);
+        if (suggestedTarget != targetKey)
+        {
+            suggestedLabels.Clear();
+            suggestedTarget = targetKey;
+        }
         SuggestionList.Children.Clear();
         SuggestionList.Children.Add(new TextBlock
         {
@@ -27,12 +43,20 @@ public partial class MainWindow
             var group = new ComboBox
             {
                 ItemsSource = new[] { "family", "relatives", "pets" }.Select(GroupDisplayName).ToArray(),
-                SelectedIndex = 0, Width = 180
+                SelectedIndex = suggestedLabels.TryGetValue(rule.Label, out var sentGroup)
+                    ? sentGroup switch { "pets" => 2, "relatives" => 1, _ => 0 }
+                    : 0,
+                Width = 180
             };
             AutomationProperties.SetName(group, Strings.T("Group for ", "Група для ") + rule.Label);
             DockPanel.SetDock(group, Dock.Right);
             panel.Children.Add(group);
-            var box = new CheckBox { Content = rule.Label, VerticalAlignment = VerticalAlignment.Center };
+            var box = new CheckBox
+            {
+                Content = rule.Label,
+                IsChecked = suggestedLabels.ContainsKey(rule.Label),
+                VerticalAlignment = VerticalAlignment.Center
+            };
             panel.Children.Add(box);
             rows.Add((rule, box, group));
             SuggestionList.Children.Add(panel);
@@ -69,9 +93,13 @@ public partial class MainWindow
                     }
                     var entries = chosen.Select(r => NewMemberProposal.Create(r.Rule.Label,
                         r.Group.SelectedIndex == 2 ? "pet" : "person",
-                        r.Group.SelectedIndex switch { 2 => "pets", 1 => "relatives", _ => "family" },
+                        SuggestionGroupKey(r.Group.SelectedIndex),
                         current.Library.LibraryId(ProfileKey()), r.Rule.Label)).ToArray();
                     await plainClient.SuggestMembers(album, entries, operation.Token);
+                    suggestedTarget = targetKey;
+                    suggestedLabels.Clear();
+                    foreach (var row in chosen)
+                        suggestedLabels[row.Rule.Label] = SuggestionGroupKey(row.Group.SelectedIndex);
                     Feedback.Text = Strings.T("List sent. Refresh members after approval in Admin → Family.",
                         "Список надіслано. Оновіть учасників після схвалення в розділі «Керування → Родина».");
                     return;
@@ -81,12 +109,20 @@ public partial class MainWindow
                     throw new ImportProblem("Album changed");
                 var saved = store.Load(fresh.Address, fresh.Info.AlbumId, fresh.Info.Generation);
                 selection = current.WithUpdatedAlbum(fresh, saved);
-                foreach (var rule in selection.Rules.Values.Where(r => !r.KeepOut && r.Include == null))
+                if (suggestedTarget == targetKey)
                 {
-                    var matches = fresh.Info.Members.Where(m => m.Matches(rule.Label)).ToArray();
-                    if (matches.Length != 1 || album.Info.Members.Any(m => m.Id == matches[0].Id)) continue;
-                    rule.Include = matches[0];
-                    rulesChanged = true;
+                    foreach (var rule in selection.Rules.Values.Where(r => !r.KeepOut && r.Include == null))
+                    {
+                        if (!suggestedLabels.TryGetValue(rule.Label, out var sentGroup)) continue;
+                        var row = rows.FirstOrDefault(r => string.Equals(r.Rule.Label, rule.Label, StringComparison.Ordinal));
+                        if (row.Box == null || row.Box.IsChecked != true || SuggestionGroupKey(row.Group.SelectedIndex) != sentGroup)
+                            continue;
+                        var matches = fresh.Info.Members.Where(m => m.Matches(rule.Label)).ToArray();
+                        if (matches.Length != 1 || album.Info.Members.Any(m => m.Id == matches[0].Id)) continue;
+                        rule.Include = matches[0];
+                        suggestedLabels.Remove(rule.Label);
+                        rulesChanged = true;
+                    }
                 }
                 SuggestionPanel.IsExpanded = false;
                 SyncSenderControls();
