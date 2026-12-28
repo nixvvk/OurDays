@@ -113,10 +113,10 @@ def first_backup(backup, place):
 def first_administrator(admin, name, password):
     """The installer asked for the name and the password before the downloads and hands them over on a pipe."""
     from hosting.shared_edits import now
-    if admin.accounts():
+    if admin.accounts.all():
         raise SystemExit("Cannot create the first administrator. See the service recovery guide.")
     with closing(admin.store.connect()) as db, db:
-        admin.insert_account(db, admin.account_name(name), admin.new_password(password), now())
+        admin.accounts.insert_account(db, admin.accounts.account_name(name), admin.accounts.new_password(password), now())
 
 
 def run():

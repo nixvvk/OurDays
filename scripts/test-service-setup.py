@@ -290,7 +290,7 @@ class SetupChecks(Case):
     def test_the_checks_match_the_albums_own_rules(self):
         sys.path.insert(0, str(ROOT / "album"))
         self.addCleanup(sys.path.remove, str(ROOT / "album"))
-        from hosting.shared_edits import Admin
+        from hosting.accounts import Accounts
         for name in ("Mum", " Mum  Two ", "Бабуся", "O'Neil-1.", "", "_x", "<b>", "x" * 31, "a,b"):
             for password in (SECRET, "short", "x" * 1001):
                 def answer(function):
@@ -300,7 +300,7 @@ class SetupChecks(Case):
                         return None
                 with patch.object(sys, "stdin", io.StringIO(password + "\n")):
                     ours = answer(lambda: preflight.administrator(name or " ", True)[0])
-                theirs = answer(lambda: Admin.new_password(password) and Admin.account_name(name))
+                theirs = answer(lambda: Accounts.new_password(password) and Accounts.account_name(name))
                 self.assertEqual(ours, theirs, (name, len(password)))
 
     def test_registration_is_checked_without_registering(self):

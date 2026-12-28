@@ -133,7 +133,7 @@ def typed_password():
 
 
 def administrator(name=None, password_stdin=False):
-    """The first administrator as (name, password), checked by the album's own rules (Admin.account_name and
+    """The first administrator as (name, password), checked by the album's own rules (Accounts.account_name and
     new_password). The album's code needs Pillow, which this Python may lack, so the staged release makes the hash."""
     piped = sys.stdin is None or not sys.stdin.isatty()
     if sys.stdin is None or (password_stdin and (not name or not piped)):

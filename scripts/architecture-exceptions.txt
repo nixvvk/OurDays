@@ -107,7 +107,6 @@ table-write admin_log shared_edits.py
 table-write admin_log trip_places.py
 table-write admin_log trip_questions.py
 table-write admin_purged shared_edits.py
-table-write admins shared_edits.py
 table-write archive_events archive.py
 table-write automatic_cover home_refs.py
 table-write automatic_cover shared_edits.py

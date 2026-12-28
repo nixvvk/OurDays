@@ -12,8 +12,8 @@ def admin_cookie(server):
     """A signed-in administrator's cookie for tests that are not about signing in: event edits need one."""
     import hashlib, secrets, time
     token = secrets.token_urlsafe(16)
-    with server.admin.lock:
-        server.admin.sessions[hashlib.sha256(token.encode()).hexdigest()] = (time.monotonic() + 3600, '')
+    with server.admin.accounts.lock:
+        server.admin.accounts.sessions[hashlib.sha256(token.encode()).hexdigest()] = (time.monotonic() + 3600, '')
     return 'album_admin=' + token
 
 def looks_like_paper(path):

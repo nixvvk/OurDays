@@ -268,7 +268,7 @@ def readiness(admin, secure, only=None):
     rows = []
     def add(key, state, **facts):
         rows.append({'id': key, 'state': state, **facts})
-    add('signIn', 'done' if admin.configured() else 'needs')
+    add('signIn', 'done' if admin.accounts.configured() else 'needs')
     rows.append(sec)
     if getattr(admin, 'callers_unknown', False):
         add('callers', 'unknown')

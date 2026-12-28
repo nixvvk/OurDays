@@ -289,7 +289,7 @@ class Checks:
         with admin.people.lock, upload_guard, closing(store.connect()) as db:
             if verb == 'history':
                 check_scope(db, payload)
-                name = admin.who(session)
+                name = admin.accounts.who(session)
                 if name is None:
                     raise PermissionError()
                 # Account creation separates a reused account name from its predecessor.
@@ -313,7 +313,7 @@ class Checks:
                 with db:
                     db.execute('BEGIN IMMEDIATE')
                     check_scope(db, payload)
-                    name = admin.who(session)
+                    name = admin.accounts.who(session)
                     if name is None:
                         raise PermissionError()
                     account = db.execute('SELECT created_at FROM admins WHERE key=?',(person_key(name),)).fetchone()
@@ -330,7 +330,7 @@ class Checks:
             with db:
                 db.execute('BEGIN IMMEDIATE')
                 check_scope(db, payload)
-                name = admin.who(session)
+                name = admin.accounts.who(session)
                 if name is None:
                     raise PermissionError()
                 account = db.execute('SELECT created_at FROM admins WHERE key=?',(person_key(name),)).fetchone()
@@ -390,7 +390,7 @@ class Checks:
             raise FileExistsError()
         if members:
             db.execute("INSERT OR REPLACE INTO settings VALUES('members',?,datetime('now'))",(json.dumps(members[0]),))
-        if self.admin.who(session) is None or page[0] <= time.monotonic():
+        if self.admin.accounts.who(session) is None or page[0] <= time.monotonic():
             raise FileExistsError()
         receipt = dict(operation=payload['operation'],photos=len(photos),names=len(names),links=len(links),created=created)
         db.execute("""INSERT INTO import_operations

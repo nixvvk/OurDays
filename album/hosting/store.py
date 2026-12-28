@@ -3,12 +3,12 @@ first archive. `Store` upgrades the schema at start."""
 import contextlib,copy,datetime,json,re,sqlite3,threading
 from pathlib import Path
 if __package__:
- from . import admin_log,favourites,home_rules,photo_shoots
+ from . import accounts,admin_log,favourites,home_rules,photo_shoots
  from .database import _readonly_db,_writable_db,now,opened
  from .edit_rules import PHOTO_ID,REVIEW_KINDS,SETTING_KEYS,apply_design,apply_title,family_file,person_key,public_edit
  from .versions import SCHEMA_VERSION,check_compatible,schema_number
 else:
- import admin_log,favourites,home_rules,photo_shoots
+ import accounts,admin_log,favourites,home_rules,photo_shoots
  from database import _readonly_db,_writable_db,now,opened
  from edit_rules import PHOTO_ID,REVIEW_KINDS,SETTING_KEYS,apply_design,apply_title,family_file,person_key,public_edit
  from versions import SCHEMA_VERSION,check_compatible,schema_number
@@ -180,8 +180,7 @@ class Store:
   db.execute('CREATE TABLE IF NOT EXISTS archive_events(id TEXT PRIMARY KEY,position INTEGER NOT NULL,payload TEXT NOT NULL)')
   # Settings changed on the admin page; they win over the family settings file the site was built from.
   db.execute('CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL,updated_at TEXT NOT NULL)')
-  # Administrators who sign in by name. Only password hashes are stored, never passwords.
-  db.execute('CREATE TABLE IF NOT EXISTS admins(key TEXT PRIMARY KEY,name TEXT NOT NULL,hash TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)')
+  accounts.create_table(db)
   # Proposals for the administrator's review: photo IDs, the kind of concern and a score. Nothing here hides a photo by itself.
   db.execute("CREATE TABLE IF NOT EXISTS review_items(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,photo TEXT NOT NULL,score REAL NOT NULL,source TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'open',created_at TEXT NOT NULL,decided_at TEXT NOT NULL DEFAULT '',admin TEXT NOT NULL DEFAULT '',UNIQUE(kind,photo))")
   # Series of near-identical frames found for review, the administrator's choice for each, and what was proposed (to tune the proposals later).

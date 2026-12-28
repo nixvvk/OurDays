@@ -401,7 +401,7 @@ def build(folder, family, port=None, address=None, this_computer_only=False, cli
              'members': [name(m['name']) for m in live['members']], 'photos': totals['totalPhotos'], 'events': totals['totalEvents'],
              'waiting': len(server.admin.held_sorted(fresh=True) or []), 'documentCheck': checks,
              'backupSet': bool(server.admin.backup_status().get('folder')),
-             'admins': [a['name'] for a in server.admin.accounts()], 'folder': str(folder), 'db': str(db)}
+             'admins': [a['name'] for a in server.admin.accounts.all()], 'folder': str(folder), 'db': str(db)}
     if https:
         facts['tls'] = details
     return server, facts

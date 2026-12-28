@@ -537,14 +537,15 @@ Below that sits a table of the last 200 recorded actions: time, administrator, w
 | Item | Path and names |
 |---|---|
 | Page | `album/dist/admin.html`, `album/dist/admin-setup.js` (the setup-code form), `album/dist/admin-welcome.js` (the welcome page), `album/dist/admin-overview.js` and `album/dist/admin-overview.css` (progressive Overview, unreadable files list with Done, conditional backup and HTTPS notices), `album/hosting/unreadable_files.py` (unreadable files API and same-disk backup acknowledgment), `album/dist/admin-family.js` and `album/dist/admin-family.css` (people-first Family cards, inline Edit, conditional Save changes), `album/dist/admin-videos.js` (held videos), `album/dist/admin-space.js` (the disk space line), `album/dist/admin-counts.js` (the totals of photos and videos), `album/dist/admin-held-names.js` (suggested names in Sort imports), `album/dist/admin-own-adds.js` (photos the album added by itself, and names of the library that look like a mistake), `album/dist/admin-tell-us.js` and `album/hosting/tell_us.py` (the question after the first import and the report to copy), `album/dist/admin-short-home.js` (Overview short-home offer and Homes preview details), `album/dist/admin-held-dates.js` (typed dates and the controls for the selection in Sort imports), `album/dist/admin-import-people.js` (codes and computers under Family), `album/dist/admin.js` (`openTool`, `renderHeld`, `renderReview`, `renderSeries`, `confirmAction`, `confirmMany`, `askAdmin`, `carePlan`) |
-| Sign-in and routes | `album/hosting/shared_edits.py`: `Handler.admin_request`, `Admin.verify`, `login`, `guard` |
+| Requests | `album/hosting/shared_edits.py`: `Handler.admin_request`; `album/hosting/admin_routes.py`: `TABLE` |
+| Sign-in and accounts | `album/hosting/accounts.py`: `Accounts`, as `Admin.accounts`: `verify`, `login`, `guard`, `add_account`, `remove_account`, `change_password` |
 | Hide, restore, delete | `Admin.listing`, `restore`, `restore_event`, `restore_many`, `delete`, `delete_many`, `restore_removed_event` |
 | Held uploads | `Admin.held_list`, `held_decide`, `held_add`, `held_add_many`, `held_undo`; `album/hosting/uploads.py`: `held_dismiss`, `held_add_behind`, `held_return` |
 | Privacy proposals | `Admin.review`, `review_decide` |
 | People | `PeopleReview.state`, `change` |
 | Series and stacks | `Admin.scene_run`, `stack_list`, `stack_cover`, `stack_decide`, `stack_undo`, `event_series_change` |
 | Covers | `Admin.cover_review` |
-| Family, settings, accounts | `Admin.save_members`, `save_settings`, `reset_settings`, `add_account`, `remove_account`, `change_password` |
+| Family, settings | `Admin.save_members`, `save_settings`, `reset_settings` |
 | Backup | `Backup` class: `status`, `begin`, `_locked_run` |
 
 ## Tests that cover it
