@@ -29,6 +29,7 @@ final class Wizard: ObservableObject {
     @Published var source: SourceLibrary?
     @Published var takeoutZone = TimeZone.current.identifier
     @Published var readingExport = ""
+    private var readingID: UUID?
     var exportTask: Task<TakeoutLibrary, Error>?
     @Published private var selection = Policy()
     var policy: Policy {
@@ -228,6 +229,7 @@ final class Wizard: ObservableObject {
     func reset() {
         guard !busy && !exporting else { return }
         rememberTicks()
+        accessDenied = false
         library = Catalog(people: [], shots: [])
         choosingMedia = false
         code = CodeStep()
@@ -304,6 +306,7 @@ final class Wizard: ObservableObject {
         policy = p
     }
 
+    private(set) var accessDenied = false
     let libraryWait = LibraryWait()
 
     private func stoppedReading() {
@@ -316,18 +319,22 @@ final class Wizard: ObservableObject {
         message = previewText("Stopped reading the library. You can try again.", "Читання медіатеки зупинено. Спробуйте ще раз.")
     }
 
-    func connect(checkOnly: Bool = false) async {
+    func connect(checkOnly: Bool = false, permission: @escaping () async -> PHAuthorizationStatus = {
+        await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+    }) async {
         guard !busy else { return }
         reset()
         checkPackage = nil
+        accessDenied = false
         busy = true
         libraryWait.begin()
         defer { libraryWait.finish(); busy = false }
         let status: PHAuthorizationStatus
         do {
-            status = try await libraryWait.wait { await PHPhotoLibrary.requestAuthorization(for: .readWrite) }
+            status = try await libraryWait.wait { await permission() }
         } catch { stoppedReading(); return }
         guard status == .authorized else {
+            accessDenied = true
             if checkOnly { var r = LibraryCheck(); r.failedCheck = 6; check = r }
             else { message = ImportProblem.access.localizedDescription }
             return
@@ -463,13 +470,15 @@ final class Wizard: ObservableObject {
         guard let zone = TimeZone(identifier: takeoutZone) else { return }
         busy = true
         readingExport = input.isPhotoFolder ? previewText("Reading photos…", "Читаємо фото…") : previewText("Reading Takeout…", "Читаємо Takeout…")
-        defer { busy = false; readingExport = ""; exportTask = nil }
+        let run = UUID()
+        readingID = run
+        defer { busy = false; readingExport = ""; exportTask = nil; readingID = nil }
         do {
             try history.selectTakeoutZone(zone)
             let saved = history
             let update: @Sendable (Int,Int) -> Void = { [weak self] done, total in
                 Task { @MainActor in
-                    guard let self, self.exportTask != nil else { return }
+                    guard let self, self.readingID == run else { return }
                     self.readingExport = previewText("Checking copies", "Перевіряємо копії") + " \(done) / \(total)"
                 }
             }
