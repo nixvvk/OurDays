@@ -58,7 +58,7 @@ internal static partial class UiSelfCheck
         bool holdInfo = false;
         string batchId = "aabbccddeeff00112233445566778899";
 
-        Func<CertTrust, Func<HttpRequestMessage, CancellationToken, Task<WireReply>>> makeWire = _ => async (req, ct) =>
+        Func<CertTrust, AlbumWire> makeWire = _ => async (req, ct) =>
         {
             string path = req.RequestUri!.AbsolutePath;
             if (path == "/api/import/info")
@@ -566,7 +566,7 @@ internal static partial class UiSelfCheck
             fam.Apply(FamilyChoice.Family, ["Lia"]);
             famView.Sync();
             Click(famView.ChooseMediaButton);
-            await WaitUntil(() => entry.Page == EntryPage.Media && !window.IsBusy && media.HasVideos,
+            await WaitUntil(() => entry.Page == EntryPage.Media && !window.IsBusy && media.VideosSupported,
                 "Video-stop media ready with videos found");
             await window.CheckSelectionInMediaAsync();
             await WaitUntil(() => entry.Page == EntryPage.Review && review.Items.Count == 5 && reviewView.AliveTileCount >= 5,
@@ -586,7 +586,8 @@ internal static partial class UiSelfCheck
             await WaitUntil(() => send.Phase == SendPhase.Uploading && sendView.StopSendingButton.IsVisible,
                 "Video-stop holding during video 2 upload");
             Click(sendView.StopSendingButton);
-            if (window.FluentSendTask is { } firstTask) await firstTask.WaitAsync(TimeSpan.FromSeconds(15));
+            var firstTask = window.FluentSendTask;
+            if (firstTask != null) await firstTask.WaitAsync(TimeSpan.FromSeconds(15));
             await WaitUntil(() => send.Phase == SendPhase.Paused, $"Video-stop entered Paused (got {send.Phase})");
 
             if (goBackAndEdit)
