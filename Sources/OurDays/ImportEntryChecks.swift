@@ -14,6 +14,15 @@ extension WizardChecks {
 
     @MainActor static func checkImportEntry(_ root: URL) async throws {
         let wizard = Wizard(), entry = ImportEntry()
+        for status in [PHAuthorizationStatus.denied, .restricted, .limited] {
+            entry.refreshAccess(status)
+            precondition(entry.denied && !entry.fullAccess)
+            entry.problem = ImportProblem.access.localizedDescription
+            entry.refreshAccess(.authorized)
+            precondition(entry.fullAccess && !entry.denied && entry.problem == nil)
+        }
+        entry.refreshAccess(.notDetermined)
+        precondition(!entry.denied && !entry.fullAccess)
         let package = root.appendingPathComponent("Example.photoslibrary")
         // The permission prompt may answer after Stop and after the next read.
         var late: CheckedContinuation<PHAuthorizationStatus, Never>?

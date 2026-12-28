@@ -36,7 +36,8 @@ struct LibraryPage: View {
             let file = model.chosenLibrary ?? entry.suggestion
             ImportRow(icon: entry.denied ? "lock" : "photo.on.rectangle",
                       title: "Apple Photos" + (file.map { "  ·  " + $0.deletingPathExtension().lastPathComponent } ?? ""),
-                      note: entry.denied ? previewText("Access was denied. Try again after changing access.", "Доступ заборонено. Спробуйте ще раз після зміни дозволів.")
+                      note: entry.denied ? previewText("Full Access is unavailable. Check Photos access in Settings.", "Повного доступу немає. Перевірте доступ до Фото в параметрах.")
+                        : entry.fullAccess ? previewText("Reads names, photos and videos on this Mac.", "Читає імена, фото й відео на цьому Mac.")
                         : previewText("Needs permission to read names, photos and videos.", "Потрібен дозвіл на читання імен, фото та відео.")) {
                 Button(previewText("Change…", "Змінити…")) {
                     if let picked = LibraryChoice.browse(from: file ?? LibraryChoice.usual) { model.chosenLibrary = picked }
@@ -107,9 +108,12 @@ struct LibraryActions: View {
                     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Photos")!)
                 }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
             } else {
-                Text(previewText("Choose Full Access when macOS asks.", "Коли macOS запитає, виберіть повний доступ."))
-                    .foregroundStyle(.secondary)
-                Button(previewText("Allow access…", "Дозволити доступ…")) { entry.read(.photos, model) }
+                if !entry.fullAccess {
+                    Text(previewText("Choose Full Access when macOS asks.", "Коли macOS запитає, виберіть повний доступ."))
+                        .foregroundStyle(.secondary)
+                }
+                Button(entry.fullAccess ? previewText("Open library", "Відкрити медіатеку")
+                       : previewText("Allow access…", "Дозволити доступ…")) { entry.read(.photos, model) }
                     .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
             }
         }.controlSize(.large)

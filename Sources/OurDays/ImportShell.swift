@@ -1,5 +1,6 @@
 import AlbumCore
 import SwiftUI
+import Photos
 
 /// Own the transition until the reader has returned. During a scan the existing
 /// wizard already points at People, even though its counts are not ready.
@@ -10,7 +11,15 @@ final class ImportEntry: ObservableObject {
 
     @Published var page = Page.library
     @Published var problem: String?
-    @Published var denied = false
+    @Published var authorization: PHAuthorizationStatus = .notDetermined
+    var denied: Bool { authorization != .authorized && authorization != .notDetermined }
+    var fullAccess: Bool { authorization == .authorized }
+
+    func refreshAccess(_ status: PHAuthorizationStatus = PHPhotoLibrary.authorizationStatus(for: .readWrite)) {
+        if denied && status == .authorized { problem = nil }
+        authorization = status
+    }
+
     @Published var large = false
     @Published var takeout = false
     @Published var suggestion: URL?
@@ -45,7 +54,6 @@ final class ImportEntry: ObservableObject {
         guard page == .library, !model.busy, !model.connecting else { return }
         page = .reading
         problem = nil
-        denied = false
         Task {
             await operation()
             finish(model, photos: photos)
@@ -62,12 +70,13 @@ final class ImportEntry: ObservableObject {
         problem = model.message
         model.message = nil
         guard model.source != nil, model.videoOnly || model.libraryRead != nil else {
-            denied = photos && model.accessDenied
+            if photos && model.accessDenied { authorization = .denied }
             model.reset()
             model.otherLibrary = true
             page = .library
             return
         }
+        if photos { authorization = .authorized }
         // Keep the existing repair and unfinished-import gates ahead of pairing.
         guided = !model.history.unfinished && (model.videoOnly || (model.issues.isEmpty && !model.plan.paused))
         page = guided ? .code : .classic
@@ -79,7 +88,6 @@ final class ImportEntry: ObservableObject {
         model.reset()
         model.otherLibrary = true
         problem = nil
-        denied = false
         page = .library
     }
 
@@ -137,6 +145,11 @@ struct WizardView: View {
                 }
         } else {
             ImportShell(model: model, entry: entry)
+                .onAppear { entry.refreshAccess() }
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                    entry.refreshAccess()
+                }
+                .onChange(of: entry.page) { if entry.page == .library { entry.refreshAccess() } }
                 .task(id: model.chosenLibrary) { await entry.discover(model) }
         }
     }
@@ -246,7 +259,8 @@ struct ImportStatus: View {
     var body: some View {
         let n = step ?? min(5, model.stage.number + 1)
         let progress = previewText("Step \(n) of 5", "Крок \(n) із 5")
-        Text(progress + "   ·   " + sender + "   ·   " + ImportShell.build)
+        let identity = n == 1 && model.connectedPerson == nil ? "" : sender + "   ·   "
+        Text(progress + "   ·   " + identity + ImportShell.build)
             .foregroundStyle(.secondary)
     }
 }
