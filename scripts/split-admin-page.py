@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Repeatable Page 1–3 splits of album/dist/admin.js and byte-exact pure-move verifier.
+"""Repeatable Page 1–4 splits of album/dist/admin.js and byte-exact pure-move verifier.
 
-    python3 scripts/split-admin-page.py --page 3 --apply        split admin.js into Page 3 files and update admin.html
-    python3 scripts/split-admin-page.py --page 3 --verify REF   prove every moved definition is identical text and exists once
+    python3 scripts/split-admin-page.py --page 4 --apply        split admin.js into Page 4 files and update admin.html
+    python3 scripts/split-admin-page.py --page 4 --verify REF   prove every moved definition is identical text and exists once
 
 Designed to run again on the final Preview 6 album/dist/admin.js (matches by exact top-level markers,
 never fragile line numbers). Does not modify any moved code; only adds `'use strict';` to new files.
@@ -104,10 +104,28 @@ PAGE_3_CUTS: list[tuple[str, list[tuple[str, str | None]]]] = [
     ]),
 ]
 
+PAGE_4_CUTS: list[tuple[str, list[tuple[str, str | None]]]] = [
+    ('admin-imports.js', [
+        ('// Format the private sender of an import for administrators only.',
+         "let settings=null,chosenDesign='light';"),
+    ]),
+    ('admin-settings.js', [
+        ("let settings=null,chosenDesign='light';",
+         '// The overview uses counts only. No private thumbnail is placed in the'),
+        ('// The audio picker and the list live only in the signed-in music panel.',
+         '// The same editor submits both the short and detailed versions. Keep all'),
+    ]),
+    ('admin-summary.js', [
+        ('// Decide the next useful step from the server\'s actual state. The People',
+         'const emptyMessages={'),
+    ]),
+]
+
 PAGES: dict[int, list[tuple[str, list[tuple[str, str | None]]]]] = {
     1: PAGE_1_CUTS,
     2: PAGE_2_CUTS,
     3: PAGE_3_CUTS,
+    4: PAGE_4_CUTS,
 }
 DEF_RE = re.compile(r'^(?:async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(|^(?:const|let|var)\s+([A-Za-z_$][\w$]*)')
 
@@ -266,8 +284,8 @@ def verify_split(root: Path, base_ref: str, page: int = 2) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description='Repeatable Page 1–3 splits of album/dist/admin.js and pure-move verifier.')
-    ap.add_argument('--page', type=int, choices=sorted(PAGES), default=3, help='which split page to apply or verify (default: 3)')
+    ap = argparse.ArgumentParser(description='Repeatable Page 1–4 splits of album/dist/admin.js and pure-move verifier.')
+    ap.add_argument('--page', type=int, choices=sorted(PAGES), default=4, help='which split page to apply or verify (default: 4)')
     ap.add_argument('--apply', action='store_true', help='apply split to album/dist/admin.js and admin.html')
     ap.add_argument('--verify', metavar='REF', help='verify split against admin.js at git REF')
     args = ap.parse_args(argv)

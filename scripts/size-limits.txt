@@ -5,7 +5,6 @@
   3239  196 album/hosting/uploads.py
   2944  165 album/test_admin_inbox.py
   2119  109 windows/Import/AlbumClient.cs
-  1722  103 album/dist/admin.js
   1576  104 album/test_import.py
   1524   99 album/test_uploads.py
   1446   80 windows/Desktop/MainWindow.xaml.cs
