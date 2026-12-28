@@ -54,6 +54,7 @@ extension Wizard {
         guard canSearch, stage == .preview, let album, let list = store?.looks, let open = searching.open else { return }
         let run = UUID(), work = searching, shots = library.shots, policy = policy, history = history, keys = keys
         let people = policy.lookFor(in: library, album: album), memory = history.search
+        let choices = reviewChoices
         work.run = run
         search = FamilySearch(state: .checking)
         work.task = Task {
@@ -63,7 +64,9 @@ extension Wizard {
                       let look = FamilyLook(client: client, album: album, people: people, list: list, read: { _ in .later }, update: { _ in }),
                       let learned = try? await look.learned() else { return nil }
                 guard learned else { return (client, false, [], []) }
-                let new = history.unsent(shots).filter { policy.found?.contains($0.id) != true }     // those go anyway
+                let new = history.unsent(shots).filter {
+                    policy.found?.contains($0.id) != true && choices?.includes(.photo($0)) != false
+                }
                 return (client, true, policy.lookable(new, since: memory?.since), policy.lookable(new, whole: true))
             }.value
             guard work.run == run else { return }

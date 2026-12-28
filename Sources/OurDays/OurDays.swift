@@ -78,11 +78,11 @@ struct ClassicWizardView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            if !guided { sidebar }
+            if !guided && !model.showsGreeting { sidebar }
             VStack(alignment: .leading, spacing: 18) {
                 HStack {
-                    if guided {
-                        ImportStatus(model: model)
+                    if guided || model.showsGreeting {
+                        ImportStatus(model: model, step: model.showsGreeting ? 1 : nil)
                     } else {
                         Text(model.stage == .result ? (model.sending == nil ? previewText("LOCAL PREPARATION", "ЛОКАЛЬНА ПІДГОТОВКА") : previewText("ALBUM IMPORT", "ІМПОРТ ДО АЛЬБОМУ")) : previewText("STEP \(model.stage.number) OF \(Stage.steps.count)", "КРОК \(model.stage.number) ІЗ \(Stage.steps.count)"))
                             .tracking(1.7).font(.caption.bold()).foregroundStyle(rust)
@@ -130,7 +130,7 @@ struct ClassicWizardView: View {
                     switch model.stage {
                     case .start: ScrollView {
                         VStack(alignment: .leading, spacing: 18) {
-                            if model.showsGreeting, let greeting = model.greeting { GreetingPage(model: model, greeting: greeting) } else { start }
+                            if model.showsGreeting, let greeting = model.greeting { GreetingPage(model: model, greeting: greeting, large: large) } else { start }
                         }
                     }.task(id: model.chosenLibrary) { await model.greet(model.chosenLibrary ?? LibraryChoice.suggestion()) }
                     case .people:
@@ -162,7 +162,7 @@ struct ClassicWizardView: View {
                             if model.returning || model.showsReview {
                                 NewPreview(model: model) { allPreview }
                             } else { allPreview }
-                        }
+                        }.frame(maxWidth: model.showsReview ? 704 : .infinity, alignment: .leading).frame(maxWidth: .infinity)
                     }
                     case .result:
                         if let progress = model.sending { ScrollView { AlbumResult(model: model, progress: progress) } }
@@ -177,7 +177,7 @@ struct ClassicWizardView: View {
             .foregroundStyle(ink)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .font(.system(size: large && (model.stage == .preview || model.stage == .result) ? 19 : 14))
+        .font(.system(size: large && (model.showsGreeting || model.stage == .preview || model.stage == .result) ? 19 : 14))
         .frame(minWidth: 928, minHeight: 678)
         .background(paper).tint(pine)
         .sheet(isPresented: Binding(get: { model.check != nil }, set: { if !$0 { model.check = nil } })) {
@@ -732,9 +732,9 @@ struct ClassicWizardView: View {
 
     private var footer: some View {
         HStack {
-            if model.stage != .start && !model.exporting && !model.recoveringImport {
-                Button(model.stage == .result && model.sending != nil ? previewText("Done", "Готово") :
-                       previewText("Start over", "Почати спочатку")) { model.reset() }.buttonStyle(.plain)
+            let done = model.stage == .result && model.sending != nil && !model.exporting && !model.recoveringImport
+            if model.stage != .start && !model.exporting && !model.recoveringImport && !done {
+                Button(previewText("Start over", "Почати спочатку")) { model.reset() }.buttonStyle(.plain)
             }
             Spacer()
             if model.stage == .preview && model.showsReview {
@@ -753,7 +753,9 @@ struct ClassicWizardView: View {
                 Button(Locale.preferredLanguages.first?.hasPrefix("uk") == true ? "Використати медіатеку" : "Use this library") { Task { await model.connect() } }
                     .buttonStyle(.borderedProminent)
             case .result:
-                if model.exporting {
+                if done {
+                    Button(previewText("Done", "Готово")) { model.reset() }.buttonStyle(.borderedProminent)
+                } else if model.exporting {
                     Button(model.sending?.handedOff == true
                            ? previewText("Stop watching", "Припинити стежити") : previewText("Stop", "Зупинити")) { model.stop() }
                 } else if model.sendStopped && !model.history.processingOnAlbum {

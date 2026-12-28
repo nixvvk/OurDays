@@ -23,8 +23,9 @@ struct ReviewGrid: View {
         let clips = (model.videos?.ready ?? []).map(Item.video)
         let items = photos + clips
         if !items.isEmpty {
-            let count = photos.filter(model.included).count
-            let movies = clips.filter(model.included).count
+            let excluded = model.reviewChoices?.exclusions ?? []
+            let count = excluded.isEmpty ? photos.count : photos.lazy.filter { !excluded.contains($0) }.count
+            let movies = excluded.isEmpty ? clips.count : clips.lazy.filter { !excluded.contains($0) }.count
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text(previewText("Photos · \(count.formatted())    Videos · \(movies.formatted())",
@@ -37,13 +38,18 @@ struct ReviewGrid: View {
                 Text((model.album?.album ?? previewText("Local copies", "Локальні копії")) +
                      (model.chosenDays.isEmpty ? previewText(" · All years", " · Усі роки") : model.chosenDays))
                     .foregroundStyle(.secondary)
+                if model.reviewChoices?.reset == true {
+                    Text(previewText("Saved choices were damaged, so everything is ticked again — review the photos and videos before sending.",
+                                     "Збережений вибір пошкоджено, тож усе знову позначено — перевірте фото й відео перед надсиланням."))
+                        .foregroundStyle(wizardWarning).fixedSize(horizontal: false, vertical: true)
+                }
                 ScrollView {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: display.width), spacing: 9)], spacing: 9) {
                         ForEach(items, id: \.self) { item in
                             tile(item)
                         }
                     }.padding(4)
-                }.frame(height: 324)
+                }.containerRelativeFrame(.vertical) { height, _ in max(310, height - 220) }
                 if let extra = model.search?.sends, extra > 0 {
                     Text(previewText("Also selected by family search · \(extra)", "Додано пошуком родини · \(extra)"))
                 }
@@ -80,8 +86,11 @@ struct ReviewGrid: View {
                             if let date = item.revision { Text(date.formatted(date: .abbreviated, time: .shortened)) }
                         }
                     } else {
-                        LocalThumbnail(id: item.id, since: nil, takeout: model.source?.takeout,
-                                       includingArchived: model.policy.includesArchived, side: 340, flexible: true)
+                        GeometryReader { tile in
+                            LocalThumbnail(id: item.id, since: nil, takeout: model.source?.takeout,
+                                           includingArchived: model.policy.includesArchived, side: tile.size.width, flexible: true)
+                                .frame(width: tile.size.width, height: tile.size.height)
+                        }
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 9))

@@ -41,7 +41,7 @@ struct Returning: Equatable, Sendable {
                                 "Ваші фото є в альбомі до \(day(photos)) включно, відео — до \(day(videos)) включно.")
         case let (photos?, nil): known = previewText("Your photos are in the album up to \(day(photos)).", "Ваші фото є в альбомі до \(day(photos)) включно.")
         case let (nil, videos?): known = previewText("Your videos are in the album up to \(day(videos)).", "Ваші відео є в альбомі до \(day(videos)) включно.")
-        default: return previewText("This computer is connected. No import has come to its end yet.", "Цей комп’ютер під’єднано. Жоден імпорт ще не завершено.")
+        default: return previewText("This computer is connected. Nothing has been imported from this computer yet.", "Цей комп’ютер під’єднано. Із цього комп’ютера ще нічого не імпортовано.")
         }
         return known + " " + previewText("The import goes on from there.", "Імпорт продовжиться звідти.")
     }
@@ -153,9 +153,19 @@ extension Wizard {
 struct GreetingPage: View {
     @ObservedObject var model: Wizard
     let greeting: Returning
+    var large = false
 
     var body: some View {
-        PageTitle(greeting.title, greeting.state)
+        VStack(alignment: .leading, spacing: 18) {
+            Text(greeting.title).importTitle(large)
+            Text(greeting.state).foregroundStyle(.secondary)
+            controls
+        }
+        .frame(maxWidth: 704, alignment: .leading).frame(maxWidth: .infinity)
+        .tint(wizardAccent)
+    }
+
+    @ViewBuilder private var controls: some View {
         if let recent = HistoryFile.recent() {
             Button(previewText("Check last import", "Перевірити останній імпорт")) { model.checkLastImport(recent) }
         }

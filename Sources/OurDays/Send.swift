@@ -276,6 +276,13 @@ struct AlbumResult: View {
                             }
                         }
                         if progress.trackingProcessing {
+                            let checks = progress.processingStages.reduce(0.0) { $0 + Double($1.total) }
+                            if checks > 0 {
+                                let done = progress.processingStages.reduce(0.0) { $0 + Double($1.done) }
+                                ProgressView(value: done, total: checks)
+                                    .progressViewStyle(.linear)
+                                    .accessibilityLabel(previewText("Album processing", "Обробка в альбомі"))
+                            }
                             processingRows
                             if let seconds = progress.secondsRemaining {
                                 let minutes = max(1, Int(ceil(Double(seconds) / 60)))
@@ -304,16 +311,9 @@ struct AlbumResult: View {
                         Text(previewText("Keep Our Days open while files are being sent.", "Тримайте Our Days відкритою під час надсилання."))
                         meter(previewText("Overall progress", "Загальний поступ"), progress.resolved, progress.total)
                     }
-                    if progress.trackingProcessing {
-                        EmptyView()
-                    } else if progress.batchSize > 0 {
-                        let step = progress.handedOff
-                            ? previewText("Checked by the album", "Перевірено альбомом")
-                            : progress.checking
-                            ? previewText("Checked in this batch", "Перевірено в цій партії")
-                            : previewText("Sent or skipped in this batch", "Надіслано або пропущено в цій партії")
-                        meter(step, progress.batchDone, progress.batchSize)
-                    } else {
+                    if progress.handedOff && !progress.trackingProcessing && progress.batchSize > 0 {
+                        meter(previewText("Checked by the album", "Перевірено альбомом"), progress.batchDone, progress.batchSize)
+                    } else if !progress.handedOff && !progress.sendingAhead && progress.total == 0 {
                         ProgressView().controlSize(.small)
                     }
                     if progress.retrySeconds > 0 {
@@ -415,8 +415,6 @@ struct AlbumResult: View {
                     Spacer()
                     Text("\(stage.done.formatted()) / \(stage.total.formatted())").monospacedDigit()
                 }
-                ProgressView(value: Double(stage.done), total: Double(stage.total))
-                    .accessibilityLabel(Text(stageName(stage.module)))
             }
         }
     }

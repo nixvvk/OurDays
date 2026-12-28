@@ -29,8 +29,9 @@ struct ImportOutcome {
     }
 
     var summary: String {
-        if reconciled {
-            return previewText("Items accounted for · \(accounted.formatted())", "Враховано матеріалів · \(accounted.formatted())")
+        if reconciled && !attention {
+            if accounted == 1 { return previewText("One item is done", "Опрацьовано один матеріал") }
+            return previewText("All \(accounted.formatted()) items are done", "Опрацьовано всі матеріали · \(accounted.formatted())")
         }
         return previewText("Files confirmed by the album · \(progress.received.formatted())",
                            "Альбом підтвердив файлів · \(progress.received.formatted())")

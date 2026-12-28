@@ -73,6 +73,7 @@ extension WizardChecks {
             let wizard = try example.read([example.mia, example.alex], shots)
             wizard.searching.open = { _, _ in try looking.client() }
             wizard.searching.read = { _, shot, _, cloud in
+                precondition(shot.id != "omitted", "An unticked photo reached family search")
                 let word = looking.word(shot.id)
                 if word == "cloud", cloud != nil { return .copy(Data("unsure".utf8), guess: false) }
                 return word == "cloud" ? .notHere : .copy(Data(word.utf8), guess: false)
@@ -122,6 +123,18 @@ extension WizardChecks {
         print("Returning search defaults on, respects both opt-outs and skips unsupported albums and video-only imports")
 
         // A later import: on by itself. The title counts what is found, and only that is sent.
+        // An omitted photo can lose its name on a later scan. Search
+        // must not send a small copy of it, even in whole-library mode.
+        let privateAlbum = try example("omitted")
+        try privateAlbum.imported(on: "2025-12-01")
+        let hidden = nameless(privateAlbum, "omitted", "2025-12-02")
+        let visible = nameless(privateAlbum, "visible", "2025-12-03")
+        let locallyOmitted = try privateAlbum.read([privateAlbum.mia, privateAlbum.alex], [hidden, visible])
+        try locallyOmitted.loadReview()
+        try locallyOmitted.reviewChoices!.set(.photo(hidden), included: false)
+        let filtered = try await open(privateAlbum, [hidden, visible])
+        try await until("Omitted photo check") { filtered.search?.state == .finished }
+        precondition(filtered.search?.inDays == 1 && filtered.search?.inLibrary == 1)
         let one = try example("later")
         try one.imported(on: "2025-12-01")
         let shots = [one.shot("named", ["mia"], "2025-12-02"), nameless(one, "a", "2025-12-03"), nameless(one, "b", "2025-12-04"), nameless(one, "c", "2025-12-05"),

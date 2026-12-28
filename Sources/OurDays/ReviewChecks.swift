@@ -21,8 +21,10 @@ extension WizardChecks {
         precondition(all.filter(again.includes).count == 1234)
         precondition(again.includes(clips[0]) && again.includes(photos[35]))
         let edit = Item(kind: .photo, id: "0", revision: revision.addingTimeInterval(1))
-        precondition(again.includes(edit))
-        for separate in [try open("two"), try open("one","second"), try open("one","home",2)] {
+        precondition(!again.includes(edit))
+        let restored = try open("one","home",2)
+        precondition(!restored.includes(photos[0]) && !restored.includes(clips[35]))
+        for separate in [try open("two"), try open("one","second")] {
             precondition(all.filter(separate.includes).count == 1236)
         }
         try again.set(photos[0], included: true)
@@ -30,6 +32,45 @@ extension WizardChecks {
         let final = try open()
         precondition(eligible.filter(final.includes).count == 1234)
         precondition(!eligible.filter(final.includes).contains(photos[0]))
+        let localFile = base.appendingPathComponent(UUID().uuidString)
+        let url = "https://album.invalid"
+        func connect() throws -> ReviewChoices {
+            try ReviewChoices(file: localFile, scope: .init(library: "one", album: "id", generation: 1), address: url)
+        }
+        for address in ["", url] {
+            var local = try ReviewChoices(file: localFile, scope: .init(library: "one", album: address, generation: nil))
+            try local.set(photos[0], included: false)
+            var connected = try connect()
+            precondition(!connected.includes(edit))
+            try connected.set(edit, included: true)
+            let reopened = try connect()
+            precondition(reopened.includes(photos[0]))
+        }
+        let legacy: [ReviewChoices.Scope: Set<Item>] = [
+            .init(library: "one", album: "id", generation: 1): [photos[0]],
+            .init(library: "one", album: "id", generation: 2): [photos[1]]
+        ]
+        try JSONEncoder().encode(legacy).write(to: localFile)
+        let migrated = try connect()
+        precondition(!migrated.includes(edit) && !migrated.includes(photos[1]))
+        let broken = Data("damaged".utf8)
+        try broken.write(to: localFile)
+        var reset = try connect()
+        precondition(reset.reset && reset.includes(edit))
+        let backup = try FileManager.default.contentsOfDirectory(at: base, includingPropertiesForKeys: nil)
+            .first { $0.lastPathComponent.hasPrefix(localFile.lastPathComponent + ".damaged-") }
+        let saved = try Data(contentsOf: backup!)
+        precondition(saved == broken)
+        try reset.set(edit, included: false)
+        let repaired = try connect()
+        precondition(!repaired.reset && !repaired.includes(photos[0]))
+        let missingFolder = base.appendingPathComponent(UUID().uuidString)
+        var unsaved = try ReviewChoices(file: missingFolder.appendingPathComponent("choices"),
+                                        scope: .init(library: "one", album: "id", generation: 1))
+        do {
+            try unsaved.set(edit, included: false)
+            preconditionFailure("An unsuccessful write changed the selection")
+        } catch { precondition(unsaved.includes(edit)) }
         let display = ReviewDisplay()
         display.large = all.first
         display.move(-1, in: all)

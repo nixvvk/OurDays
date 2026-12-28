@@ -14,26 +14,65 @@ struct ReviewChoices {
         let kind: Kind
         let id: String
         let revision: Date?
+        // The date is display metadata. An edit must never restore a tick.
+        static func == (lhs: Self, rhs: Self) -> Bool { lhs.kind == rhs.kind && lhs.id == rhs.id }
+        func hash(into hasher: inout Hasher) {
+            hasher.combine(kind)
+            hasher.combine(id)
+        }
         static func photo(_ shot: Shot) -> Self { .init(kind: .photo, id: shot.id, revision: shot.revision ?? shot.date) }
         static func video(_ clip: Clip) -> Self { .init(kind: .video, id: clip.sourceID, revision: clip.revision) }
     }
     private let file: URL
     private let scope: Scope
     private var omitted: [Scope: Set<Item>]
-    init(file: URL, scope: Scope) throws {
+    private(set) var reset = false
+
+    // Decode the original generation-specific keys separately, then union
+    // them. Decoding them as identical dictionary keys could lose omissions.
+    init(file: URL, scope input: Scope, address: String? = nil) throws {
         self.file = file
-        self.scope = scope
-        if FileManager.default.fileExists(atPath: file.path) {
-            omitted = try JSONDecoder().decode([Scope: Set<Item>].self, from: Data(contentsOf: file))
-        } else {
-            omitted = [:]
+        scope = Scope(library: input.library, album: input.album, generation: nil)
+        omitted = [:]
+        let manager = FileManager.default
+        let data: Data
+        do { data = try Data(contentsOf: file) }
+        catch CocoaError.fileReadNoSuchFile { return }
+        do {
+            let saved = try JSONDecoder().decode([Scope: Set<Item>].self, from: data)
+            for (key, items) in saved {
+                let stable = Scope(library: key.library, album: key.album, generation: nil)
+                omitted[stable, default: []].formUnion(items)
+            }
+        } catch is DecodingError {
+            try manager.moveItem(at: file, to: file.appendingPathExtension("damaged-" + UUID().uuidString))
+            reset = true
+            return
+        }
+        // Bind local choices once to the first connected album. Do not
+        // carry them into a different album that later uses this address.
+        if let address, input.album?.isEmpty == false {
+            var changed = false
+            for name in Set<String?>([nil, "", address]) {
+                let local = Scope(library: input.library, album: name, generation: nil)
+                if local != scope, let items = omitted.removeValue(forKey: local) {
+                    omitted[scope, default: []].formUnion(items)
+                    changed = true
+                }
+            }
+            if changed { try save(omitted) }
         }
     }
+    var exclusions: Set<Item> { omitted[scope] ?? [] }
     func includes(_ item: Item) -> Bool { omitted[scope]?.contains(item) != true }
     mutating func set(_ item: Item, included: Bool) throws {
         var next = omitted
         if included { next[scope]?.remove(item) }
         else { next[scope, default: []].insert(item) }
+        try save(next)
+        omitted = next
+    }
+    private func save(_ next: [Scope: Set<Item>]) throws {
         let data = try JSONEncoder().encode(next)
         let temporary = file.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
         let manager = FileManager.default
@@ -43,17 +82,16 @@ struct ReviewChoices {
         }
         if manager.fileExists(atPath: file.path) { _ = try manager.replaceItemAt(file, withItemAt: temporary) }
         else { try manager.moveItem(at: temporary, to: file) }
-        omitted = next
     }
 }
 
 extension Wizard {
     func loadReview() throws {
-        reviewChoices = nil
-        guard let store, !demo else { return }
+        guard let store, !demo else { reviewChoices = nil; return }
         let scope = ReviewChoices.Scope(library: history.library, album: history.albumId ?? history.address,
                                         generation: history.generation)
-        reviewChoices = try ReviewChoices(file: store.looks.file.appendingPathExtension("review"), scope: scope)
+        reviewChoices = try ReviewChoices(file: store.looks.file.appendingPathExtension("review"), scope: scope,
+                                          address: history.address)
     }
 
     func included(_ item: ReviewChoices.Item) -> Bool { reviewChoices?.includes(item) ?? true }
@@ -71,8 +109,17 @@ extension Wizard {
 
     var showsReview: Bool { reviewChoices != nil && !history.unfinished && !demo }
 
-    var reviewedClips: [Clip] { (videos?.ready ?? []).filter { included(.video($0)) } }
-    var reviewedPhotos: [Shot] { plan.ready.filter { included(.photo($0)) } }
+    var reviewedClips: [Clip] {
+        let ready = videos?.ready ?? []
+        guard let excluded = reviewChoices?.exclusions, !excluded.isEmpty else { return ready }
+        return ready.filter { !excluded.contains(.video($0)) }
+    }
+
+    var reviewedPhotos: [Shot] {
+        let ready = plan.ready
+        guard let excluded = reviewChoices?.exclusions, !excluded.isEmpty else { return ready }
+        return ready.filter { !excluded.contains(.photo($0)) }
+    }
 
     // Keep unticked items visible. Confirmed repeats and disputes never become
     // selectable again through a review tick.
