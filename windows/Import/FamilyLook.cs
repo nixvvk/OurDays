@@ -263,7 +263,7 @@ public sealed class FamilyLookRunner
     public static DateOnly? EffectiveDay(Photo photo)
     {
         if (photo.Data.TakenAt is { } taken)
-            return DateOnly.FromDateTime(taken.ToLocalTime());
+            return DateOnly.FromDateTime(taken.ToLocalTime().DateTime);
         return photo.ExifDay;
     }
 
