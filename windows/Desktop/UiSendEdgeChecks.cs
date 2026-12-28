@@ -322,6 +322,7 @@ internal static partial class UiSelfCheck
         var videoBatches = new HashSet<string>();
         var photoRuns = new Dictionary<string, List<string>>();
         var videoRuns = new Dictionary<string, List<string>>();
+        var sealedVideoRuns = new HashSet<string>(StringComparer.Ordinal);
         var videoTransfers = new Dictionary<string, MockVideoTransfer>();
         var knownIds = new HashSet<string>(StringComparer.Ordinal);
         var photoUploadCounts = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -411,13 +412,31 @@ internal static partial class UiSelfCheck
                     string key = doc.RootElement.GetProperty("id").GetString()!;
                     long size = doc.RootElement.GetProperty("size").GetInt64();
                     string fileName = doc.RootElement.TryGetProperty("name", out var nEl) ? nEl.GetString() ?? key : key;
-                    string vid = Guid.NewGuid().ToString("N");
+                    string vid;
+                    long offset;
+                    bool alreadyReceived;
+                    int statusCode;
                     lock (gate)
                     {
-                        videoStartedKeys.Add(key);
-                        videoTransfers[vid] = new MockVideoTransfer { Batch = bid, ClientId = clientId, Key = key, FileName = fileName, Size = size };
+                        var existing = videoTransfers.FirstOrDefault(kv => kv.Value.Batch == bid && kv.Value.ClientId == clientId);
+                        if (existing.Value != null)
+                        {
+                            vid = existing.Key;
+                            offset = existing.Value.ReceivedBytes;
+                            alreadyReceived = existing.Value.Received;
+                            statusCode = 200;
+                        }
+                        else
+                        {
+                            vid = Guid.NewGuid().ToString("N");
+                            videoStartedKeys.Add(key);
+                            videoTransfers[vid] = new MockVideoTransfer { Batch = bid, ClientId = clientId, Key = key, FileName = fileName, Size = size };
+                            offset = 0;
+                            alreadyReceived = false;
+                            statusCode = 201;
+                        }
                     }
-                    return JsonWire(new { video = vid, state = "receiving", offset = 0 }, HttpStatusCode.Created);
+                    return JsonWire(new { video = vid, state = alreadyReceived ? "received" : "receiving", offset }, (HttpStatusCode)statusCode);
                 }
                 if (path.EndsWith("/bytes", StringComparison.Ordinal))
                 {
@@ -494,7 +513,23 @@ internal static partial class UiSelfCheck
                     {
                         if (videoRuns.TryGetValue(run, out var vbs))
                         {
+                            if (doc.RootElement.TryGetProperty("seal", out JsonElement _))
+                                sealedVideoRuns.Add(run);
                             int n = vbs.Count;
+                            if (!sealedVideoRuns.Contains(run))
+                            {
+                                return JsonWire(new
+                                {
+                                    state = "receiving",
+                                    total = n,
+                                    @checked = 0,
+                                    added = 0,
+                                    alreadyInAlbum = 0,
+                                    waiting = 0,
+                                    failed = 0,
+                                    blocked = 0
+                                });
+                            }
                             return JsonWire(new
                             {
                                 state = "complete",
