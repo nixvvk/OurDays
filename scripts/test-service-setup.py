@@ -489,4 +489,5 @@ class RestoreChecks(Case):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    import skips
+    unittest.main(testRunner=skips.Strict)

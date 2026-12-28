@@ -571,4 +571,5 @@ class UpdateSpace(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    import skips
+    unittest.main(testRunner=skips.Strict)
