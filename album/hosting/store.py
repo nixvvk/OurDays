@@ -3,12 +3,12 @@ first archive. `Store` upgrades the schema at start."""
 import contextlib,copy,datetime,json,re,sqlite3,threading
 from pathlib import Path
 if __package__:
- from . import favourites,home_rules,photo_shoots
+ from . import admin_log,favourites,home_rules,photo_shoots
  from .database import _readonly_db,_writable_db,now,opened
  from .edit_rules import PHOTO_ID,REVIEW_KINDS,SETTING_KEYS,apply_design,apply_title,family_file,person_key,public_edit
  from .versions import SCHEMA_VERSION,check_compatible,schema_number
 else:
- import favourites,home_rules,photo_shoots
+ import admin_log,favourites,home_rules,photo_shoots
  from database import _readonly_db,_writable_db,now,opened
  from edit_rules import PHOTO_ID,REVIEW_KINDS,SETTING_KEYS,apply_design,apply_title,family_file,person_key,public_edit
  from versions import SCHEMA_VERSION,check_compatible,schema_number
@@ -171,8 +171,7 @@ class Store:
   db.execute('CREATE TABLE IF NOT EXISTS person_round_step(batch INTEGER PRIMARY KEY,round INTEGER NOT NULL,action TEXT NOT NULL,target TEXT NOT NULL)')
   db.execute('CREATE TABLE IF NOT EXISTS event_cover_vote(id INTEGER PRIMARY KEY AUTOINCREMENT,event TEXT UNIQUE NOT NULL,photo TEXT NOT NULL,delta TEXT NOT NULL,actor TEXT NOT NULL)')
   db.execute('CREATE TABLE IF NOT EXISTS person_focus_step(batch INTEGER PRIMARY KEY,round INTEGER NOT NULL,action TEXT NOT NULL,target TEXT NOT NULL)')
-  # Admin records hold IDs, actions and times only; never photo contents.
-  db.execute('CREATE TABLE IF NOT EXISTS admin_log(id INTEGER PRIMARY KEY AUTOINCREMENT,at TEXT NOT NULL,action TEXT NOT NULL,photo TEXT NOT NULL,event TEXT NOT NULL,kind TEXT NOT NULL)')
+  admin_log.create_table(db)
   db.execute('CREATE TABLE IF NOT EXISTS admin_purged(photo TEXT PRIMARY KEY,event TEXT NOT NULL,kind TEXT NOT NULL,at TEXT NOT NULL)')
   favourites.create_table(db)
   # Where a crop of a photo should stay (the middle of its faces), as fractions of the picture. Numbers only.
@@ -436,7 +435,7 @@ class Store:
    new=sum(1 for p in clean if p not in have);changed=sum(1 for p,v in clean.items() if p in have and tuple(v)!=have[p])
    if apply:
     db.executemany('INSERT OR REPLACE INTO photo_focus(photo,x,y) VALUES(?,?,?)',[(p,float(v[0]),float(v[1])) for p,v in clean.items()])
-    db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',(now(),'focus-add','','',str(len(clean)),''))
+    admin_log.write(db,'focus-add',kind=str(len(clean)))
   return {'rows':len(clean),'new':new,'changed':changed,'applied':bool(apply)}
  def all(self,db=None):
   with opened(self.db,timeout=15) if db is None else contextlib.nullcontext(db) as con:

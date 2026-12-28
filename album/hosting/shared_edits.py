@@ -9,6 +9,7 @@ from urllib.parse import parse_qs,quote,urlsplit,unquote
 if __package__:
  from . import admin_cookies,admin_routes,document_scan,downloads,error_log,held_names,import_review,home_rules,photo_turns,privacy_scan,private_answers,space,stills,unreadable_files
  from .database import _readonly_db,_writable_db,now,opened
+ from .admin_log import AdminLog
  from .archive import archive_fold
  from .edit_rules import DESIGNS,PHOTO_ID,REVIEW_KINDS,SITE_TEXTS,apply_design,before_birth,birth_date,conflict_message,family_file,legacy_design,person_key
  from .face_positions import migrate_faces
@@ -22,6 +23,7 @@ if __package__:
 else:
  import admin_cookies,admin_routes,document_scan,downloads,error_log,held_names,import_review,home_rules,photo_turns,privacy_scan,private_answers,space,stills,unreadable_files
  from database import _readonly_db,_writable_db,now,opened
+ from admin_log import AdminLog
  from archive import archive_fold
  from edit_rules import DESIGNS,PHOTO_ID,REVIEW_KINDS,SITE_TEXTS,apply_design,before_birth,birth_date,conflict_message,family_file,legacy_design,person_key
  from face_positions import migrate_faces
@@ -140,7 +142,7 @@ class Admin:
  """Password-protected review of hidden photos: restore, or delete for good. Records IDs and actions only."""
  def __init__(self,store,password_file=None):
   self.highlight_changes=HighlightChanges()
-  self.store=store;self.password_file=Path(password_file) if password_file else None;self.sessions={};self.failures=[];self.lock=threading.Lock();self._hidden_lock=threading.RLock();self.cache_key=None;self.cache=frozenset();self.live_photos=self.live_stills=frozenset();self.actor=threading.local()
+  self.store=store;self.password_file=Path(password_file) if password_file else None;self.sessions={};self.failures=[];self.lock=threading.Lock();self._hidden_lock=threading.RLock();self.cache_key=None;self.cache=frozenset();self.live_photos=self.live_stills=frozenset();self.journal=AdminLog(store);self.actor=self.journal.actor;self.log=self.journal.log
   self._projection_lock=threading.RLock();self._projection_stamp=None;self._projection_bytes={}
   try:from . import setup_code,sign_ins
   except ImportError:import setup_code,sign_ins
@@ -464,8 +466,6 @@ class Admin:
   if members!=live['members'] and getattr(self.store,'uploads',None):self.store.uploads.set_members(members,source)
   # The log records member codes only, never names.
   self.log('members','; '.join(changed));return {'ok':True,'changed':changed,**self.members()}
- def log(self,action,photo='',event='',kind=''):
-  with contextlib.closing(self.store.connect()) as db,db:db.execute('INSERT INTO admin_log(at,action,photo,event,kind,admin) VALUES(?,?,?,?,?,?)',(now(),action,photo,event,kind,getattr(self.actor,'name','') or ''))
  def login(self,password,name=None):
   if not self.configured():raise RuntimeError('Administrator sign-in is not set up yet. Ask the person who installed the album to create an administrator.')
   account=self.sign_ins.account(person_key(name)) if isinstance(name,str) else None
