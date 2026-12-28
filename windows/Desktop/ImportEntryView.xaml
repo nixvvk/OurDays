@@ -26,7 +26,7 @@
                     Margin="12,0,0,0" Click="OptionsClick"
                     ToolTip="Import options">
                 <TextBlock FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE712;" FontSize="15"
-                           AutomationProperties.AccessibilityView="Raw"/>
+                           Focusable="False" IsHitTestVisible="False"/>
                 <Button.ContextMenu>
                     <ContextMenu x:Name="OptionsMenu">
                         <MenuItem x:Name="LargerTextMenuItem" Click="LargerTextClick"/>
@@ -82,7 +82,7 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE7BA;"
                                        FontSize="20" VerticalAlignment="Center" Margin="0,0,14,0"
-                                       Foreground="{DynamicResource EntryWarnFg}" AutomationProperties.AccessibilityView="Raw"/>
+                                       Foreground="{DynamicResource EntryWarnFg}" Focusable="False" IsHitTestVisible="False"/>
                             <TextBlock x:Name="SourceProblemText" Grid.Column="1" VerticalAlignment="Center"
                                        Foreground="{DynamicResource EntryWarnFg}" TextWrapping="Wrap"/>
                         </Grid>
@@ -99,7 +99,7 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xEB9F;"
                                        FontSize="20" VerticalAlignment="Center" Margin="0,0,16,0"
-                                       Foreground="{DynamicResource EntryTextFg}" AutomationProperties.AccessibilityView="Raw"/>
+                                       Foreground="{DynamicResource EntryTextFg}" Focusable="False" IsHitTestVisible="False"/>
                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                 <TextBlock x:Name="TakeoutCardTitle" FontWeight="SemiBold" Foreground="{DynamicResource EntryTextFg}"/>
                                 <TextBlock x:Name="TakeoutCardNote" Foreground="{DynamicResource EntryMutedFg}" Margin="0,3,0,0" TextWrapping="Wrap"/>
@@ -120,7 +120,7 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE8B7;"
                                        FontSize="20" VerticalAlignment="Center" Margin="0,0,16,0"
-                                       Foreground="{DynamicResource EntryTextFg}" AutomationProperties.AccessibilityView="Raw"/>
+                                       Foreground="{DynamicResource EntryTextFg}" Focusable="False" IsHitTestVisible="False"/>
                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                 <TextBlock x:Name="FolderCardTitle" FontWeight="SemiBold" Foreground="{DynamicResource EntryTextFg}"/>
                                 <TextBlock x:Name="FolderCardNote" Foreground="{DynamicResource EntryMutedFg}" Margin="0,3,0,0" TextWrapping="Wrap"/>
@@ -143,7 +143,7 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE8B7;"
                                        FontSize="20" VerticalAlignment="Center" Margin="0,0,16,0"
-                                       Foreground="{DynamicResource EntryTextFg}" AutomationProperties.AccessibilityView="Raw"/>
+                                       Foreground="{DynamicResource EntryTextFg}" Focusable="False" IsHitTestVisible="False"/>
                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                 <TextBlock x:Name="ConfirmFolderName" FontWeight="SemiBold" Foreground="{DynamicResource EntryTextFg}"/>
                                 <TextBlock x:Name="ConfirmFolderNote" Foreground="{DynamicResource EntryMutedFg}" Margin="0,3,0,0" TextWrapping="Wrap"/>
@@ -176,7 +176,7 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE7BA;"
                                        FontSize="22" VerticalAlignment="Center" Margin="0,0,16,0"
-                                       Foreground="{DynamicResource EntryWarnFg}" AutomationProperties.AccessibilityView="Raw"/>
+                                       Foreground="{DynamicResource EntryWarnFg}" Focusable="False" IsHitTestVisible="False"/>
                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                 <TextBlock x:Name="DeniedCardTitle" FontWeight="SemiBold" Foreground="{DynamicResource EntryWarnFg}"/>
                                 <TextBlock x:Name="DeniedCardNote" Foreground="{DynamicResource EntryWarnFg}" Margin="0,3,0,0" TextWrapping="Wrap"/>
@@ -210,7 +210,7 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE7BA;"
                                        FontSize="22" VerticalAlignment="Center" Margin="0,0,16,0"
-                                       Foreground="{DynamicResource EntryWarnFg}" AutomationProperties.AccessibilityView="Raw"/>
+                                       Foreground="{DynamicResource EntryWarnFg}" Focusable="False" IsHitTestVisible="False"/>
                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                 <TextBlock x:Name="UnreachableTitle" FontWeight="SemiBold" Foreground="{DynamicResource EntryWarnFg}"/>
                                 <TextBlock x:Name="UnreachableNote" Foreground="{DynamicResource EntryWarnFg}" Margin="0,3,0,0" TextWrapping="Wrap"/>
@@ -231,7 +231,7 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE80F;"
                                        FontSize="20" VerticalAlignment="Center" Margin="0,0,16,0"
-                                       Foreground="{DynamicResource EntryTextFg}" AutomationProperties.AccessibilityView="Raw"/>
+                                       Foreground="{DynamicResource EntryTextFg}" Focusable="False" IsHitTestVisible="False"/>
                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                 <TextBlock x:Name="AddressCardTitle" FontWeight="SemiBold" Foreground="{DynamicResource EntryTextFg}"/>
                                 <TextBlock x:Name="AddressCardNote" Foreground="{DynamicResource EntryMutedFg}" Margin="0,3,0,0" TextWrapping="Wrap"/>
@@ -256,7 +256,7 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE8D7;"
                                        FontSize="20" VerticalAlignment="Center" Margin="0,0,16,0"
-                                       Foreground="{DynamicResource EntryTextFg}" AutomationProperties.AccessibilityView="Raw"/>
+                                       Foreground="{DynamicResource EntryTextFg}" Focusable="False" IsHitTestVisible="False"/>
                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                 <TextBlock x:Name="CodeCardTitle" FontWeight="SemiBold" Foreground="{DynamicResource EntryTextFg}"/>
                                 <TextBlock x:Name="CodeCardNote" Foreground="{DynamicResource EntryMutedFg}" Margin="0,3,0,0" TextWrapping="Wrap"/>
@@ -281,7 +281,7 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xEB9F;"
                                        FontSize="20" VerticalAlignment="Center" Margin="0,0,16,0"
-                                       Foreground="{DynamicResource EntryTextFg}" AutomationProperties.AccessibilityView="Raw"/>
+                                       Foreground="{DynamicResource EntryTextFg}" Focusable="False" IsHitTestVisible="False"/>
                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                 <TextBlock x:Name="ErrorSourceTitle" FontWeight="SemiBold" Foreground="{DynamicResource EntryTextFg}"/>
                                 <TextBlock x:Name="ErrorSourceNote" Foreground="{DynamicResource EntryMutedFg}" Margin="0,3,0,0" TextWrapping="Wrap"/>
