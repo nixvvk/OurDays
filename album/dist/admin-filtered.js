@@ -266,6 +266,18 @@ async function refreshDocumentScan(body,first=false,tries=0){
   else{const start=$('#documents-scan-start');start.hidden=start.disabled=false;$('#documents-scan-stop').hidden=true;$('#documents-scan-progress').hidden=true;$('#documents-scan-status').textContent=$('#documents-scan-detail').textContent='';$('#documents-scan-error').textContent='Could not read the check status. Open Documents again to refresh.'}
  }
 }
+const documentsSection=$('#admin-documents');
+if(documentsSection&&!documentsSection.firstElementChild&&!documentsSection.innerHTML){
+ documentsSection.innerHTML=`<h2>Documents and screenshots</h2>
+<p class="muted">Photos that look like documents or screenshots stay out of the album until you decide. Nothing here is deleted, and you can show any of them in the album again.</p>
+<div class="documents-block"><h3>Waiting for a decision</h3><p id="documents-waiting-text" class="muted" role="status"></p><button type="button" class="primary" id="documents-waiting-open" hidden>Review waiting documents</button></div>
+<div class="documents-block" id="documents-scan-panel"><h3>Check all photos again</h3>
+<p class="muted" id="documents-scan-help">Check every photo in the album again for documents and screenshots, with what the check has learned so far. Matches are hidden as documents until you look at them below. Photos you already decided on are left alone.</p>
+<div class="settings-actions"><button type="button" class="primary" id="documents-scan-start" disabled>Check all photos again</button><button type="button" class="text-button" id="documents-scan-stop" hidden>Stop checking</button></div>
+<p id="documents-scan-status" role="status"></p><progress id="documents-scan-progress" hidden aria-labelledby="documents-scan-status"></progress>
+<p id="documents-scan-detail" class="muted"></p><p id="documents-scan-error" role="alert"></p></div>
+<div class="documents-block"><h3>Hidden as documents</h3><p id="documents-hidden-status" class="muted" role="status"></p><div class="admin-event-head"><button type="button" class="text-button" id="documents-select-all" hidden>Select all shown</button><button type="button" class="text-button" id="documents-clear" hidden>Clear selection</button><button type="button" class="admin-restore" id="documents-return-many" hidden>Show selected in the album</button></div><p id="documents-error" class="error" role="alert"></p><div id="documents-hidden-list" class="admin-grid"></div><button type="button" class="text-button" id="documents-hidden-more" hidden>Show more</button></div>`;
+}
 $('#documents-scan-start')?.addEventListener('click',async()=>{
  const ok=await askAdmin('documents','Check all photos again?','Check all photos',
   'Each photo that looks like a document or screenshot is hidden from the album and TV until you look at it here. Photos you already kept or showed in the album stay as they are.',{danger:true});
