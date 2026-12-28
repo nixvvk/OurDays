@@ -127,7 +127,9 @@ internal static partial class UiSelfCheck
                 }
                 if (req.Method == HttpMethod.Post && path == $"/api/uploads/batches/{batchId}/files")
                 {
-                    string fileId = req.Headers.TryGetValues("X-Upload-Id", out var vals) ? vals.FirstOrDefault() ?? "" : "";
+                    string fileId = req.Content != null && req.Content.Headers.TryGetValues("X-Upload-Id", out var vals)
+                        ? vals.FirstOrDefault() ?? ""
+                        : req.Headers.TryGetValues("X-Upload-Id", out var hvals) ? hvals.FirstOrDefault() ?? "" : "";
                     int n = Interlocked.Increment(ref uploadedFiles);
                     if (n == 3)
                     {
@@ -327,7 +329,7 @@ internal static partial class UiSelfCheck
                 await sendTask.WaitAsync(TimeSpan.FromSeconds(15));
             await WaitUntil(() => send.Phase == SendPhase.Finished && sendView.FinishedPanel.IsVisible
                 && sendView.WaitingCard.IsVisible && sendView.OpenAlbumPrimaryButton.IsVisible && sendView.DoneButton.IsVisible,
-                "Sending completed and displayed Finished view with Added + Waiting cards");
+                $"Sending completed and displayed Finished view with Added + Waiting cards (phase={send.Phase}, pause='{send.PauseMessage}')");
             await FlushRenderAsync(window);
             Check(send.AddedTotal == 4 && send.WaitingTotal == 2,
                 $"Expected 4 added and 2 waiting, got added={send.AddedTotal}, waiting={send.WaitingTotal}");
