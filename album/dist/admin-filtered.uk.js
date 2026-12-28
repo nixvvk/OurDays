@@ -266,6 +266,18 @@ async function refreshDocumentScan(body,first=false,tries=0){
   else{const start=$('#documents-scan-start');start.hidden=start.disabled=false;$('#documents-scan-stop').hidden=true;$('#documents-scan-progress').hidden=true;$('#documents-scan-status').textContent=$('#documents-scan-detail').textContent='';$('#documents-scan-error').textContent='Не вдалося отримати стан перевірки. Відкрийте «Документи» ще раз, щоб оновити.'}
  }
 }
+const documentsSection=$('#admin-documents');
+if(documentsSection&&!documentsSection.firstElementChild&&!documentsSection.innerHTML){
+ documentsSection.innerHTML=`<h2>Документи й знімки екрана</h2>
+<p class="muted">Фото, схожі на документи чи знімки екрана, не потрапляють до альбому, доки ви не вирішите. Тут нічого не видаляється, і будь-яке з них можна знову показати в альбомі.</p>
+<div class="documents-block"><h3>Чекають на рішення</h3><p id="documents-waiting-text" class="muted" role="status"></p><button type="button" class="primary" id="documents-waiting-open" hidden>Переглянути документи, що чекають</button></div>
+<div class="documents-block" id="documents-scan-panel"><h3>Перевірити всі фото знову</h3>
+<p class="muted" id="documents-scan-help">Ще раз перевірити всі фото в альбомі на документи й знімки екрана з урахуванням того, чого перевірка вже навчилася. Знайдене приховується як документи, доки ви не переглянете його нижче. Фото, щодо яких ви вже вирішили, не змінюються.</p>
+<div class="settings-actions"><button type="button" class="primary" id="documents-scan-start" disabled>Перевірити всі фото знову</button><button type="button" class="text-button" id="documents-scan-stop" hidden>Зупинити перевірку</button></div>
+<p id="documents-scan-status" role="status"></p><progress id="documents-scan-progress" hidden aria-labelledby="documents-scan-status"></progress>
+<p id="documents-scan-detail" class="muted"></p><p id="documents-scan-error" role="alert"></p></div>
+<div class="documents-block"><h3>Приховані як документи</h3><p id="documents-hidden-status" class="muted" role="status"></p><div class="admin-event-head"><button type="button" class="text-button" id="documents-select-all" hidden>Вибрати всі показані</button><button type="button" class="text-button" id="documents-clear" hidden>Зняти вибір</button><button type="button" class="admin-restore" id="documents-return-many" hidden>Показати вибрані в альбомі</button></div><p id="documents-error" class="error" role="alert"></p><div id="documents-hidden-list" class="admin-grid"></div><button type="button" class="text-button" id="documents-hidden-more" hidden>Показати ще</button></div>`;
+}
 $('#documents-scan-start')?.addEventListener('click',async()=>{
  const ok=await askAdmin('documents','Перевірити всі фото знову?','Перевірити всі фото',
   'Кожне фото, схоже на документ або знімок екрана, приховується з альбому й телевізора, доки ви не переглянете його тут. Фото, які ви вже залишили або показали в альбомі, не змінюються.',{danger:true});
