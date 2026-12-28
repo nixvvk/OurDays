@@ -41,6 +41,11 @@ class FavouritesTests(unittest.TestCase):
         self.hide('p0', False)
         self.assertEqual(self.hearts.listed(), {'photos': {'p0': '2010'}})
 
+    def test_a_video_is_named_as_one(self):
+        self.hearts.change({'photo': 'p1', 'on': True})
+        self.assertEqual(self.hearts.change({'photo': 'p2', 'on': True}),
+                         {'photo': 'p2', 'on': True, 'photos': {'p1': '2011', 'p2': '2012'}, 'videos': ['p2']})
+
     def test_the_album_is_read_again_only_after_a_change(self):
         self.hearts.change({'photo': 'p1', 'on': True})
         before = self.looks
