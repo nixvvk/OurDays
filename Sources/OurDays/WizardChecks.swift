@@ -13,6 +13,7 @@ struct WizardChecks {
         defer { try? FileManager.default.removeItem(at: base) }
         try await checkLibraryWait()
         try await checkImportEntry(base)
+        try checkFamilyPage(base)
         try await checkVideoChoice(base)
         try firstImport(base)
         let suggested = try JSONDecoder().decode(AlbumInfo.self, from: Data(

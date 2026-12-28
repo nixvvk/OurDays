@@ -89,8 +89,9 @@ for(const [lang,label,btnLabel] of [
  assert.equal(selectBtn.focused,true);
 });
 
+const {readAdminSource}=require('./admin_scripts.cjs');
 for(const lang of ['en','uk'])test(lang+' Sort imports keeps one focus stop per picture, allows Cmd/Ctrl-click, and moves focus after Set aside',()=>{
- const src=fs.readFileSync(lang==='uk'?'dist/admin.uk.js':'dist/admin.js','utf8');
+ const src=readAdminSource(lang);
  // Single focus stop: the <a> around a held thumbnail has no duplicate tabindex="0" on its <img>.
  const linkLine=src.match(/<a href="\$\{esc\(p\.full\)\}"[^>]*><img [^>]*data-full="\$\{esc\(p\.full\)\}"[^>]*><\/a>/);
  assert.ok(linkLine,'held card thumbnail link exists');

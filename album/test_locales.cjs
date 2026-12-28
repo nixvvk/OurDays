@@ -1,4 +1,5 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict'),test=require('node:test');
+const AS=require('./admin_scripts.cjs');
 const script=(name,lang)=>fs.readFileSync(`dist/${name}${lang==='uk'?'.uk':''}.js`,'utf8');
 function load(lang,saved=null,path='/',query='?year=2004',hash='#event=example'){
  const calls=[],picker={};const ctx={window:{},document:{documentElement:{lang},querySelector:()=>picker},location:{pathname:path,search:query,hash,replace:u=>calls.push(u),assign:u=>calls.push(u)},localStorage:{getItem:()=>saved,setItem:(k,v)=>calls.push([k,v])},Intl};
@@ -77,7 +78,7 @@ function adminPage(lang,search=''){
  const L=load(lang).L,ctx={document,Locale:L,AdminCounts:vm.runInNewContext(fs.readFileSync('dist/admin-counts.js','utf8')+'AdminCounts',{Locale:L}),window:{addEventListener(){}},location:{hash:'',search},URLSearchParams,
   fetch:async()=>({ok:true,json:async()=>({configured:false})})};
  ctx.AdminOverview=vm.runInNewContext(script('admin-overview',lang)+'AdminOverview',{Locale:L,AdminCounts:ctx.AdminCounts,esc:String,window:{}});
- vm.runInNewContext(script('admin-family',lang)+script('admin-held-names',lang)+script('admin-own-adds',lang)+script('admin-tell-us',lang)+script('admin-short-home',lang)+script('admin-held-dates',lang)+script('admin',lang),ctx);
+ vm.runInNewContext(AS.bundleAdmin(lang,['admin-family','admin-held-names','admin-own-adds','admin-tell-us','admin-short-home','admin-held-dates']),ctx);
  return {ctx,html,links,docListeners};
 }
 for(const lang of ['en','uk']){
@@ -4676,7 +4677,7 @@ for(const lang of ['en','uk']){
   assert.equal(ctx.photoMeta('',''),uk?'Рік невідомий · Місце невідоме':'Year unknown · Place unknown');
   assert.equal(ctx.photoMeta('1998',''),uk?'1998 · Місце невідоме':'1998 · Place unknown');
   assert.match(ctx.photoMeta('2019-07-12T10:00:00','Seaside'),/2019( р\.)? · Seaside$/);
-  const admin=fs.readFileSync(uk?'dist/admin.uk.js':'dist/admin.js','utf8');
+  const admin=AS.readAdminSource(uk?'uk':'en');
   assert.match(admin,/<small class="pet-meta">/);
   // A photo known only by its year never shows 1 January: as stored and as the album shows it.
   assert.equal(ctx.photoMeta('1998-01-01','Seaside','year'),uk?'1998 · Seaside':'1998 · Seaside');

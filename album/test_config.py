@@ -217,7 +217,9 @@ class SiteSettingsTests(unittest.TestCase):
     """The album's name, caption, upload note, decoration and members reach pages two ways that must agree:
     written into the built pages by the site build, and served live by the album service."""
     def test_page_sources_name_no_family(self):
-        for path in [*(ROOT / 'dist').glob('*.html'), ROOT / 'dist/app.js', ROOT / 'dist/event-shoot.js', ROOT / 'dist/upload.js', ROOT / 'dist/upload-shoot.js', ROOT / 'dist/admin.js', ROOT / 'dist/admin-setup.js', ROOT / 'dist/admin-welcome.js', ROOT / 'dist/admin-overview.js', ROOT / 'dist/admin-family.js', ROOT / 'dist/admin-videos.js', ROOT / 'dist/admin-space.js', ROOT / 'dist/admin-counts.js', ROOT / 'dist/admin-held-names.js', ROOT / 'dist/admin-own-adds.js', ROOT / 'dist/admin-tell-us.js', ROOT / 'dist/admin-short-home.js', ROOT / 'dist/admin-held-dates.js', ROOT / 'dist/admin-import-people.js', ROOT / 'dist/album-video.js', ROOT / 'dist/album-download.js', ROOT / 'dist/tv-video.js', ROOT / 'dist/highlight-film.js', ROOT / 'dist/tv.js',
+        import build_locales as b
+        _, admin_translated = b.admin_scripts(ROOT / 'dist')
+        for path in [*(ROOT / 'dist').glob('*.html'), ROOT / 'dist/app.js', ROOT / 'dist/event-shoot.js', ROOT / 'dist/upload.js', ROOT / 'dist/upload-shoot.js', *(ROOT / 'dist' / f'{s}.js' for s in admin_translated), ROOT / 'dist/album-download.js', ROOT / 'dist/tv-video.js', ROOT / 'dist/tv.js',
                      ROOT / 'hosting/shared_edits.py', ROOT / 'hosting/edit_rules.py', ROOT / 'hosting/store.py', ROOT / 'hosting/archive.py', ROOT / 'hosting/face_positions.py', ROOT / 'hosting/people_review.py', ROOT / 'hosting/uploads.py', ROOT / 'hosting/agent_upload.py']:
             text = path.read_text(encoding='utf-8').lower()
             for name in ('smith', 'сміт', 'ганна', 'hanna', 'лео', 'mimi', '192.168'): self.assertNotIn(name, text, path.name)
@@ -303,14 +305,19 @@ class UkrainianPagesTests(unittest.TestCase):
         page = (ROOT / 'dist/uk.html').read_text(encoding='utf-8'); self.assertIn('<html lang="uk">', page); self.assertIn('src="/app.uk.js"', page)
         for english in ('Add photos', 'Search the album', 'Who is in the photo'):
             if english in (ROOT / 'dist/index.html').read_text(encoding='utf-8'): self.assertNotIn(english, page)
-        sources = ''.join((ROOT / 'dist' / n).read_text(encoding='utf-8') for n in ('index.html', 'app.js', 'upload.html', 'upload.js', 'admin.html', 'admin.js', 'admin-setup.js', 'admin-welcome.js', 'admin-overview.js', 'admin-family.js', 'admin-videos.js'))
-        # Two Ukrainian texts belong in the English sources: the language's own name in the picker, and text a script picks by language.
-        sources = re.sub(r"Locale\.lang==='uk'\?'[^']*'", '', sources.replace('Українська', ''))
+        _, admin_translated = b.admin_scripts(ROOT / 'dist')
+        sources = ''.join((ROOT / 'dist' / n).read_text(encoding='utf-8') for n in ('index.html', 'app.js', 'upload.html', 'upload.js', 'admin.html', *(f'{s}.js' for s in admin_translated)))
+        # Two Ukrainian texts belong in the English sources: the language's own name in the picker, text a script picks by language, and the Ukrainian year suffix stripped from Intl dates.
+        sources = re.sub(r"Locale\.lang==='uk'\?'[^']*'", '', sources.replace('Українська', '').replace(r"/\s*р\.$/", ''))
         self.assertNotRegex(sources, '[А-Яа-яЁёІіЇїЄєҐґ]')
 
     def test_admin_page_has_a_ukrainian_copy_with_its_own_links(self):
-        page = (ROOT / 'dist/admin-uk.html').read_text(encoding='utf-8'); script = (ROOT / 'dist/admin.uk.js').read_text(encoding='utf-8')
-        self.assertIn('<html lang="uk">', page); self.assertIn('src="/admin.uk.js"', page); self.assertIn('href="/uk.html"', page)
+        import build_locales as b
+        _, admin_translated = b.admin_scripts(ROOT / 'dist')
+        page = (ROOT / 'dist/admin-uk.html').read_text(encoding='utf-8')
+        script = '\n'.join((ROOT / 'dist' / f'{s}.uk.js').read_text(encoding='utf-8') for s in admin_translated)
+        self.assertIn('<html lang="uk">', page); self.assertIn('href="/uk.html"', page)
+        for s in admin_translated: self.assertIn(f'src="/{s}.uk.js"', page)
         self.assertIn('href="/admin-uk.html"', (ROOT / 'dist/uk.html').read_text(encoding='utf-8'))
         for english in ('Sign in', 'Album settings', 'Activity log'): self.assertNotIn('>' + english + '<', page)
         for code in ("'#admin-login'", "'/api/admin/accounts/password'", "data-act=\"restore-event\"", "Locale.count(n,'photo')", "f.elements.password"): self.assertIn(code, script)
