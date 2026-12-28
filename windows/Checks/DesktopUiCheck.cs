@@ -320,6 +320,38 @@ internal static partial class DesktopUiCheck
                 Path.Combine(parentRoot, "p4-result-no-lib-2.json"));
             Assert(rNoLib2.Ok && rNoLib2.Steps.Contains("same-library-no-persisted"),
                 $"P4 run 9d (connect-no-library-2 after restart) failed: {rNoLib2.Error}");
+
+            // 10. Step 8 Fluent entry UI (default-OFF check, Light EN, Dark UK, High Contrast at 200% DPI + screenshots).
+            foreach (var (theme, tag, uk) in new[] { ("light", "light", false), ("dark", "dark", true), ("high-contrast", "hc", false) })
+            {
+                var entryArgs = new List<string>
+                {
+                    "--verify-ui", "--url", peopleAlbum.Url, "--folder", photoFolder,
+                    "--state-dir", Path.Combine(parentRoot, $"p4-state-entry-{tag}"),
+                    "--mode", "entry-ui", "--theme-tag", tag
+                };
+                if (!string.IsNullOrWhiteSpace(shotsDir))
+                {
+                    entryArgs.Add("--shots-dir");
+                    entryArgs.Add(shotsDir);
+                }
+                if (uk) entryArgs.Add("--uk");
+                var rEntry = RunDesktop(exePath, [.. entryArgs], Path.Combine(parentRoot, $"p4-result-entry-{tag}.json"),
+                    new Dictionary<string, string> { ["OURDAYS_WINDOWS_THEME"] = theme });
+                Assert(rEntry.Ok
+                    && rEntry.Steps.Contains("default-switch-off-verified")
+                    && rEntry.Steps.Contains("entry-source-verified")
+                    && rEntry.Steps.Contains("entry-larger-text-verified")
+                    && rEntry.Steps.Contains("entry-reading-verified")
+                    && rEntry.Steps.Contains("entry-folder-confirm-verified")
+                    && rEntry.Steps.Contains("entry-denied-verified")
+                    && rEntry.Steps.Contains("entry-code-validation-verified")
+                    && rEntry.Steps.Contains("entry-unreachable-verified")
+                    && rEntry.Steps.Contains("entry-connected-handoff-verified"),
+                    $"P4 run 10 (entry-ui {tag}) failed: {rEntry.Error}");
+                if (tag == "hc")
+                    Assert(rEntry.Steps.Contains("entry-hc-200-verified"), $"Expected entry-hc-200-verified in {tag}");
+            }
         }
     }
 

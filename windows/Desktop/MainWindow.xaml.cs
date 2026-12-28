@@ -34,9 +34,10 @@ public partial class MainWindow : Window
 
     public MainWindow() : this(null, null) { }
 
-    internal MainWindow(string? stateDirectory, Func<string?>? pickFolder, Demo? demo = null)
+    internal MainWindow(string? stateDirectory, Func<string?>? pickFolder, Demo? demo = null, bool? enableNewUi = null)
     {
         this.demo = demo;
+        newUiEnabled = demo == null && (enableNewUi ?? ImportEntryState.IsNewUiEnabled());
         plainClient = demo == null ? new AlbumClient() : new AlbumClient(demo.Network);
         client = plainClient;
         this.stateDirectory = stateDirectory;
@@ -51,6 +52,7 @@ public partial class MainWindow : Window
         Closed += (_, _) => { active?.Cancel(); DisposeConnectClient(); plainClient.Dispose(); };
         Filter.SelectionChanged += (_, _) => RefreshPhotos();
         ShowStep(0);
+        InitNewEntryUi();
     }
 
     internal int CurrentStep => step;
@@ -1360,6 +1362,7 @@ public partial class MainWindow : Window
         finally { syncingScans = false; }
         Report.Text = Details.Text = DestinationName.Text = "";
         ShowStep(0);
+        ResetNewEntryOnClassicReset();
     }
 
     private void BackClick(object sender, RoutedEventArgs e)
