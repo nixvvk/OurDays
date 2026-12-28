@@ -13,9 +13,11 @@ enum Stage: String, CaseIterable {
 
 @MainActor
 final class Wizard: ObservableObject {
+    @Published var guidedCheck = false
     @Published var stage: Stage = .start {
         didSet {
             if stage != .preview {
+                guidedCheck = false
                 stopPetSearch()
                 stopVideoCheck()
                 endSearch()

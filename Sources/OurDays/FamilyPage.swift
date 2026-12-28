@@ -7,20 +7,20 @@ struct FamilyPage: View {
     @StateObject private var choices = FamilyChoices()
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                ImportStatus(model: model, step: 3)
-                Spacer()
-                Menu {
-                    Button(entry.large ? previewText("Standard text", "Звичайний текст") : previewText("Larger text", "Більший текст")) { entry.large.toggle() }
-                    Button(previewText("More options in People", "Інші параметри в розділі «Люди»")) { entry.advanced = true }
-                    if model.mediaImport {
-                        Button(previewText("Videos only", "Лише відео")) { _ = model.setMedia(.videos) }
-                    }
-                } label: { Image(systemName: "ellipsis.circle") }
-                .menuStyle(.borderlessButton).fixedSize().accessibilityLabel(previewText("Family options", "Параметри родини"))
-            }.frame(maxWidth: 704).padding(.horizontal, 24).padding(.top, 24)
-            ScrollViewReader { proxy in
+        ScrollViewReader { proxy in
+            VStack(spacing: 0) {
+                HStack {
+                    ImportStatus(model: model, step: 3)
+                    Spacer()
+                    Menu {
+                        Button(entry.large ? previewText("Standard text", "Звичайний текст") : previewText("Larger text", "Більший текст")) { entry.large.toggle() }
+                        Button(previewText("More options in People", "Інші параметри в розділі «Люди»")) { entry.advanced = true }
+                        if model.mediaImport {
+                            Button(previewText("Videos only", "Лише відео")) { _ = model.setMedia(.videos) }
+                        }
+                    } label: { Image(systemName: "ellipsis.circle") }
+                    .menuStyle(.borderlessButton).fixedSize().accessibilityLabel(previewText("Family options", "Параметри родини"))
+                }.frame(maxWidth: 704).padding(.horizontal, 24).padding(.top, 24)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         Text(previewText("Who’s in your family?", "Хто у вашій родині?")).importTitle(entry.large)
@@ -30,7 +30,7 @@ struct FamilyPage: View {
                         Text(previewText("Select names to group them together. Keep out skips the whole photo.",
                                          "Виберіть імена, щоб об’єднати їх у групу. «Виключити» пропускає все фото."))
                         let cards = choices.cards(model)
-                        controls(cards, proxy: proxy)
+                        controls(cards, proxy: proxy).id("names")
                         if !model.policy.conflicts.isEmpty {
                             Text(previewText("Different rules for one member. Keep out still wins.", "Різні правила для однієї людини. «Виключити» має перевагу."))
                                 .foregroundStyle(wizardWarning)
@@ -44,18 +44,29 @@ struct FamilyPage: View {
                         }
                     }.frame(maxWidth: 704, alignment: .leading).padding(24).frame(maxWidth: .infinity)
                 }
+                Divider()
+                HStack(spacing: 12) {
+                    Button(previewText("Back", "Назад")) { entry.page = .code }.keyboardShortcut(.cancelAction)
+                    Spacer(minLength: 0)
+                    let reason = choices.blocked(model)
+                    if let action = choices.next(model) {
+                        Button(action.title) {
+                            switch action {
+                            case .send, .refresh: proxy.scrollTo("approval", anchor: .top)
+                            case .match(let name):
+                                choices.search = name
+                                proxy.scrollTo("names", anchor: .top)
+                            }
+                        }.buttonStyle(.link).fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Text(reason ?? previewText("You can change these groups later.", "Групи можна змінити пізніше."))
+                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Button(previewText("Choose media", "Вибрати медіа")) {
+                        if choices.blocked(model) == nil { model.leavePeople() }
+                    }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(reason != nil)
+                }.controlSize(.large).frame(maxWidth: 704).padding(.horizontal, 24).padding(.vertical, 16)
             }
-            Divider()
-            HStack(spacing: 12) {
-                Button(previewText("Back", "Назад")) { entry.page = .code }.keyboardShortcut(.cancelAction)
-                Spacer(minLength: 0)
-                let reason = choices.blocked(model)
-                Text(reason ?? previewText("You can change these groups later.", "Групи можна змінити пізніше."))
-                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Button(previewText("Choose media", "Вибрати медіа")) {
-                    if choices.blocked(model) == nil { model.leavePeople() }
-                }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(reason != nil)
-            }.controlSize(.large).frame(maxWidth: 704).padding(.horizontal, 24).padding(.vertical, 16)
         }
         .font(.system(size: entry.large ? 19 : 14))
         .frame(minWidth: 720, minHeight: 520).background(Color(nsColor: .windowBackgroundColor))

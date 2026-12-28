@@ -13,7 +13,7 @@ struct WizardChecks {
         defer { try? FileManager.default.removeItem(at: base) }
         try await checkLibraryWait()
         try await checkImportEntry(base)
-        try checkFamilyPage(base)
+        try await checkFamilyPage(base)
         try await checkVideoChoice(base)
         try firstImport(base)
         let suggested = try JSONDecoder().decode(AlbumInfo.self, from: Data(
@@ -149,6 +149,13 @@ struct WizardChecks {
         wizard.policy.minimum = 2
         precondition(!wizard.allowed && says(.twoPeople))
         wizard.policy.minimum = 1
+        await wizard.checkSelection()
+        precondition(wizard.showMediaCheck && wizard.videoOnly)
+        wizard.stopSelectionCheck()
+        precondition(wizard.stage == .rules && wizard.reviewed && wizard.videoScan == nil)
+        await wizard.checkSelection()
+        precondition(wizard.showMediaCheck)
+        wizard.stopSelectionCheck()
         wizard.policy.media = .both
         precondition(wizard.videoHint == nil)
         wizard.stage = .preview
@@ -159,7 +166,16 @@ struct WizardChecks {
         wizard.stopVideoCheck(byPerson: true)
         precondition(!wizard.checksVideos && wizard.videoCheck?.failed == true && wizard.videos == nil && wizard.message == nil)
         wizard.checkVideos()
-        wizard.stage = .rules
+        wizard.guidedCheck = true
+        wizard.videoCheck = VideoCheck(done: 3, all: 8)
+        wizard.search = FamilySearch(state: .waiting, progress: .init(all: 12, done: 5))
+        wizard.reviewSelectionNow()
+        precondition(!wizard.canReviewNow && wizard.showMediaCheck && wizard.checkProgress == VideoCheck(done: 3, all: 8))
+        wizard.stopVideoCheck()
+        precondition(wizard.canReviewNow && wizard.checkProgress == VideoCheck(done: 5, all: 12))
+        wizard.stopSelectionCheck()
+        precondition(wizard.stage == .rules && wizard.search == nil && !wizard.guidedCheck)
+        print("Guided check passed video restart, mixed progress and slow album cancellation")
         precondition(wizard.videoCheck == nil && wizard.videoScan == nil, "Nothing goes on after the preview was left")
         wizard.stage = .preview
         try await Wizard.checkVideoApps(wizard, album: new, at: base)
