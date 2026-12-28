@@ -183,7 +183,8 @@ def told(seconds, state=None):
 
 def after(days, body, failed, last):
     """The entry after one import. `failed`: kinds of which a file did not arrive whole."""
-    result = {**days, 'last': max(filter(None, (days['last'], last)), key=lambda said: said['at'])}
+    # `at` counts whole seconds. Of two imports that ended in the same one, the one told now is the last.
+    result = {**days, 'last': max(filter(None, (last, days['last'])), key=lambda said: said['at'])}
     if body['photos'] and 'photos' not in failed or body['videos'] and days['members'] is None and 'videos' not in failed:
         result['members'], result['minimum'] = chosen(days, body)
     for kind in KINDS:

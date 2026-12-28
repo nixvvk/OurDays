@@ -8,7 +8,8 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **Now** a pull request runs the suite once on Linux and once on Windows, shared by measured time. Main then runs the other Python version and a Mac. A run by hand covers every combination and belongs to each release. Windows is now checked with Python 3.14, which families can use, and no longer with 3.15.
 - **The tests themselves.** Test albums get a copy of the built pages, and one test compares such a copy with the real build. Fifteen tests that ran three times run once. No other test was removed.
 - **Checked.** All tests on a Mac.
-- **Not checked.** Nothing changed in the album itself.
+- **In the album** one line changed, which the quicker tests brought to light: when two imports of a library end in the same second, the later one is named as the last.
+- **Not checked.** The Python versions that only a run by hand covers, until that run is done.
 
 ## 2026-12-28 — "Check entire album" works again
 
