@@ -169,9 +169,10 @@ struct WizardChecks {
         wizard.guidedCheck = true
         wizard.videoCheck = VideoCheck(done: 3, all: 8)
         wizard.search = FamilySearch(state: .waiting, progress: .init(all: 12, done: 5))
-        precondition(wizard.showMediaCheck && wizard.checkProgress == VideoCheck(done: 3, all: 8))
+        wizard.reviewSelectionNow()
+        precondition(!wizard.canReviewNow && wizard.showMediaCheck && wizard.checkProgress == VideoCheck(done: 3, all: 8))
         wizard.stopVideoCheck()
-        precondition(wizard.showMediaCheck && wizard.checkProgress == VideoCheck(done: 5, all: 12))
+        precondition(wizard.canReviewNow && wizard.checkProgress == VideoCheck(done: 5, all: 12))
         wizard.stopSelectionCheck()
         precondition(wizard.stage == .rules && wizard.search == nil && !wizard.guidedCheck)
         print("Guided check passed video restart, mixed progress and slow album cancellation")

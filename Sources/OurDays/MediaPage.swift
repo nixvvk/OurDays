@@ -6,7 +6,17 @@ extension Wizard {
     // time instead of adding candidate counts to the selected photo count.
     var showMediaCheck: Bool {
         guidedCheck && stage == .preview && !exporting &&
-            (checksVideos || scanningPets || search?.state == .checking || search?.isRunning == true)
+            (checksVideos || scanningPets || checkingFamily)
+    }
+
+    var checkingFamily: Bool { search?.state == .checking || search?.isRunning == true }
+
+    var canReviewNow: Bool { showMediaCheck && checkingFamily && !checksVideos && !scanningPets }
+
+    func reviewSelectionNow() {
+        guard canReviewNow else { return }
+        // Staying in .preview preserves the live search and its pending answers.
+        guidedCheck = false
     }
 
     var checkProgress: VideoCheck? {
@@ -65,7 +75,12 @@ struct MediaPage: View {
                 if model.showMediaCheck {
                     Button(previewText("Stop", "Зупинити")) { model.stopSelectionCheck() }.keyboardShortcut(.cancelAction)
                     Spacer()
-                    Text(previewText("Stopping keeps your choices.", "Після зупинки ваш вибір збережеться.")).foregroundStyle(.secondary)
+                    if model.canReviewNow {
+                        Button(previewText("Review selection now", "Переглянути вибір зараз")) { model.reviewSelectionNow() }
+                            .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+                    } else if !model.checkingFamily {
+                        Text(previewText("Stopping keeps your choices.", "Після зупинки ваш вибір збережеться.")).foregroundStyle(.secondary)
+                    }
                 } else {
                     Button(previewText("Back", "Назад")) {
                         if model.videoOnly { entry.page = .code } else { model.stage = .people }
@@ -91,7 +106,9 @@ struct MediaPage: View {
 
     @ViewBuilder private var selection: some View {
         Text(previewText("Choose what to check", "Що перевірити")).importTitle(entry.large)
-        Text(previewText("Check saves your choices. Review the selection before sending.", "Перевірка зберігає ваш вибір. Перегляньте його перед надсиланням."))
+        Text(model.maySearchDuringCheck
+             ? previewText("You review the selection before sending the originals.", "Перед надсиланням оригіналів ви переглянете вибір.")
+             : previewText("Nothing is sent yet. You review the selection first.", "Поки що нічого не надіслано. Спершу ви переглянете вибір."))
         Text(model.plainFolder ? previewText("Photo folder", "Папка з фото") : model.source?.takeout == nil ? "Apple Photos" : "Google Photos Takeout").bold()
         VStack(alignment: .leading, spacing: 14) {
             if model.mediaImport {
@@ -152,5 +169,13 @@ struct MediaPage: View {
             Divider()
             Text(previewText("Large files and items in the cloud can take several minutes.", "Великі файли й матеріали в хмарі можуть потребувати кількох хвилин."))
         }.padding(18).importCard()
+        if model.checkingFamily {
+            if model.canReviewNow {
+                Text(previewText("The search continues while you review.", "Пошук триватиме під час перегляду."))
+            }
+            Text(previewText("Stop keeps your choices and the album’s saved answers. The next check continues from there.",
+                             "Після зупинки ваш вибір і збережені відповіді альбому залишаться. Наступна перевірка продовжиться з цього місця."))
+                .foregroundStyle(.secondary)
+        }
     }
 }
