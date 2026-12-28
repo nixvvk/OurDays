@@ -1178,8 +1178,14 @@ class UploadStore:
   # A long handler must never occupy the worker that admits new uploads.
   try:from . import processing
   except ImportError:import processing
+  try:from . import photo_again
+  except ImportError:import photo_again
+  look_at=0
   while not self.stop.is_set():
    try:
+    if self.index_ready and time.monotonic()>=look_at:
+     look_at=time.monotonic()+60
+     if photo_again.begin(self):look_at=float('inf')
     # Editing service snapshots use tuples for optimistic version comparisons.
     connect=getattr(getattr(self,'edits_store',None),'connect',self.connect)
     with closing(connect()) as db:

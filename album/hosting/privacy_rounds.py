@@ -108,9 +108,10 @@ class Privacy(document_rounds.Documents):
         if not self.uploads.screening and part.kind != 'run':
             return lambda db: None
         change = super().__call__(part)
-        if part.kind != 'run' or not part.last:
+        # The rule changed, or the waiting photos got new scores (photo_again.py). Both can move the mark.
+        if not part.last or part.kind != 'run' and not part.retry.startswith('again:'):
             return change
-        again = private_answers.judge_again(self, part.version)
+        again = private_answers.judge_again(self, part.version if part.kind == 'run' else None)
 
         def apply(db):
             change(db)

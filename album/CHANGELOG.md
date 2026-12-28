@@ -2,6 +2,11 @@
 
 Newest first. Each entry says what changed, why, what was checked and what was not.
 
+## 2026-12-28 — Waiting photos are judged again after the update
+
+- **What was wrong:** Photos that already waited in Sort imports kept their old mark "May be intimate" after an update, beach and pool photos too. The new check only saw new imports, or the waiting photos when somebody opened a training round.
+- **Now** the album looks at the waiting photos once more by itself, in the background, after everything else that is due. Photos that are fine lose the mark and appear under "No longer marked as private". Nothing is added or shared by itself, and an answer that a person gave stays. The photos of the album are not read again.
+
 ## 2026-12-28 — The Windows check has time to finish
 
 - GitHub's Windows computers needed 25 to 27 minutes for all tests, and the check stops after 30. Two jobs now share the tests and run at the same time. Each test still runs once. Nothing changes in the album.

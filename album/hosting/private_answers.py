@@ -124,14 +124,15 @@ _WAITING = """SELECT f.id,json_extract(f.payload,'$.privacy'),json_extract(f.pay
 
 
 def judge_again(worker, version):
-    """After the limits changed: which waiting photos lose or get the mark "May be intimate". It never adds a photo."""
+    """After the limits or the scores changed: which waiting photos lose or get the mark "May be intimate". It never adds
+    a photo. `version`: the rule of this run, or None for the rule in use."""
     if not worker.uploads:
         return lambda db: None
     with closing(worker.store.connect()) as db:
         saved = journal.rule(db, MODULE)
         rows = {i: (privacy, review) for i, privacy, review in db.execute(_WAITING)}
     rule = worker.read_rule(saved[1])
-    if rule is None or str(saved[0]) != str(version) or not rows:
+    if rule is None or version is not None and str(saved[0]) != str(version) or not rows:
         return lambda db: None
     limits = screening.limits(rule)
     changes = []

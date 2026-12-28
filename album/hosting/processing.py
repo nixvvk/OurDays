@@ -296,7 +296,7 @@ def invalidate(db, photos):
             continue
         ids = [photo for _, photo in items]
         version = hashlib.sha256(json.dumps([job, ids]).encode()).hexdigest()
-        prefix = next((p for p in ('restore:', 'round:') if kind == 'rescore-all' and retry.startswith(p)), '')
+        prefix = next((p for p in ('restore:', 'round:', 'again:') if kind == 'rescore-all' and retry.startswith(p)), '')
         new = enqueue(db, kind, module, prefix + 'continue:' + str(job), version, ids, prior)
         db.execute("UPDATE processing_job SET cursor=?,state=? WHERE id=?",
                    (done, 'failed' if state == 'failed' else 'queued', new))
@@ -500,7 +500,7 @@ def take(db, handlers, *, clock=None, limit=LIMIT, admission=True, defer_events=
                         SELECT 1 FROM processing_job WHERE state='queued' AND module='faces'
                         AND resume_after>? AND resume_after<=?))
                     AND NOT ({WAITING_FOR_RESTORE})
-                    ORDER BY (j.kind='rescore-all' AND j.retry LIKE 'restore:%'),j.id LIMIT 1""",
+                    ORDER BY (j.kind='rescore-all' AND (j.retry LIKE 'restore:%' OR j.retry LIKE 'again:%')),j.id LIMIT 1""",
                     (*values, moment, moment+REVISION_WAIT, rebuilders(registered))).fetchone()
         if not row:
             return None
