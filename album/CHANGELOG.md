@@ -7,6 +7,10 @@ Newest first. Each entry says what changed, why, what was checked and what was n
 - **What was wrong:** Photos that already waited in Sort imports kept their old mark "May be intimate" after an update, beach and pool photos too. The new check only saw new imports, or the waiting photos when somebody opened a training round.
 - **Now** the album looks at the waiting photos once more by itself, in the background, after everything else that is due. Photos that are fine lose the mark and appear under "No longer marked as private". Nothing is added or shared by itself, and an answer that a person gave stays. The photos of the album are not read again.
 
+## 2026-12-28 — A question is not "Nothing new"
+
+- **What changed:** On a later visit the Mac app can find only photos that the album is not sure about, for example new ones from WhatsApp. It then said "Nothing new", with these photos below. Now it says "Review possible matches" and what to do with them.
+
 ## 2026-12-28 — The Windows check has time to finish
 
 - GitHub's Windows computers needed 25 to 27 minutes for all tests, and the check stops after 30. Two jobs now share the tests and run at the same time. Each test still runs once. Nothing changes in the album.

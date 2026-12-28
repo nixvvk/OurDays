@@ -96,9 +96,16 @@ extension Wizard {
             && search?.isRunning != true && search?.state != .checking && videoCheck == nil
     }
 
+    /// The album was not sure about some photos, and nothing else is new: they wait for an answer below.
+    var possibleMatchesOnly: Bool {
+        guard let search, search.isOn, !search.unsure.isEmpty else { return false }
+        return nothingNew
+    }
+
     var newTitle: String {
         let photos = newPhotos.count + (search?.sends ?? 0), clips = newVideos
         if history.unfinished { return previewText("The last import goes on.", "Останній імпорт триває.") }
+        if possibleMatchesOnly { return previewText("Review possible matches", "Перевірте можливі збіги") }
         if photos + clips == 0, search?.isRunning == true || search?.state == .checking || videoCheck != nil { return previewText("No new photos so far.", "Поки що нових фото немає.") }
         if photos + clips == 0 { return previewText("Nothing new.", "Нічого нового.") }
         let photoText = previewText(photos == 1 ? "1 new photo" : "\(photos.formatted()) new photos", "Нові фото: \(photos.formatted())")
@@ -111,6 +118,10 @@ extension Wizard {
         if history.unfinished {
             return previewText("What was chosen for it is sent first. After that, look for new photos again.",
                                "Спершу буде надіслано те, що для нього вибрано. Потім знову пошукайте нові фото.")
+        }
+        if possibleMatchesOnly {
+            return previewText("Nothing else is new. Look at the photos below and tick those that belong in the album.",
+                               "Іншого нового немає. Перегляньте фото нижче й позначте ті, що мають бути в альбомі.")
         }
         guard let start = policy.startDate else {
             return nothingNew ? previewText("This computer has already sent everything that your rules let through.", "Цей комп’ютер уже надіслав усе, що дозволяють ваші правила.")
