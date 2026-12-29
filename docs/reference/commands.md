@@ -437,6 +437,8 @@ Run from the repository root unless noted. Each file is listed once. See [script
 | `test_rehearse_update.py` | Unit tests of `rehearse-update.py` helpers and manual-only read-only workflow checks on `.github/workflows/rehearse-update.yml`. | none | No | none | unittest codes |
 | `test-tv-launch.cjs` | Tests of `tv/launch.js` with `node --test`. | none | No | none | node codes |
 | `test-tv-stage.py [SOURCE]` | Tests of `stage-tv.py`: allowed origins and the staged files. | optional widget folder | Temporary data | none | unittest codes |
+| `measure-private-scenes.py [TARGET]` | Precompute and measure five candidate separate private-scene CLIP prompt tables (`ODCLIP01` `.f32` format, like `id_card.f32`) on a photo folder or album copy without printing paths, filenames, or per-photo scores. | `--list-variants`, `--write-tables DIR`, `--readers DIR`, `--tables DIR`, `--skip-regions`, `--limit N`, `--json` | No (or writes `.f32` tables with `--write-tables`) | Needs local CLIP models | 0; 2 when models or target are missing |
+| `test_measure_private_scenes.py` | Offline unit tests of `measure-private-scenes.py`: prompt-set disjointness, `ODCLIP01` `.f32` table round-tripping, privacy-safe count formatting, and folder/album collection. | none | Temporary folder | none | unittest codes |
 | `try-demo.py` | Run the disposable demo, optionally in a temporary environment. | `--install`, `--check`, `--port N` (1024 to 65535, default 8770) | Temporary data | `--check` starts nothing interactive | 0; 1 when the check finds nothing in the demo or a probe fails; 2 for a wrong option or Python older than 3.12 |
 
 ## demo/
