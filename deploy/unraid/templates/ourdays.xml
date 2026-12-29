@@ -1,0 +1,41 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>OurDays</Name>
+  <Repository>ghcr.io/nixvvk/ourdays:v0.1.0-preview.6</Repository>
+  <Registry>https://github.com/nixvvk/OurDays/pkgs/container/ourdays</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/nixvvk/OurDays/discussions</Support>
+  <Project>https://ourdays.dev/</Project>
+  <Overview>Our Days is a free, open-source (MIT) family photo and video album for your home network and TV. Each person chooses what to share from Apple Photos, Google Takeout, folders, or the browser; Our Days groups memories into events and trips with local offline face, document, screenshot, and privacy checks (no cloud, no telemetry).&#xD;
+&#xD;
+FIRST START: Downloads ~660 MB of local ML reader models (about 1.9 GB unpacked) into /data/readers and shows a "still preparing" page until ready, then prints a one-time setup code in the container log. Open /admin.html with that code to finish the 3-step welcome setup.&#xD;
+&#xD;
+IMPORTANT:&#xD;
+- Keep Our Days on your home network only. Never port-forward 8770 or 8780 to the internet.&#xD;
+- Set OURDAYS_HOME_ADDRESS to your Unraid server's local IPv4 address so phones, laptops, and TVs can reach the album.&#xD;
+- Runs as non-root nobody:users (99:100) to match Unraid shares. Create /mnt/user/appdata/ourdays (album, readers) and your backup folder in Unraid's File Manager / Shares first so they belong to nobody:users (99:100) rather than root:root — default 0755 permissions work automatically (no chmod needed).&#xD;
+- Needs at least 2 GB RAM recommended (1 GB tight minimum) and ~5 GB disk plus space for your photos.</Overview>
+  <Category>MediaApp:Photos</Category>
+  <WebUI>http://[IP]:[PORT:8770]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/nixvvk/OurDays/main/deploy/unraid/templates/ourdays.xml</TemplateURL>
+  <Icon>https://ourdays.dev/icon.png</Icon>
+  <ExtraParams>--user 99:100 --read-only --tmpfs /tmp:size=64m --cap-drop=ALL --security-opt no-new-privileges:true --init --stop-timeout 60</ExtraParams>
+  <PostArgs/>
+  <CPUset/>
+  <DateInstalled/>
+  <DonateText/>
+  <DonateLink/>
+  <Requires>Home network only (never port-forward). Runs as nobody:users (99:100) — create the host folders in Unraid so they are owned by 99:100 (not root:root). At least 2 GB RAM recommended.</Requires>
+  <Config Name="Web, TV &amp; Admin Port" Target="8770" Default="8770" Mode="tcp" Description="Album web UI (/), TV view (/tv.html), and Admin page (/admin.html). Keep the host and container ports identical and match OURDAYS_PORT." Type="Port" Display="always" Required="true" Mask="false">8770</Config>
+  <Config Name="Encrypted Import Apps Port" Target="8780" Default="8780" Mode="tcp" Description="Encrypted port for connected desktop import apps (12-digit pairing codes). Stays closed until an admin creates the first code. Keep host and container ports identical and match OURDAYS_APPS_PORT." Type="Port" Display="always" Required="true" Mask="false">8780</Config>
+  <Config Name="Album Data (/data/album)" Target="/data/album" Default="/mnt/user/appdata/ourdays/album" Mode="rw" Description="Persistent album storage: photo/video copies, SQLite database, and generated thumbnails. Do not delete. Owned by nobody:users (99:100)." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/ourdays/album</Config>
+  <Config Name="Local Reader Models (/data/readers)" Target="/data/readers" Default="/mnt/user/appdata/ourdays/readers" Mode="rw" Description="Cache for downloaded offline ML reader models and Python packages (~1.9 GB). Re-downloadable if cleared. Owned by nobody:users (99:100)." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/ourdays/readers</Config>
+  <Config Name="Backup Folder (/data/backup)" Target="/data/backup" Default="/mnt/user/backups/ourdays" Mode="rw" Description="Target folder for daily verified backups — strongly recommended on a separate disk/share. Enter /data/backup on the Admin page. Owned by nobody:users (99:100)." Type="Path" Display="always" Required="false" Mask="false">/mnt/user/backups/ourdays</Config>
+  <Config Name="Home Server IPv4 Address" Target="OURDAYS_HOME_ADDRESS" Default="" Mode="" Description="Your Unraid server's private LAN IPv4 address (no http:// or port). Required for phones, computers, and TVs on your Wi-Fi to reach the album; leave empty for localhost only." Type="Variable" Display="always" Required="true" Mask="false"/>
+  <Config Name="Album Port (inside container)" Target="OURDAYS_PORT" Default="8770" Mode="" Description="Must match the published Web, TV &amp; Admin Port (default 8770)." Type="Variable" Display="advanced" Required="true" Mask="false">8770</Config>
+  <Config Name="Import Apps Port (inside container)" Target="OURDAYS_APPS_PORT" Default="8780" Mode="" Description="Must match the published Encrypted Import Apps Port (default 8780)." Type="Variable" Display="advanced" Required="true" Mask="false">8780</Config>
+  <Config Name="Built-in Self-Signed HTTPS (0 or 1)" Target="OURDAYS_HTTPS" Default="0" Mode="" Description="Set to 1 to enable built-in HTTPS with a self-signed certificate stored in /data/album/https/ca.crt (devices must trust ca.crt). Leave 0 for plain HTTP on a trusted home LAN." Type="Variable" Display="advanced" Required="false" Mask="false">0</Config>
+</Container>
